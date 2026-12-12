@@ -4,6 +4,7 @@ using NestHub.Api.Domain.Interfaces;
 namespace NestHub.Api.Domain.Entities;
 
 [Table(Name = "site_settings")]
+[Index("idx_site_setting_tenant", "TenantId", false)]
 public sealed class SiteSetting : AuditableEntity, ITenantEntity
 {
     [Column(Name = "tenant_id", DbType = "char(36)", IsNullable = false)]

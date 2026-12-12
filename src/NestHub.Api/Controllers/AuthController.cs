@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using NestHub.Api.Contracts.Auth;
 using NestHub.Api.Infrastructure.MultiTenancy;
 using NestHub.Api.Services;
@@ -19,6 +20,8 @@ public sealed class AuthController : ControllerBase
         _tenantContextAccessor = tenantContextAccessor;
     }
 
+    /// <summary>按客户端地址限制登录尝试。</summary>
+    [EnableRateLimiting("auth-login")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
@@ -32,6 +35,7 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    /// <summary>续期时再次核验原令牌版本，防止撤销后签发新会话。</summary>
     [HttpPost("renew")]
     [Authorize]
     public async Task<ActionResult<AuthResponse>> RenewToken()
@@ -44,7 +48,7 @@ public sealed class AuthController : ControllerBase
 
         try
         {
-            return Ok(await _authService.RenewTokenAsync(ctx));
+            return Ok(await _authService.RenewTokenAsync(ctx, TenantContextMiddleware.GetTokenVersion(User)));
         }
         catch (InvalidOperationException ex)
         {
@@ -73,6 +77,9 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    /// <summary>申请密码重置，新旧路由共享限流额度。</summary>
+    [EnableRateLimiting("auth-reset")]
+    [HttpPost("forgot-password")]
     [HttpPost("request-reset")]
     public async Task<IActionResult> RequestReset([FromBody] ResetPasswordRequest request)
     {
@@ -88,6 +95,9 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    /// <summary>消费一次性重置令牌，新旧路由共享限流额度。</summary>
+    [EnableRateLimiting("auth-reset")]
+    [HttpPost("reset-password")]
     [HttpPost("confirm-reset")]
     public async Task<IActionResult> ConfirmReset([FromBody] ConfirmResetPasswordRequest request)
     {

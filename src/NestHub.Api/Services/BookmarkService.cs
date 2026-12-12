@@ -135,7 +135,19 @@ public sealed class BookmarkService
         bookmark.SortOrder = request.SortOrder;
         bookmark.UpdatedAt = DateTime.UtcNow;
 
-        await _orm.Update<Bookmark>().SetSource(bookmark).ExecuteAffrowsAsync();
+        // 只更新表单字段，避免覆盖并发产生的点击数、备用地址等列。
+        await _orm.Update<Bookmark>()
+            .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.FolderId, bookmark.FolderId)
+            .Set(item => item.Title, bookmark.Title)
+            .Set(item => item.Url, bookmark.Url)
+            .Set(item => item.Description, bookmark.Description)
+            .Set(item => item.Tags, bookmark.Tags)
+            .Set(item => item.IconUrl, bookmark.IconUrl)
+            .Set(item => item.IsPinned, bookmark.IsPinned)
+            .Set(item => item.SortOrder, bookmark.SortOrder)
+            .Set(item => item.UpdatedAt, bookmark.UpdatedAt)
+            .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         return await GetAsync(bookmark.Id, tenantContext);
@@ -153,17 +165,19 @@ public sealed class BookmarkService
 
     public async Task OpenAsync(Guid id, TenantContext tenantContext)
     {
-        var bookmark = await _orm.Select<Bookmark>().Where(item => item.Id == id && item.TenantId == tenantContext.TenantId).ToOneAsync();
-        if (bookmark is null)
+        // 数据库端原子自增，避免并发点击丢失计数或覆盖书签编辑。
+        var now = DateTime.UtcNow;
+        var affected = await _orm.Update<Bookmark>()
+            .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.ClickCount + 1)
+            .Set(item => item.LastVisitedAt, now)
+            .Set(item => item.UpdatedAt, now)
+            .ExecuteAffrowsAsync();
+        if (affected == 0)
         {
             throw new KeyNotFoundException("书签不存在。");
         }
 
-        bookmark.ClickCount += 1;
-        bookmark.LastVisitedAt = DateTime.UtcNow;
-        bookmark.UpdatedAt = DateTime.UtcNow;
-
-        await _orm.Update<Bookmark>().SetSource(bookmark).ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 

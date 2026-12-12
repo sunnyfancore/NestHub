@@ -61,6 +61,19 @@ public sealed class CategoryService
         }
 
         var parent = await ValidateParentAsync(request.ParentId, id, tenantContext.TenantId);
+        if (request.ParentId.HasValue)
+        {
+            // 仅支持两级分类：已有子分类的分类挂到其他分类下会产生无法访问的三级分类。
+            var hasChildren = await _orm.Select<Folder>()
+                .DisableGlobalFilter("TenantFilter")
+                .Where(item => item.TenantId == tenantContext.TenantId && item.ParentId == id)
+                .AnyAsync();
+            if (hasChildren)
+            {
+                throw new InvalidOperationException("该分类下还有子分类，不能设置父级分类。");
+            }
+        }
+
         var normalizedName = request.Name.Trim();
         var exists = await _orm.Select<Folder>()
             .DisableGlobalFilter("TenantFilter")
@@ -79,7 +92,16 @@ public sealed class CategoryService
         category.SortOrder = request.SortOrder;
         category.UpdatedAt = DateTime.UtcNow;
 
-        await _orm.Update<Folder>().DisableGlobalFilter("TenantFilter").SetSource(category).ExecuteAffrowsAsync();
+        await _orm.Update<Folder>()
+            .DisableGlobalFilter("TenantFilter")
+            .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.Name, category.Name)
+            .Set(item => item.ParentId, category.ParentId)
+            .Set(item => item.Description, category.Description)
+            .Set(item => item.Icon, category.Icon)
+            .Set(item => item.SortOrder, category.SortOrder)
+            .Set(item => item.UpdatedAt, category.UpdatedAt)
+            .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapCategory(category);
     }
@@ -138,14 +160,20 @@ public sealed class CategoryService
 
         var now = DateTime.UtcNow;
         var total = ids.Count;
-        for (var index = 0; index < ids.Count; index++)
+        // 逐行只更新排序列，事务保证整体生效，不覆盖并发修改的名称、图标等字段。
+        _orm.Transaction(() =>
         {
-            var category = categories.First(item => item.Id == ids[index]);
-            category.SortOrder = (total - index) * 10;
-            category.UpdatedAt = now;
-        }
-
-        await _orm.Update<Folder>().DisableGlobalFilter("TenantFilter").SetSource(categories).ExecuteAffrowsAsync();
+            for (var index = 0; index < ids.Count; index++)
+            {
+                var categoryId = ids[index];
+                _orm.Update<Folder>()
+                    .DisableGlobalFilter("TenantFilter")
+                    .Where(item => item.Id == categoryId && item.TenantId == tenantContext.TenantId)
+                    .Set(item => item.SortOrder, (total - index) * 10)
+                    .Set(item => item.UpdatedAt, now)
+                    .ExecuteAffrows();
+            }
+        });
         _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 

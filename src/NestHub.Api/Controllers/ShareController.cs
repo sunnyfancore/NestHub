@@ -25,9 +25,9 @@ public sealed class ShareController : ControllerBase
     [AllowAnonymous]
     [EnableRateLimiting("share-public")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<IActionResult> PublicInfo(string code)
+    public async Task<IActionResult> PublicInfo(string code, CancellationToken cancellationToken)
     {
-        try { return Ok(await _shareService.GetPublicInfoAsync(code)); }
+        try { return Ok(await _shareService.GetPublicInfoAsync(code, cancellationToken)); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
     }
 
@@ -35,15 +35,15 @@ public sealed class ShareController : ControllerBase
     [AllowAnonymous]
     [EnableRateLimiting("share-public")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<IActionResult> Access(string code, [FromBody] ReadShareRequest request)
+    public async Task<IActionResult> Access(string code, [FromBody] ReadShareRequest request, CancellationToken cancellationToken)
     {
-        try { return Ok(await _shareService.ReadAsync(code, request.Password)); }
+        try { return Ok(await _shareService.ReadAsync(code, request.Password, cancellationToken)); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return StatusCode(403, new { message = ex.Message }); }
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetList()
+    public async Task<IActionResult> GetList(CancellationToken cancellationToken)
     {
         var tenantContext = _tenantContextAccessor.Current;
         if (tenantContext is null)
@@ -51,11 +51,11 @@ public sealed class ShareController : ControllerBase
             return Unauthorized();
         }
 
-        return Ok(await _shareService.GetListAsync(tenantContext));
+        return Ok(await _shareService.GetListAsync(tenantContext, cancellationToken));
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] SaveShareLinkRequest request)
+    public async Task<IActionResult> Create([FromBody] SaveShareLinkRequest request, CancellationToken cancellationToken)
     {
         var tenantContext = _tenantContextAccessor.Current;
         if (tenantContext is null)
@@ -65,7 +65,7 @@ public sealed class ShareController : ControllerBase
 
         try
         {
-            return Ok(await _shareService.CreateAsync(request, tenantContext));
+            return Ok(await _shareService.CreateAsync(request, tenantContext, cancellationToken));
         }
         catch (InvalidOperationException ex)
         {
@@ -74,7 +74,7 @@ public sealed class ShareController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         var tenantContext = _tenantContextAccessor.Current;
         if (tenantContext is null)
@@ -84,7 +84,7 @@ public sealed class ShareController : ControllerBase
 
         try
         {
-            await _shareService.DeleteAsync(id, tenantContext);
+            await _shareService.DeleteAsync(id, tenantContext, cancellationToken);
             return NoContent();
         }
         catch (KeyNotFoundException ex)

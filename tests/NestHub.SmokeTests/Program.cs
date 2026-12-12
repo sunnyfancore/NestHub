@@ -1,4 +1,12 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging.Abstractions;
+using NestHub.Api.Infrastructure.Configuration;
+using NestHub.Api.Infrastructure.Security;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
@@ -46,6 +54,11 @@ try
     using var target = new FreeSqlBuilder().UseConnectionString(DataType.Sqlite, targetString).Build();
     DatabaseMigrationService.CreateSchema(source);
     DatabaseMigrationService.CreateSchema(target);
+    Check(target.Ado.Query<string>("SELECT dflt_value FROM pragma_table_info('tenants') WHERE name = 'token_version'").Single() == "0",
+        "Session version default missing");
+    using (var reopened = new FreeSqlBuilder().UseConnectionString(DataType.Sqlite, targetString).Build())
+        Check(string.IsNullOrWhiteSpace(reopened.CodeFirst.GetComparisonDDLStatements<Tenant>()),
+            "Tenant schema would be recreated on restart");
     var id = Guid.NewGuid(); var folder = Guid.NewGuid(); var bookmark = Guid.NewGuid();
     var now = new DateTime(2026, 10, 10, 10, 20, 30, 123).AddTicks(4560);
     await source.Insert(new Tenant { Id = id, Name = "迁移租户", Email = "test@example.com", PasswordHash = "original-password-hash", IsSuperAdmin = true, CreatedAt = now, UpdatedAt = now }).ExecuteAffrowsAsync();
@@ -72,15 +85,26 @@ try
     Check((await target.Select<Bookmark>().FirstAsync()).ClickCount == 17, "Bookmark state changed");
     Console.WriteLine("SQLITE_EIGHT_TABLES_FULL_FIELD_COPY_OK");
     var portalService = new PortalService(target, cache);
-    await Task.WhenAll(Enumerable.Range(0,20).Select(_ => portalService.RecordClickAsync(bookmark, null)));
+    var viewer = new TenantContext(id, id, "用户", "test@example.com", "迁移租户");
+    var otherId = Guid.NewGuid();
+    foreach (var denied in new TenantContext?[] { null, viewer with { TenantId = otherId, UserId = otherId } })
+    {
+        try { await portalService.RecordClickAsync(bookmark, denied); throw new Exception("Private click accepted"); }
+        catch (KeyNotFoundException) { }
+    }
+    Check((await portalService.SearchAsync("自建", viewer)).Single().CategoryName == "中文分类" &&
+        (await portalService.SearchAsync("自建", null)).Count == 0, "Search returned incorrect tenant or category");
+    await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(() => portalService.RecordClickAsync(bookmark, viewer))));
     var clicked = await target.Select<Bookmark>().Where(item => item.Id == bookmark).FirstAsync();
     Check(clicked.ClickCount == 37 && clicked.Title == "自建站", "Concurrent clicks lost counts or changed bookmark content");
     try { await portalService.RecordClickAsync(Guid.NewGuid(), null); throw new Exception("Missing link accepted"); } catch (KeyNotFoundException) { }
-    var superAdmin = new SuperAdminService(target, new Microsoft.AspNetCore.Identity.PasswordHasher<Tenant>(), cache);
+    var sessions = new TenantSessionCache(target, memory);
+    var superAdmin = new SuperAdminService(target, new Microsoft.AspNetCore.Identity.PasswordHasher<Tenant>(), cache, sessions);
     var tenantSummary = await superAdmin.GetTenantsAsync();
     Check(tenantSummary.Single(item => item.Id == id).LinkCount == 1, "Database grouped tenant counts incorrect");
     Console.WriteLine("ATOMIC_CONCURRENT_CLICKS_AND_DATABASE_GROUPED_COUNTS_OK");
     await CheckPortalAsync(target, cache, portalService, superAdmin, id);
+    await CheckAuthAsync(target, sessions, superAdmin);
 }
 finally { Directory.Delete(directory, recursive: true); }
 
@@ -123,9 +147,12 @@ Console.WriteLine("APPLICATION_UPDATE_AUTHORIZATION_AND_ARCHIVE_GUARDS_OK");
 
 var manifest = JsonNode.Parse("""{"revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","runtime":"net10.0","packages":{"linux-x64":{"url":"https://github.com/sunnyfancore/NestHub/releases/download/app-test/app.zip","size":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}""")!.AsObject();
 SystemUpdateService.ValidateManifest(manifest, "linux-x64");
-foreach (var mode in new[] { "runtime", "hash", "size", "revision" })
+foreach (var mode in new[] { "runtime", "hash", "size", "revision", "url", "sha256", "missing-size", "packages" })
 {
     var invalid = (JsonObject)manifest.DeepClone();
+    if (mode is "url" or "sha256") invalid["packages"]!["linux-x64"]![mode] = null;
+    if (mode == "missing-size") invalid["packages"]!["linux-x64"]!.AsObject().Remove("size");
+    if (mode == "packages") invalid["packages"] = null;
     if (mode == "runtime") invalid["runtime"] = "net11.0";
     if (mode == "revision") invalid["revision"] = "../escape";
     if (mode == "hash") invalid["packages"]!["linux-x64"]!["sha256"] = "bad";
@@ -137,6 +164,12 @@ Console.WriteLine("APPLICATION_MANIFEST_RUNTIME_AND_SIZE_CHECKS_OK");
 using (var handler = new ApplicationPackageHandler(false))
 using (var cacheService = new SystemUpdateService(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["NESTHUB_BUILD_REVISION"] = new string('a',40) }).Build(), client: new HttpClient(handler)))
 {
+    var adminContext = new TenantContextAccessor();
+    adminContext.Set(new(Guid.NewGuid(), Guid.NewGuid(), "admin", "admin@example.com", "tenant", true));
+    handler.NullManifest = true;
+    var updateController = new SystemUpdatesController(cacheService, adminContext);
+    Check(await updateController.Check(CancellationToken.None) is ObjectResult { StatusCode: 502 }, "Null manifest was not rejected cleanly");
+    handler.NullManifest = false;
     Check((await cacheService.CheckAsync(CancellationToken.None)).HasUpdate, "Initial release missing");
     handler.FailQueries = true;
     try { await cacheService.CheckAsync(CancellationToken.None, true); throw new Exception("Failed query unexpectedly succeeded"); }
@@ -155,6 +188,10 @@ try
     using (var service = new SystemUpdateService(networkConfig))
     {
         Check(service.GetNetworkSettings().ProxyUrl == "http://192.168.1.2:7890", "Environment proxy fallback lost");
+        networkConfig["Updates:ProxyUrl"] = "file:///invalid";
+        try { service.GetNetworkSettings(); throw new Exception("Invalid environment proxy accepted"); }
+        catch (InvalidOperationException) { }
+        networkConfig["Updates:ProxyUrl"] = "http://192.168.1.2:7890";
         await service.SaveNetworkSettingsAsync(new("", "https://ghfast.top/"), CancellationToken.None);
         Check(service.GetNetworkSettings() == new SystemUpdateService.NetworkSettings("", "https://ghfast.top"), "Network settings not normalized");
         foreach (var invalid in new[] { new SystemUpdateService.NetworkSettings("file:///tmp/test"), new SystemUpdateService.NetworkSettings("http://user:password@host"), new SystemUpdateService.NetworkSettings("", "http://mirror.test"), new SystemUpdateService.NetworkSettings("", "https://mirror.test/?secret=abc") })
@@ -165,6 +202,9 @@ try
     }
     using var restored = new SystemUpdateService(networkConfig);
     Check(restored.GetNetworkSettings().MirrorUrl == "https://ghfast.top" && restored.GetNetworkSettings().ProxyUrl == "", "Saved settings did not survive restart or override environment");
+    await File.WriteAllTextAsync(Path.Combine(restored.Root, "network.json"), """{"ProxyUrl":"file:///invalid"}""");
+    try { restored.GetNetworkSettings(); throw new Exception("Invalid stored proxy accepted"); }
+    catch (InvalidOperationException) { }
     await restored.SaveNetworkSettingsAsync(new(), CancellationToken.None);
     Check(restored.GetNetworkSettings() == new SystemUpdateService.NetworkSettings(), "Explicit direct mode did not override environment proxy");
 }
@@ -266,6 +306,81 @@ try
 finally { Directory.Delete(shareDirectory, true); }
 
 // 使用同一缓存和真实 SQLite 查询覆盖并发冷启动、权限隔离及写入后的条件请求。
+// 使用实际签发的 JWT 验证中间件、续期和并发重置的版本边界。
+static async Task CheckAuthAsync(IFreeSql orm, TenantSessionCache sessions, SuperAdminService admin)
+{
+    var hasher = new PasswordHasher<Tenant>();
+    var options = Options.Create(new JwtOptions { SecretKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) });
+    var auth = new AuthService(orm, hasher, new JwtTokenService(options),
+        new EmailService(orm, NullLogger<EmailService>.Instance), sessions);
+    var original = Guid.NewGuid().ToString("N");
+    var tenant = await admin.CreateTenantAsync(new() { Name = "会话测试", Email = "session@example.com", Password = original });
+    Check(tenant.LinkCount == 0 && await orm.Select<SiteSetting>().Where(s => s.TenantId == tenant.Id).AnyAsync(),
+        "Tenant creation missed site settings");
+    var context = new TenantContext(tenant.Id, tenant.Id, tenant.Name, tenant.Email!, tenant.Name);
+    var accessor = new TenantContextAccessor();
+    var middleware = new TenantContextMiddleware(http =>
+    {
+        Check(accessor.Current?.TenantId == tenant.Id, "Tenant context missing");
+        http.Response.StatusCode = 204;
+        return Task.CompletedTask;
+    }, accessor);
+
+    async Task<int> Status(string jwt, bool legacy = false)
+    {
+        var claims = new JwtSecurityTokenHandler().ReadJwtToken(jwt).Claims.ToList();
+        Check(claims.Any(c => c.Type == "tv"), "JWT session version missing");
+        if (legacy) claims.RemoveAll(c => c.Type == "tv");
+        var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")) };
+        await middleware.InvokeAsync(http, sessions);
+        return http.Response.StatusCode;
+    }
+
+    async Task<string> Login(string password) =>
+        (await auth.LoginAsync(new() { Email = tenant.Email!, Password = password })).Token;
+
+    var first = await Login(original);
+    Check(await Status(first) == 204 && await Status(first, true) == 204, "Version zero JWT rejected");
+    var changed = Guid.NewGuid().ToString("N");
+    await auth.ChangePasswordAsync(tenant.Id, original, changed);
+    Check(await Status(first) == 401 && await Status(first, true) == 401, "Password change left stale JWT");
+    try { await auth.RenewTokenAsync(context, 0); throw new Exception("Stale JWT renewed"); }
+    catch (InvalidOperationException) { }
+    var second = await Login(changed);
+    Check(await Status(second) == 204, "New JWT rejected after password change");
+    await admin.ToggleTenantActiveAsync(tenant.Id);
+    Check(await Status(second) == 401, "Disabled tenant kept session");
+    await admin.ToggleTenantActiveAsync(tenant.Id);
+    Check(await Status(second) == 401, "Reactivation restored stale JWT");
+    var third = await Login(changed);
+    Check(await Status(third) == 204, "JWT rejected after reactivation");
+    await admin.ResetPasswordAsync(tenant.Id, original);
+    Check(await Status(third) == 401, "Admin reset left stale JWT");
+    var fourth = await Login(original);
+    Check(await Status(fourth) == 204, "JWT rejected after admin reset");
+
+    var raw = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    var reset = new PasswordResetToken
+    {
+        Id = Guid.NewGuid(), UserId = tenant.Id, Token = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))),
+        CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+    };
+    await orm.Insert(reset).ExecuteAffrowsAsync();
+    async Task<bool> Consume(string value)
+    {
+        try { await auth.ConfirmPasswordResetAsync(value, changed); return true; }
+        catch (InvalidOperationException) { return false; }
+    }
+    Check(!await Consume(reset.Token), "Stored digest accepted as a reset credential");
+    var attempts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => Consume(raw))));
+    Check(attempts.Count(success => success) == 1 && !await Consume(raw) &&
+        (await orm.Select<PasswordResetToken>().Where(t => t.Id == reset.Id).FirstAsync()).IsUsed &&
+        (await orm.Select<Tenant>().Where(t => t.Id == tenant.Id).FirstAsync()).TokenVersion == 4,
+        "Reset token was not consumed exactly once");
+    Check(await Status(fourth) == 401 && await Status(await Login(changed)) == 204, "Reset session invalidation failed");
+    Console.WriteLine("JWT_REVOCATION_AND_ATOMIC_PASSWORD_RESET_OK");
+}
+
 static async Task CheckPortalAsync(IFreeSql orm, PortalCacheService cache, PortalService service, SuperAdminService admin, Guid tenantId)
 {
     var owner = new TenantContext(tenantId, tenantId, "用户", "test@example.com", "迁移租户");
@@ -352,6 +467,10 @@ static async Task CheckPortalAsync(IFreeSql orm, PortalCacheService cache, Porta
     var renamed = await Get(editor, true, created.Tag);
     Check(renamed.Body?.Categories.Single().Name == "已更名", "Stale portal after category rename");
     var link = await links.CreateAsync(new() { CategoryId = category.Id, Title = "新链接", Url = "https://example.com" }, publicTarget);
+    await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() =>
+        service.RecordClickAsync(link.Id, i % 2 == 0 ? null : owner))));
+    Check((await orm.Select<Bookmark>().Where(b => b.Id == link.Id).FirstAsync()).ClickCount == 12,
+        "Public anonymous or authenticated clicks lost");
     var added = await Get(null, true, anonymous.Tag);
     Check(!added.Hit && added.Body?.Categories.Single().Links.Single().Id == link.Id, "Stale anonymous portal after link create");
     Check((await Get(owner, true, loggedIn.Tag)).Body?.Categories.Single().Links.Single().Id == link.Id, "Stale authenticated public portal");
@@ -386,6 +505,7 @@ sealed class UpdateTestLifetime : Microsoft.Extensions.Hosting.IHostApplicationL
 }
 sealed class ApplicationPackageHandler(bool corrupt) : HttpMessageHandler
 {
+    public bool NullManifest { get; set; }
     public bool FailQueries { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
@@ -399,7 +519,7 @@ sealed class ApplicationPackageHandler(bool corrupt) : HttpMessageHandler
         var package = new JsonObject { ["url"] = "https://github.com/sunnyfancore/NestHub/releases/download/app-test/app.zip", ["size"] = bytes.Length, ["sha256"] = corrupt ? new string('0',64) : hash };
         var manifest = new JsonObject { ["revision"] = new string('b',40), ["runtime"] = "net10.0", ["packages"] = new JsonObject { ["linux-x64"] = package, ["linux-arm64"] = package.DeepClone() } };
         HttpContent content = request.RequestUri!.AbsolutePath.EndsWith("app.zip") ? new ByteArrayContent(bytes) :
-            new StringContent(request.RequestUri.AbsolutePath.Contains("/compare/") ? "{\"status\":\"ahead\"}" : request.RequestUri.Host == "api.github.com" ? """[{"draft":false,"tag_name":"app-test","assets":[{"name":"manifest.json","browser_download_url":"https://github.com/sunnyfancore/NestHub/releases/download/app-test/manifest.json"}]}]""" : manifest.ToJsonString());
+            new StringContent(request.RequestUri.AbsolutePath.Contains("/compare/") ? "{\"status\":\"ahead\"}" : request.RequestUri.Host == "api.github.com" ? """[{"draft":false,"tag_name":"app-test","assets":[{"name":"manifest.json","browser_download_url":"https://github.com/sunnyfancore/NestHub/releases/download/app-test/manifest.json"}]}]""" : NullManifest ? "null" : manifest.ToJsonString());
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 }

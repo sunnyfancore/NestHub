@@ -19,6 +19,9 @@ public sealed class Tenant : AuditableEntity
     [Column(Name = "password_hash", StringLength = 512, IsNullable = true)]
     public string? PasswordHash { get; set; }
 
+    [Column(Name = "token_version", DbType = "int NOT NULL DEFAULT 0", IsNullable = false)]
+    public int TokenVersion { get; set; }
+
     [Column(Name = "last_login_at")]
     public DateTime? LastLoginAt { get; set; }
 

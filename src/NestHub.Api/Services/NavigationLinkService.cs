@@ -32,8 +32,8 @@ public sealed class NavigationLinkService
             TenantId = tenantContext.TenantId,
             FolderId = request.CategoryId,
             Title = request.Title.Trim(),
-            Url = request.Url.Trim(),
-            StandbyUrl = string.IsNullOrWhiteSpace(request.StandbyUrl) ? null : request.StandbyUrl.Trim(),
+            Url = NormalizeHttpUrl(request.Url, "链接地址") ?? throw new InvalidOperationException("链接地址不能为空。"),
+            StandbyUrl = NormalizeHttpUrl(request.StandbyUrl, "备用地址"),
             Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             Tags = string.IsNullOrWhiteSpace(request.Tags) ? null : request.Tags.Trim(),
             IconUrl = string.IsNullOrWhiteSpace(request.IconUrl) ? null : request.IconUrl.Trim(),
@@ -69,8 +69,8 @@ public sealed class NavigationLinkService
 
         link.FolderId = request.CategoryId;
         link.Title = request.Title.Trim();
-        link.Url = request.Url.Trim();
-        link.StandbyUrl = string.IsNullOrWhiteSpace(request.StandbyUrl) ? null : request.StandbyUrl.Trim();
+        link.Url = NormalizeHttpUrl(request.Url, "链接地址") ?? throw new InvalidOperationException("链接地址不能为空。");
+        link.StandbyUrl = NormalizeHttpUrl(request.StandbyUrl, "备用地址");
         link.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         link.Tags = string.IsNullOrWhiteSpace(request.Tags) ? null : request.Tags.Trim();
         link.IconUrl = string.IsNullOrWhiteSpace(request.IconUrl) ? null : request.IconUrl.Trim();
@@ -79,7 +79,22 @@ public sealed class NavigationLinkService
         link.SortOrder = request.SortOrder;
         link.UpdatedAt = DateTime.UtcNow;
 
-        await _orm.Update<Bookmark>().DisableGlobalFilter("TenantFilter").SetSource(link).ExecuteAffrowsAsync();
+        // 只更新表单字段，避免覆盖并发产生的点击数、检测状态等列。
+        await _orm.Update<Bookmark>()
+            .DisableGlobalFilter("TenantFilter")
+            .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.FolderId, link.FolderId)
+            .Set(item => item.Title, link.Title)
+            .Set(item => item.Url, link.Url)
+            .Set(item => item.StandbyUrl, link.StandbyUrl)
+            .Set(item => item.Description, link.Description)
+            .Set(item => item.Tags, link.Tags)
+            .Set(item => item.IconUrl, link.IconUrl)
+            .Set(item => item.FontIcon, link.FontIcon)
+            .Set(item => item.IsPinned, link.IsPinned)
+            .Set(item => item.SortOrder, link.SortOrder)
+            .Set(item => item.UpdatedAt, link.UpdatedAt)
+            .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapLink(link, category.Name);
     }
@@ -120,15 +135,42 @@ public sealed class NavigationLinkService
 
         var now = DateTime.UtcNow;
         var total = ids.Count;
-        for (var index = 0; index < ids.Count; index++)
+        // 逐行只更新排序列，事务保证整体生效，不覆盖并发修改的标题、点击数等字段。
+        _orm.Transaction(() =>
         {
-            var link = links.First(item => item.Id == ids[index]);
-            link.SortOrder = (total - index) * 10;
-            link.UpdatedAt = now;
+            for (var index = 0; index < ids.Count; index++)
+            {
+                var linkId = ids[index];
+                _orm.Update<Bookmark>()
+                    .DisableGlobalFilter("TenantFilter")
+                    .Where(item => item.Id == linkId && item.TenantId == tenantContext.TenantId)
+                    .Set(item => item.SortOrder, (total - index) * 10)
+                    .Set(item => item.UpdatedAt, now)
+                    .ExecuteAffrows();
+            }
+        });
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
+    }
+
+    /// <summary>
+    /// 去除首尾空白并校验地址仅使用 http/https 协议；空值返回 null。
+    /// </summary>
+    /// <param name="fieldName">用于错误提示的字段名称。</param>
+    private static string? NormalizeHttpUrl(string? value, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
         }
 
-        await _orm.Update<Bookmark>().DisableGlobalFilter("TenantFilter").SetSource(links).ExecuteAffrowsAsync();
-        _portalCache.InvalidateTenant(tenantContext.TenantId);
+        var trimmed = value.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException($"{fieldName}仅支持 http 或 https 协议。");
+        }
+
+        return trimmed;
     }
 
     private static PortalLinkDto MapLink(Bookmark link, string categoryName)

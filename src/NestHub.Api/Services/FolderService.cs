@@ -25,15 +25,15 @@ public sealed class FolderService
             .ToListAsync();
 
         var folderIds = folders.Select(item => item.Id).ToList();
-        var bookmarks = folderIds.Count == 0
+        // 在数据库端分组计数，避免为统计数量加载全部书签实体。
+        var bookmarkCounts = folderIds.Count == 0
             ? []
             : await _orm.Select<Bookmark>()
-                .Where(item => item.TenantId == tenantContext.TenantId && item.FolderId.HasValue && folderIds.Contains(item.FolderId.Value))
-                .ToListAsync();
+                .Where(item => item.TenantId == tenantContext.TenantId && item.FolderId != null && folderIds.Contains(item.FolderId.Value))
+                .GroupBy(item => item.FolderId!.Value)
+                .ToListAsync(group => new { FolderId = group.Key, Count = group.Count() });
 
-        var bookmarkCountMap = bookmarks
-            .GroupBy(item => item.FolderId!.Value)
-            .ToDictionary(group => group.Key, group => group.Count());
+        var bookmarkCountMap = bookmarkCounts.ToDictionary(item => item.FolderId, item => (int)item.Count);
 
         return folders.Select(item => new FolderDto
         {
@@ -103,7 +103,13 @@ public sealed class FolderService
         folder.SortOrder = request.SortOrder;
         folder.UpdatedAt = DateTime.UtcNow;
 
-        await _orm.Update<Folder>().SetSource(folder).ExecuteAffrowsAsync();
+        await _orm.Update<Folder>()
+            .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.Name, folder.Name)
+            .Set(item => item.Description, folder.Description)
+            .Set(item => item.SortOrder, folder.SortOrder)
+            .Set(item => item.UpdatedAt, folder.UpdatedAt)
+            .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         var bookmarkCount = await _orm.Select<Bookmark>().Where(item => item.TenantId == tenantContext.TenantId && item.FolderId == folder.Id).CountAsync();
@@ -125,6 +131,13 @@ public sealed class FolderService
         if (folder is null)
         {
             throw new KeyNotFoundException("目录不存在。");
+        }
+
+        // 与分类删除规则保持一致：存在子目录时不允许删除。
+        var hasChildren = await _orm.Select<Folder>().Where(item => item.TenantId == tenantContext.TenantId && item.ParentId == folder.Id).AnyAsync();
+        if (hasChildren)
+        {
+            throw new InvalidOperationException("请先删除子目录。");
         }
 
         var bookmarkCount = await _orm.Select<Bookmark>().Where(item => item.TenantId == tenantContext.TenantId && item.FolderId == folder.Id).CountAsync();

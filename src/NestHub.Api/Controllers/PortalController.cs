@@ -49,20 +49,22 @@ public sealed class PortalController : ControllerBase
         }
     }
 
+    /// <summary>搜索当前视图，客户端断开时取消查询。</summary>
     [HttpGet("search")]
     [AllowAnonymous]
     public async Task<IActionResult> Search([FromQuery] string keyword, [FromQuery] bool? publicView = null)
     {
-        return Ok(await _portalService.SearchAsync(keyword, _tenantContextAccessor.Current, publicView));
+        return Ok(await _portalService.SearchAsync(keyword, _tenantContextAccessor.Current, publicView, HttpContext.RequestAborted));
     }
 
+    /// <summary>为当前用户可见的链接记录一次点击。</summary>
     [HttpPost("links/{id:guid}/click")]
     [AllowAnonymous]
     public async Task<IActionResult> Click(Guid id)
     {
         try
         {
-            await _portalService.RecordClickAsync(id, _tenantContextAccessor.Current);
+            await _portalService.RecordClickAsync(id, _tenantContextAccessor.Current, HttpContext.RequestAborted);
             return NoContent();
         }
         catch (KeyNotFoundException ex)

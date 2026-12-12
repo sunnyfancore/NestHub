@@ -29,7 +29,8 @@ public sealed class JwtTokenService
             new(ClaimTypes.Email, tenant.Email ?? string.Empty),
             new(TenantClaims.IsSuperAdmin, tenant.IsSuperAdmin.ToString().ToLowerInvariant()),
             new(TenantClaims.TenantId, tenant.Id.ToString()),
-            new(TenantClaims.TenantName, tenant.Name)
+            new(TenantClaims.TenantName, tenant.Name),
+            new("tv", tenant.TokenVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         };
 
         var credentials = new SigningCredentials(

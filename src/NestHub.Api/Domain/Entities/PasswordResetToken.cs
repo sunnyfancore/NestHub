@@ -3,6 +3,8 @@ using FreeSql.DataAnnotations;
 namespace NestHub.Api.Domain.Entities;
 
 [Table(Name = "password_reset_tokens")]
+[Index("idx_reset_user_used", "UserId,IsUsed", false)]
+[Index("idx_reset_token", "Token", false)]
 public sealed class PasswordResetToken
 {
     [Column(Name = "id", DbType = "char(36)", IsPrimary = true)]

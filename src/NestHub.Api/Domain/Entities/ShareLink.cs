@@ -5,6 +5,7 @@ namespace NestHub.Api.Domain.Entities;
 
 [Table(Name = "share_links")]
 [Index("idx_share_access_token", "AccessToken", true)]
+[Index("idx_share_tenant_created", "TenantId,CreatedAt", false)]
 public sealed class ShareLink : AuditableEntity, ITenantEntity
 {
     [Column(Name = "tenant_id", DbType = "char(36)", IsNullable = false)]

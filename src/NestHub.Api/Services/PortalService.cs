@@ -130,72 +130,52 @@ public sealed class PortalService
         return (portal, dbMilliseconds);
     }
 
-    public async Task<IReadOnlyCollection<PortalSearchResultDto>> SearchAsync(string keyword, TenantContext? viewer, bool? publicView = null)
+    /// <summary>在启用的租户中直接关联匹配的书签和所属分类。</summary>
+    public async Task<IReadOnlyCollection<PortalSearchResultDto>> SearchAsync(
+        string keyword, TenantContext? viewer, bool? publicView = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(keyword))
         {
             return [];
         }
 
-        var view = ResolveView(viewer, publicView);
-        var tenant = await ResolveTenantAsync(view.TenantId);
-        if (tenant is null)
-        {
-            return [];
-        }
-
-        var categories = await _orm.Select<Folder>()
-            .DisableGlobalFilter("TenantFilter")
-            .Where(item => item.TenantId == tenant.Id)
-            .ToListAsync();
-
-        var categoryIds = categories
-            .Select(item => item.Id)
-            .ToList();
-
-        if (categoryIds.Count == 0)
-        {
-            return [];
-        }
-
-        var query = BuildLinkQuery(categoryIds, tenant.Id);
-
+        var tenantId = ResolveView(viewer, publicView).TenantId;
         keyword = keyword.Trim();
-        var links = await query
-            .Where(item =>
-                item.Title.Contains(keyword) ||
-                item.Url.Contains(keyword) ||
-                (item.Description != null && item.Description.Contains(keyword)) ||
-                (item.Tags != null && item.Tags.Contains(keyword)))
-            .OrderByDescending(item => item.IsPinned)
-            .OrderByDescending(item => item.SortOrder)
+        return await _orm.Select<Bookmark, Folder, Tenant>()
+            .DisableGlobalFilter("TenantFilter")
+            .InnerJoin((link, folder, tenant) => link.FolderId == folder.Id && folder.TenantId == link.TenantId)
+            .InnerJoin((link, folder, tenant) => link.TenantId == tenant.Id && tenant.IsActive)
+            .Where((link, folder, tenant) => link.TenantId == tenantId &&
+                (link.Title.Contains(keyword) || link.Url.Contains(keyword) ||
+                 (link.Description != null && link.Description.Contains(keyword)) ||
+                 (link.Tags != null && link.Tags.Contains(keyword))))
+            .OrderByDescending((link, folder, tenant) => link.IsPinned)
+            .OrderByDescending((link, folder, tenant) => link.SortOrder)
             .Take(18)
-            .ToListAsync();
-
-        var categoryMap = categories.ToDictionary(item => item.Id, item => item.Name);
-
-        return links.Select(item => new PortalSearchResultDto
-        {
-            Id = item.Id,
-            Title = item.Title,
-            Url = item.Url,
-            StandbyUrl = item.StandbyUrl,
-            Description = item.Description,
-            IconUrl = item.IconUrl,
-            CategoryName = item.FolderId.HasValue ? categoryMap.GetValueOrDefault(item.FolderId.Value, string.Empty) : string.Empty
-        }).ToList();
+            .ToListAsync((link, folder, tenant) => new PortalSearchResultDto
+            {
+                Id = link.Id,
+                Title = link.Title,
+                Url = link.Url,
+                StandbyUrl = link.StandbyUrl,
+                Description = link.Description,
+                IconUrl = link.IconUrl,
+                CategoryName = folder.Name
+            }, cancellationToken);
     }
 
-    public async Task RecordClickAsync(Guid linkId, TenantContext? viewer)
+    /// <summary>在同一条更新语句中限制租户范围并累加点击数。</summary>
+    public async Task RecordClickAsync(Guid linkId, TenantContext? viewer, CancellationToken cancellationToken = default)
     {
-        // Update only the counters: concurrent clicks must not overwrite bookmark edits.
+        var tenantId = viewer?.TenantId ?? Tenant.PublicTenantId;
         var affected = await _orm.Update<Bookmark>()
             .DisableGlobalFilter("TenantFilter")
+            .Where(item => item.TenantId == tenantId || item.TenantId == Tenant.PublicTenantId)
             .Where(item => item.Id == linkId)
             .Set(item => item.ClickCount + 1)
             .Set(item => item.LastVisitedAt, DateTime.UtcNow)
             .Set(item => item.UpdatedAt, DateTime.UtcNow)
-            .ExecuteAffrowsAsync();
+            .ExecuteAffrowsAsync(cancellationToken);
         if (affected == 0) throw new KeyNotFoundException("链接不存在。");
     }
 

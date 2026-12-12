@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http;
 
 namespace NestHub.Api.Contracts.Admin;
@@ -42,6 +43,8 @@ public sealed class AdminLinkItemDto
     public string? Tags { get; set; }
 
     public string? IconUrl { get; set; }
+
+    public string? FontIcon { get; set; }
 
     public bool IsPinned { get; set; }
 
@@ -96,6 +99,8 @@ public sealed class BackupExportDto
 
 public sealed class ResetPasswordRequest
 {
+    [Required(ErrorMessage = "新密码不能为空。")]
+    [StringLength(100, MinimumLength = 6, ErrorMessage = "密码长度需为 6 到 100 个字符。")]
     public string NewPassword { get; set; } = string.Empty;
 }
 
@@ -119,8 +124,16 @@ public sealed class AdminTenantDto
 
 public sealed class CreateTenantRequest
 {
+    [Required(ErrorMessage = "租户名称不能为空。")]
+    [StringLength(120)]
     public string Name { get; set; } = string.Empty;
+    [Required(ErrorMessage = "邮箱不能为空。")]
+    [EmailAddress(ErrorMessage = "邮箱格式不正确。")]
+    [StringLength(200)]
     public string Email { get; set; } = string.Empty;
+    [StringLength(120)]
     public string? DisplayName { get; set; }
+    [Required(ErrorMessage = "密码不能为空。")]
+    [StringLength(100, MinimumLength = 6, ErrorMessage = "密码长度需为 6 到 100 个字符。")]
     public string Password { get; set; } = string.Empty;
 }

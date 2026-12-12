@@ -17,20 +17,20 @@ public sealed class ShareService
         _orm = orm;
     }
 
-    public async Task<IReadOnlyCollection<ShareLinkItemDto>> GetListAsync(TenantContext tenantContext)
+    public async Task<IReadOnlyCollection<ShareLinkItemDto>> GetListAsync(TenantContext tenantContext, CancellationToken cancellationToken = default)
     {
         var shares = await _orm.Select<ShareLink>()
             .DisableGlobalFilter("TenantFilter")
             .Where(item => item.TenantId == tenantContext.TenantId)
             .OrderByDescending(item => item.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(cancellationToken: cancellationToken);
         var categoryIds = shares.Select(item => item.CategoryId).Distinct().ToList();
         var categories = categoryIds.Count == 0
             ? []
             : await _orm.Select<Folder>()
                 .DisableGlobalFilter("TenantFilter")
                 .Where(item => item.TenantId == tenantContext.TenantId && categoryIds.Contains(item.Id))
-                .ToListAsync();
+                .ToListAsync(cancellationToken: cancellationToken);
         var categoryMap = categories.ToDictionary(item => item.Id, item => item.Name);
 
         return shares.Select(item => new ShareLinkItemDto
@@ -46,17 +46,20 @@ public sealed class ShareService
         }).ToList();
     }
 
-    public async Task<ShareLinkItemDto> CreateAsync(SaveShareLinkRequest request, TenantContext tenantContext)
+    public async Task<ShareLinkItemDto> CreateAsync(SaveShareLinkRequest request, TenantContext tenantContext, CancellationToken cancellationToken = default)
     {
         var category = await _orm.Select<Folder>()
             .DisableGlobalFilter("TenantFilter")
             .Where(item => item.Id == request.CategoryId && item.TenantId == tenantContext.TenantId)
-            .ToOneAsync();
+            .ToOneAsync(cancellationToken);
         if (category is null)
         {
             throw new InvalidOperationException("分享分类不存在。");
         }
 
+        // 填写了密码却只有空白时明确拒绝，避免被静默去空后创建成公开分享。
+        if (!string.IsNullOrEmpty(request.Password) && string.IsNullOrWhiteSpace(request.Password))
+            throw new InvalidOperationException("访问密码不能只包含空格。");
         var password = request.Password?.Trim();
         if (!string.IsNullOrEmpty(password) && password.Length < 6)
             throw new InvalidOperationException("访问密码至少 6 位。");
@@ -78,7 +81,7 @@ public sealed class ShareService
         };
 
         if (!string.IsNullOrEmpty(password)) share.PasswordHash = Hasher.HashPassword(share, password);
-        await _orm.Insert(share).ExecuteAffrowsAsync();
+        await _orm.Insert(share).ExecuteAffrowsAsync(cancellationToken);
 
         return new ShareLinkItemDto
         {
@@ -114,31 +117,31 @@ public sealed class ShareService
         }
     }
 
-    private async Task<(ShareLink Share, Folder Category)> ResolveAsync(string code)
+    private async Task<(ShareLink Share, Folder Category)> ResolveAsync(string code, CancellationToken cancellationToken)
     {
         if (code.Length != 64 || code.Any(c => !char.IsAsciiHexDigit(c)))
             throw new KeyNotFoundException("分享不存在、已过期或已撤销。");
         var share = await _orm.Select<ShareLink>().DisableGlobalFilter("TenantFilter")
-            .Where(x => x.AccessToken == code).ToOneAsync();
+            .Where(x => x.AccessToken == code).ToOneAsync(cancellationToken);
         if (share is null || share.ExpireAt.HasValue && share.ExpireAt.Value <= DateTime.UtcNow)
             throw new KeyNotFoundException("分享不存在、已过期或已撤销。");
-        var ownerActive = await _orm.Select<Tenant>().Where(x => x.Id == share.TenantId && x.IsActive).AnyAsync();
+        var ownerActive = await _orm.Select<Tenant>().Where(x => x.Id == share.TenantId && x.IsActive).AnyAsync(cancellationToken);
         if (!ownerActive) throw new KeyNotFoundException("分享不存在、已过期或已撤销。");
         var category = await _orm.Select<Folder>().DisableGlobalFilter("TenantFilter")
-            .Where(x => x.Id == share.CategoryId && x.TenantId == share.TenantId).ToOneAsync();
+            .Where(x => x.Id == share.CategoryId && x.TenantId == share.TenantId).ToOneAsync(cancellationToken);
         if (category is null) throw new KeyNotFoundException("分享不存在、已过期或已撤销。");
         return (share, category);
     }
 
-    public async Task<PublicShareInfo> GetPublicInfoAsync(string code)
+    public async Task<PublicShareInfo> GetPublicInfoAsync(string code, CancellationToken cancellationToken = default)
     {
-        var (share, category) = await ResolveAsync(code);
+        var (share, category) = await ResolveAsync(code, cancellationToken);
         return new(category.Name, !string.IsNullOrEmpty(share.PasswordHash), Utc(share.ExpireAt));
     }
 
-    public async Task<PublicShareContent> ReadAsync(string code, string? password)
+    public async Task<PublicShareContent> ReadAsync(string code, string? password, CancellationToken cancellationToken = default)
     {
-        var (share, category) = await ResolveAsync(code);
+        var (share, category) = await ResolveAsync(code, cancellationToken);
         if (!string.IsNullOrEmpty(share.PasswordHash))
         {
             PasswordVerificationResult result;
@@ -147,36 +150,38 @@ public sealed class ShareService
             if (result == PasswordVerificationResult.Failed) throw new UnauthorizedAccessException("访问密码不正确。");
         }
         var folders = await _orm.Select<Folder>().DisableGlobalFilter("TenantFilter")
-            .Where(x => x.TenantId == share.TenantId).OrderByDescending(x => x.SortOrder).ToListAsync();
-        var selected = new HashSet<Guid> { category.Id };
+            .Where(x => x.TenantId == share.TenantId).OrderByDescending(x => x.SortOrder).ToListAsync(cancellationToken: cancellationToken);
         // Include descendants, never siblings or folders belonging to another tenant.
-        bool changed;
-        do {
-            changed = false;
-            foreach (var folder in folders)
-                if (folder.ParentId.HasValue && selected.Contains(folder.ParentId.Value)) changed |= selected.Add(folder.Id);
-        } while (changed);
+        var childrenByParent = folders.Where(x => x.ParentId.HasValue).ToLookup(x => x.ParentId!.Value);
+        var selected = new HashSet<Guid> { category.Id };
+        var pending = new Queue<Guid>();
+        pending.Enqueue(category.Id);
+        while (pending.Count > 0)
+        {
+            foreach (var child in childrenByParent[pending.Dequeue()])
+                if (selected.Add(child.Id)) pending.Enqueue(child.Id);
+        }
         var ids = selected.ToList();
         var bookmarks = await _orm.Select<Bookmark>().DisableGlobalFilter("TenantFilter")
             .Where(x => x.TenantId == share.TenantId && x.FolderId.HasValue && ids.Contains(x.FolderId.Value))
-            .OrderByDescending(x => x.IsPinned).OrderByDescending(x => x.SortOrder).ToListAsync();
+            .OrderByDescending(x => x.IsPinned).OrderByDescending(x => x.SortOrder).ToListAsync(cancellationToken: cancellationToken);
+        var bookmarksByFolder = bookmarks.Where(x => IsSafeUrl(x.Url)).ToLookup(x => x.FolderId!.Value);
         var content = folders.Where(x => selected.Contains(x.Id)).Select(folder => new SharedCategory(folder.Name,
-            bookmarks.Where(x => x.FolderId == folder.Id && IsSafeUrl(x.Url))
-                .Select(x => new SharedBookmark(x.Title, x.Url, x.Description)).ToList())).ToList();
+            bookmarksByFolder[folder.Id].Select(x => new SharedBookmark(x.Title, x.Url, x.Description)).ToList())).ToList();
         // Recheck after assembling the response so an expiry/revocation during the read is respected.
-        await ResolveAsync(code);
+        await ResolveAsync(code, cancellationToken);
         return new(category.Name, Utc(share.ExpireAt), content);
     }
 
     private static bool IsSafeUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && (uri.Scheme == "https" || uri.Scheme == "http") && string.IsNullOrEmpty(uri.UserInfo);
 
-    public async Task DeleteAsync(Guid id, TenantContext tenantContext)
+    public async Task DeleteAsync(Guid id, TenantContext tenantContext, CancellationToken cancellationToken = default)
     {
         var deleted = await _orm.Delete<ShareLink>()
             .DisableGlobalFilter("TenantFilter")
             .Where(item => item.Id == id && item.TenantId == tenantContext.TenantId)
-            .ExecuteAffrowsAsync();
+            .ExecuteAffrowsAsync(cancellationToken);
         if (deleted == 0)
         {
             throw new KeyNotFoundException("分享记录不存在。");

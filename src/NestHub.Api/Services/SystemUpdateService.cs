@@ -32,11 +32,14 @@ public sealed class SystemUpdateService : IDisposable
         _client = client;
         _client?.DefaultRequestHeaders.UserAgent.ParseAdd("NestHub-Updates/2.0");
     }
+    /// <summary>对持久化设置和环境配置执行相同的地址校验。</summary>
     public NetworkSettings GetNetworkSettings()
     {
         var path = Path.Combine(Root, "network.json");
-        if (File.Exists(path)) return JsonSerializer.Deserialize<NetworkSettings>(File.ReadAllText(path)) ?? new();
-        return new(_configuration["Updates:ProxyUrl"] ?? "");
+        var settings = File.Exists(path)
+            ? JsonSerializer.Deserialize<NetworkSettings>(File.ReadAllText(path)) ?? throw new InvalidDataException("下载网络设置为空。")
+            : new NetworkSettings(_configuration["Updates:ProxyUrl"] ?? "", _configuration["Updates:MirrorUrl"] ?? "");
+        return NormalizeNetworkSettings(settings);
     }
     public async Task SaveNetworkSettingsAsync(NetworkSettings settings, CancellationToken token)
     {
@@ -77,16 +80,33 @@ public sealed class SystemUpdateService : IDisposable
         ValidateUrl(original);
         return settings.MirrorUrl.Length == 0 ? original : settings.MirrorUrl + "/" + original;
     }
+    // 测试连接和查询更新共用发布附件选择及清单校验。
+    private async Task<JsonObject?> LoadManifestAsync(HttpClient client, NetworkSettings settings, int limit, CancellationToken token)
+    {
+        var text = await client.GetStringAsync($"https://api.github.com/repos/sunnyfancore/NestHub/releases?per_page={limit}", token);
+        var releases = JsonNode.Parse(text) as JsonArray ?? throw new InvalidDataException("发布列表无效。");
+        foreach (var release in OrderedApplicationReleases(releases))
+        {
+            if (release?["assets"] is not JsonArray assets) continue;
+            var asset = assets.OfType<JsonObject>().FirstOrDefault(a => a["name"]?.GetValue<string>() == "manifest.json");
+            if (asset is null) continue;
+            var url = RequiredString(asset, "browser_download_url");
+            var json = await client.GetStringAsync(DownloadUrl(url, settings), token);
+            var manifest = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("更新清单无效。");
+            ValidateManifest(manifest, Rid);
+            return manifest;
+        }
+        return null;
+    }
+
+    /// <summary>检查发布清单及应用包的连通性。</summary>
     public async Task TestNetworkAsync(NetworkSettings settings, CancellationToken token)
     {
         settings = NormalizeNetworkSettings(settings);
         using var client = CreateNetworkClient(settings);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        var releases = JsonNode.Parse(await client.GetStringAsync("https://api.github.com/repos/sunnyfancore/NestHub/releases?per_page=10", timeout.Token))!.AsArray();
-        var asset = releases.Where(r => r?["draft"]?.GetValue<bool>() == false && r?["tag_name"]?.GetValue<string>().StartsWith("app-") == true)
-            .SelectMany(r => r!["assets"]!.AsArray()).FirstOrDefault(a => a?["name"]?.GetValue<string>() == "manifest.json") ?? throw new InvalidOperationException("暂未找到可测试的应用包。");
-        var manifest = JsonNode.Parse(await client.GetStringAsync(DownloadUrl(asset["browser_download_url"]!.GetValue<string>(), settings), timeout.Token))!.AsObject();
-        ValidateManifest(manifest, Rid);
+        var manifest = await LoadManifestAsync(client, settings, 10, timeout.Token)
+            ?? throw new InvalidOperationException("暂未找到可测试的应用包。");
         using var response = await client.GetAsync(DownloadUrl(manifest["packages"]![Rid]!["url"]!.GetValue<string>(), settings), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
@@ -97,6 +117,7 @@ public sealed class SystemUpdateService : IDisposable
         _configuration["NESTHUB_APP_LAUNCHER"] != "1" ? "当前运行环境尚未安装应用更新启动器，请先更新一次基础镜像。" :
         !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64) ? "应用包更新目前支持 Linux x64 和 ARM64。" : null;
     public bool Enabled => DisabledReason is null;
+    /// <summary>查询并缓存经校验的最新应用清单。</summary>
     public async Task<SystemUpdateStatus> CheckAsync(CancellationToken token, bool force = false)
     {
         if (!force && _cached is not null && DateTime.UtcNow - _checkedAt < TimeSpan.FromSeconds(30)) return WithStatus(_cached);
@@ -105,18 +126,7 @@ public sealed class SystemUpdateService : IDisposable
         using var ownedClient = _client is null ? CreateNetworkClient(networkSettings) : null;
         var client = _client ?? ownedClient!;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        var text = await client.GetStringAsync("https://api.github.com/repos/sunnyfancore/NestHub/releases?per_page=30", timeout.Token);
-        var releases = JsonNode.Parse(text)!.AsArray();
-        JsonObject? nextManifest = null;
-        foreach (var release in OrderedApplicationReleases(releases))
-        {
-            var asset = release?["assets"]?.AsArray().FirstOrDefault(a => a?["name"]?.GetValue<string>() == "manifest.json");
-            if (asset is null) continue;
-            var url = asset["browser_download_url"]!.GetValue<string>(); ValidateUrl(url);
-            var manifest = JsonNode.Parse(await client.GetStringAsync(DownloadUrl(url, networkSettings), timeout.Token))!.AsObject();
-            ValidateManifest(manifest, Rid);
-            nextManifest = manifest; break;
-        }
+        var nextManifest = await LoadManifestAsync(client, networkSettings, 30, timeout.Token);
         var latest = nextManifest?["revision"]?.GetValue<string>() ?? "";
         var hasUpdate = latest.Length == 40 && latest != Current;
         // Never offer an older application package while a newer base image is being published.
@@ -194,7 +204,7 @@ public sealed class SystemUpdateService : IDisposable
             Report("checking", "应用包已就绪，正在重启并检查健康状态。", started);
             await Task.Delay(1500); _lifetime!.StopApplication();
         }
-        catch (Exception ex) { Report("failed", ex is HttpRequestException or OperationCanceledException ? "下载失败或超时，请检查网络与下载代理后重试。" : ex.Message, started); }
+        catch (Exception ex) { Report("failed", ex is HttpRequestException or OperationCanceledException ? "下载失败或超时，请检查网络与下载代理后重试。" : "应用包校验或安装失败，请检查发布包和数据目录权限。", started); }
         finally { if (File.Exists(archive)) File.Delete(archive); if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }
     public static void ValidateUrl(string value)
@@ -204,14 +214,23 @@ public sealed class SystemUpdateService : IDisposable
     public static IEnumerable<JsonNode?> OrderedApplicationReleases(JsonArray releases) => releases
         .Where(r => r?["draft"]?.GetValue<bool>() == false && r?["tag_name"]?.GetValue<string>().StartsWith("app-") == true)
         .OrderByDescending(r => DateTimeOffset.TryParse(r?["published_at"]?.GetValue<string>(), out var published) ? published : DateTimeOffset.MinValue);
-    public static void ValidateManifest(JsonObject manifest, string rid)
+    private static string RequiredString(JsonObject obj, string key) =>
+        obj[key] is JsonValue field && field.TryGetValue<string>(out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value : throw new InvalidDataException("更新清单缺少必要字段或字段类型错误。");
+
+    /// <summary>校验应用清单的版本、运行时、下载来源和完整性字段。</summary>
+    public static void ValidateManifest(JsonObject? manifest, string rid)
     {
-        var revision = manifest["revision"]?.GetValue<string>() ?? "";
-        if (revision.Length != 40 || !revision.All(Uri.IsHexDigit) || manifest["runtime"]?.GetValue<string>() != "net10.0") throw new InvalidDataException("更新包版本或运行环境不兼容，请更新基础镜像。");
-        var asset = manifest["packages"]?[rid]?.AsObject() ?? throw new InvalidDataException("没有适合当前架构的应用包。");
-        ValidateUrl(asset["url"]!.GetValue<string>());
-        var hash = asset["sha256"]!.GetValue<string>(); var size = asset["size"]!.GetValue<long>();
-        if (hash.Length != 64 || !hash.All(Uri.IsHexDigit) || size <= 0 || size > 500L * 1024 * 1024) throw new InvalidDataException("更新包校验信息无效。");
+        if (manifest is null) throw new InvalidDataException("更新清单为空。");
+        var revision = RequiredString(manifest, "revision");
+        if (revision.Length != 40 || !revision.All(Uri.IsHexDigit) || RequiredString(manifest, "runtime") != "net10.0") throw new InvalidDataException("更新包版本或运行环境不兼容，请更新基础镜像。");
+        if (manifest["packages"] is not JsonObject packages || packages[rid] is not JsonObject asset)
+            throw new InvalidDataException("没有适合当前架构的应用包。");
+        ValidateUrl(RequiredString(asset, "url"));
+        var hash = RequiredString(asset, "sha256");
+        if (hash.Length != 64 || !hash.All(Uri.IsHexDigit) || asset["size"] is not JsonValue field ||
+            !field.TryGetValue<long>(out var size) || size <= 0 || size > 500L * 1024 * 1024)
+            throw new InvalidDataException("更新包校验信息无效。");
     }
     public static void ExtractPackage(string archive, string destination)
     {

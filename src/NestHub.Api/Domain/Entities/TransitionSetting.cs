@@ -4,6 +4,7 @@ using NestHub.Api.Domain.Interfaces;
 namespace NestHub.Api.Domain.Entities;
 
 [Table(Name = "transition_settings")]
+[Index("idx_transition_setting_tenant", "TenantId", false)]
 public sealed class TransitionSetting : AuditableEntity, ITenantEntity
 {
     [Column(Name = "tenant_id", DbType = "char(36)", IsNullable = false)]

@@ -110,6 +110,7 @@ public sealed class AdminService
             Description = item.Description,
             Tags = item.Tags,
             IconUrl = item.IconUrl,
+            FontIcon = item.FontIcon,
             IsPinned = item.IsPinned,
             SortOrder = item.SortOrder,
             ClickCount = item.ClickCount,
@@ -216,7 +217,10 @@ public sealed class AdminService
     {
         var site = await _orm.Select<SiteSetting>()
             .DisableGlobalFilter("TenantFilter")
-            .Where(item => item.TenantId == tenantContext.TenantId).ToOneAsync();
+            .Where(item => item.TenantId == tenantContext.TenantId)
+            .OrderByDescending(item => item.UpdatedAt)
+            .OrderByDescending(item => item.CreatedAt)
+            .ToOneAsync();
         var categories = await GetCategoriesAsync(tenantContext);
         var links = await GetLinksAsync(tenantContext);
 
@@ -228,10 +232,14 @@ public sealed class AdminService
                 site?.Subtitle,
                 site?.Description,
                 site?.LogoText,
+                site?.LogoUrl,
                 site?.SearchPlaceholder,
                 site?.FooterText,
                 site?.ThemeName,
-                site?.MobileThemeName
+                site?.MobileThemeName,
+                site?.DefaultSearchEngine,
+                site?.LogoMode,
+                site?.ShowBottomDock
             },
             Categories = categories,
             Links = links
@@ -383,9 +391,6 @@ public sealed class AdminService
             {
                 f.SortOrder = maxSort - f.SortOrder;
             }
-
-            await _orm.Insert<Folder>().AppendData(foldersToInsert).ExecuteAffrowsAsync();
-            _portalCache.InvalidateTenant(tenantContext.TenantId);
         }
 
         if (linksToInsert.Count > 0)
@@ -396,8 +401,23 @@ public sealed class AdminService
             {
                 l.SortOrder = maxLinkSort - l.SortOrder;
             }
+        }
 
-            await _orm.Insert<Bookmark>().AppendData(linksToInsert).ExecuteAffrowsAsync();
+        if (foldersToInsert.Count > 0 || linksToInsert.Count > 0)
+        {
+            // 目录与书签在同一事务内写入，任一失败都整体回滚，避免残留孤立分类。
+            _orm.Transaction(() =>
+            {
+                if (foldersToInsert.Count > 0)
+                {
+                    _orm.Insert<Folder>().AppendData(foldersToInsert).ExecuteAffrows();
+                }
+
+                if (linksToInsert.Count > 0)
+                {
+                    _orm.Insert<Bookmark>().AppendData(linksToInsert).ExecuteAffrows();
+                }
+            });
             _portalCache.InvalidateTenant(tenantContext.TenantId);
         }
 

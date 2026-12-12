@@ -72,9 +72,23 @@ public sealed class SiteSettingService
         siteSetting.ShowBottomDock = request.ShowBottomDock ?? true;
         siteSetting.UpdatedAt = DateTime.UtcNow;
 
+        // 只写入表单字段，避免覆盖并发修改的默认搜索引擎等独立设置。
+        var settingId = siteSetting.Id;
         await _orm.Update<SiteSetting>()
             .DisableGlobalFilter("TenantFilter")
-            .SetSource(siteSetting)
+            .Where(item => item.Id == settingId && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.Title, siteSetting.Title)
+            .Set(item => item.Subtitle, siteSetting.Subtitle)
+            .Set(item => item.Description, siteSetting.Description)
+            .Set(item => item.LogoText, siteSetting.LogoText)
+            .Set(item => item.LogoUrl, siteSetting.LogoUrl)
+            .Set(item => item.SearchPlaceholder, siteSetting.SearchPlaceholder)
+            .Set(item => item.FooterText, siteSetting.FooterText)
+            .Set(item => item.ThemeName, siteSetting.ThemeName)
+            .Set(item => item.MobileThemeName, siteSetting.MobileThemeName)
+            .Set(item => item.LogoMode, siteSetting.LogoMode)
+            .Set(item => item.ShowBottomDock, siteSetting.ShowBottomDock)
+            .Set(item => item.UpdatedAt, siteSetting.UpdatedAt)
             .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapSite(siteSetting, tenant);
@@ -123,11 +137,12 @@ public sealed class SiteSettingService
             return;
         }
 
-        siteSetting.DefaultSearchEngine = searchEngine;
-        siteSetting.UpdatedAt = DateTime.UtcNow;
+        var settingId = siteSetting.Id;
         await _orm.Update<SiteSetting>()
             .DisableGlobalFilter("TenantFilter")
-            .SetSource(siteSetting)
+            .Where(item => item.Id == settingId && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.DefaultSearchEngine, searchEngine)
+            .Set(item => item.UpdatedAt, DateTime.UtcNow)
             .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
@@ -178,11 +193,12 @@ public sealed class SiteSettingService
             return;
         }
 
-        siteSetting.LogoUrl = logoUrl;
-        siteSetting.UpdatedAt = DateTime.UtcNow;
+        var settingId = siteSetting.Id;
         await _orm.Update<SiteSetting>()
             .DisableGlobalFilter("TenantFilter")
-            .SetSource(siteSetting)
+            .Where(item => item.Id == settingId && item.TenantId == tenantContext.TenantId)
+            .Set(item => item.LogoUrl, logoUrl)
+            .Set(item => item.UpdatedAt, DateTime.UtcNow)
             .ExecuteAffrowsAsync();
         _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
