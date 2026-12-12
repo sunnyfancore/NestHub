@@ -15,7 +15,7 @@ report() {
     '{state:$state,stage:$state,message:$message,startedAt:$started,updatedAt:$now}' > "$root/status.json.launcher"
   mv "$root/status.json.launcher" "$root/status.json"
 }
-valid() { [[ "$1" =~ ^[a-fA-F0-9]{40}$ ]] && [ -f "$root/releases/$1/NestHub.Api.dll" ]; }
+valid() { [[ "$1" =~ ^[a-fA-F0-9]{40}$ ]] && [ -f "$root/releases/$1/NestHub.Api.dll" ] && [ -f "$root/releases/$1/wwwroot/index.html" ] && [ -f "$root/releases/$1/wwwroot/downloads/nesthub-extension.zip" ]; }
 # Interrupted downloads do not resume automatically after a process/container restart.
 started=$(jq -r '.startedAt // empty' "$root/status.json" 2>/dev/null || true)
 state=$(jq -r '.state // empty' "$root/status.json" 2>/dev/null || true)
@@ -44,7 +44,7 @@ while true; do
     for attempt in $(seq 1 90); do
       kill -0 "$child" 2>/dev/null || break
       running_revision=$(curl --fail --silent --max-time 2 http://127.0.0.1:8080/health/version | jq -r '.revision // empty' 2>/dev/null || true)
-      if [ "$running_revision" = "$candidate" ] && curl --fail --silent --max-time 2 http://127.0.0.1:8080/health >/dev/null; then healthy=true; break; fi
+      if [ "$running_revision" = "$candidate" ] && curl --fail --silent --max-time 2 http://127.0.0.1:8080/health >/dev/null && curl --fail --silent --max-time 2 http://127.0.0.1:8080/ | grep -q 'id="app"'; then healthy=true; break; fi
       sleep 2
     done
     if [ "$healthy" = true ]; then

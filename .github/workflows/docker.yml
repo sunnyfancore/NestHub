@@ -23,6 +23,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Chrome extension unit tests
+        run: node --test extensions/tests/background.test.cjs extensions/tests/popup.test.cjs
       - name: Icon and database copy checks
         run: dotnet run --project tests/NestHub.SmokeTests -c Release -p:SkipFrontendBuild=true
       - uses: docker/setup-buildx-action@v3
@@ -59,8 +64,15 @@ jobs:
           curl --fail --compressed --dump-header /tmp/frontend-headers http://localhost:5186/ -o /tmp/frontend.html
           grep -qi '^content-encoding: \(br\|gzip\)' /tmp/frontend-headers
           grep -qi '^vary:.*accept-encoding' /tmp/frontend-headers
+          entry_js=$(grep -oE '/assets/index-[^"]+\.js' /tmp/frontend.html | head -n 1)
+          test -n "$entry_js"
+          curl --fail --silent --output /dev/null "http://localhost:5186${entry_js}"
+          curl --fail --compressed --dump-header /tmp/portal-headers "http://localhost:5186/api/portal?publicView=true" -o /dev/null
+          grep -qi '^etag:' /tmp/portal-headers
+          grep -qi '^server-timing:' /tmp/portal-headers
           curl --fail http://localhost:5186/downloads/nesthub-extension.zip -o /tmp/extension.zip
           unzip -t /tmp/extension.zip
+          python3 -c 'import json, zipfile; z = zipfile.ZipFile("/tmp/extension.zip"); names = set(z.namelist()); required = {"manifest.json", "background.js", "site-sync.js", "popup.html", "popup.js", "floating.js"}; missing = required - names; assert not missing, f"missing: {missing}"; m = json.loads(z.read("manifest.json")); assert m.get("version") == "1.5.0", m'
           docker compose exec -T nesthub sh -c 'echo persistent > /app/AppData/ci-persistence'
           docker compose up -d --force-recreate nesthub --wait --wait-timeout 300
           docker compose exec -T nesthub sh -c 'test "$(cat /app/AppData/ci-persistence)" = persistent'
@@ -197,6 +209,7 @@ jobs:
         run: |
           npm ci --prefix src/NestHub.Web
           npm run build --prefix src/NestHub.Web
+          rm -rf src/NestHub.Api/wwwroot publish/application
           mkdir -p src/NestHub.Api/wwwroot
           cp -a src/NestHub.Web/dist/. src/NestHub.Api/wwwroot/
           for rid in linux-x64 linux-arm64; do

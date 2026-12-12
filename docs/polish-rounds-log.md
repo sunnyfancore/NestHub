@@ -19,8 +19,8 @@
 | R8 | 后台工作台（内容与外观 7 页）桌面+移动端精调 | ✅ 已完成 | 补齐 `AdminLinksView` `fontIcon` 读写、`AdminSiteView` Logo 快照同步与互斥、`AdminShareView` 拒纯空格密码、`AdminThemesView` 移动底部保存栏与并发锁、`AdminImportView` 并发/结果重置、`AdminCategoriesView` 键盘 ↑/↓ 排序与 `AdminDashboardView` 失败态 |
 | R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | ✅ 已完成 | `AdminTransitionView`/`AdminSecurityView` 加载失败禁保存与重试、`AdminTenantsView` 6–100 密码校验、`AdminApiView` 同步 v1.5.0 与 `targetTenantId`、`AdminUpdatesView` 状态清理、`LoginView` 安全回跳、`ResetPassword`/`ShareView` 反馈、核心无障碍焦点修复 |
 | R10 | 全栈安全性、a11y、对比度与边界异常专项审查 | ✅ 已完成 | 跨 R5/R6/R7/R9 落地：JWT `TokenVersion` 撤销、点击隔离、Logo 魔数/SVG 过滤、本地离线二维码、白名单页脚消毒、`UiInput` 键盘 Tab、Reka 弹窗与抽屉焦点回归、全 11 主题对比度 ≥4.5:1 |
-| R11 | 自动化测试、构建产物与 CI/CD 链路加固 | 🔄 进行中 | CI 增加 Chrome 插件 91 项单元测试、`site-sync.js` 与 `manifest 1.5.0` 校验、`package-application.py` / `app-launcher.sh` 防旧资源残留与前端入口健康检查 |
-| R12 | 全量终审、死代码清理与发布级验收 | 待开始 | 三方联合终审、清理冗余、全量回归验证与最终评分报告 |
+| R11 | 自动化测试、构建产物与 CI/CD 链路加固 | ✅ 已完成 | CI 新增 Node 24 与 91 项 Chrome 插件单元测试、校验 `site-sync.js` 与 `manifest 1.5.0`、验证前端入口 JS 与 `/api/portal` ETag/`Server-Timing`、打包前清理旧 `wwwroot` 防残留、`package-application.py` 校验扩展归档与前端入口、`app-launcher.sh` 增加前端挂载节点健康检查 |
+| R12 | 全量终审、死代码清理与发布级验收 | 🔄 进行中 | 三方联合终审、全量构建与全部自动化回归最终验收 |
 
 ---
 
@@ -93,3 +93,12 @@
   - **GPT 6.3 Astra (R9+R10a)**：精修 6 个系统/安全后台页 + 登录/找回密码/分享页 + 路由与无障碍组件（加载失败禁保存防覆盖 SMTP/过滤页、6–100 密码校验、API 指引同步插件 v1.5.0 与 `targetTenantId`、更新页残留状态清理、安全登录回跳、条件式重置文案、分享密码内联错误、`UiInput` 移除 `tabindex="-1"`、`useSidebarKeyboard` 识别 Reka 弹窗、`AdminLayout` 抽屉焦点精确回归）。
   - **Gemini**：清理临时文件、联合验证全量生产构建并衔接 R11 CI/CD 打包链路加固。
 - **验证结果**：`vue-tsc -b && vite build` 0 报错 0 警告。
+
+---
+
+## R11 · 自动化测试、构建产物与 CI/CD 链路加固（已完成）
+- **三方参与**：
+  - **GPT 6.3 Astra**：实测核对本地与 CI 产物、锁定旧产物残留、扩展漏包风险及健康检查缺口。
+  - **Gemini**：加固 `.github/workflows/docker.yml`（新增 Node 24 与 91 项扩展单元测试、扩展 ZIP 内 `site-sync.js` + `1.5.0` 版本断言、前端入口 JS 可访问与 `/api/portal` ETag/`Server-Timing` 断言、打包前清空旧 `wwwroot`）、`scripts/package-application.py`（校验前端入口与扩展必备文件、修复句柄关闭）及 `scripts/app-launcher.sh`（升级更新包校验与前端 `id="app"` 健康探针）。
+  - **Claude Opus 5.5**：参与 R12 三方联合终审校验。
+- **验证结果**：`py_compile` 通过、Chrome 插件 **91/91** 通过、`dotnet build` 0 警告 0 错误、`NestHub.SmokeTests` **11/11** 通过。
