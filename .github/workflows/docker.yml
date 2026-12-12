@@ -127,6 +127,7 @@ jobs:
             root=/app/AppData/updates
             rev=cccccccccccccccccccccccccccccccccccccccc
             mkdir -p "$root/releases/$rev"
+            cp -a /app/base/. "$root/releases/$rev/"
             echo invalid > "$root/releases/$rev/NestHub.Api.dll"
             jq -n --arg revision "$rev" --arg startedAt "$(date -u +%FT%TZ)" "{revision:\$revision,startedAt:\$startedAt}" > "$root/pending.json"
             kill -TERM $(cat "$root/app.pid")

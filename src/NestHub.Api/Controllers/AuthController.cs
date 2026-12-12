@@ -13,11 +13,13 @@ public sealed class AuthController : ControllerBase
 {
     private readonly AuthService _authService;
     private readonly TenantContextAccessor _tenantContextAccessor;
+    private readonly IConfiguration _configuration;
 
-    public AuthController(AuthService authService, TenantContextAccessor tenantContextAccessor)
+    public AuthController(AuthService authService, TenantContextAccessor tenantContextAccessor, IConfiguration configuration)
     {
         _authService = authService;
         _tenantContextAccessor = tenantContextAccessor;
+        _configuration = configuration;
     }
 
     /// <summary>按客户端地址限制登录尝试。</summary>
@@ -85,7 +87,7 @@ public sealed class AuthController : ControllerBase
     {
         try
         {
-            var resetUrl = $"{Request.Scheme}://{Request.Host}/reset-password/confirm";
+            var resetUrl = BuildResetConfirmUrl();
             await _authService.RequestPasswordResetAsync(request.Email, resetUrl);
             return Ok(new { message = "如果该邮箱已注册，您将收到一封重置密码的邮件。" });
         }
@@ -110,5 +112,31 @@ public sealed class AuthController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    private string BuildResetConfirmUrl()
+    {
+        var configured = _configuration["App:PublicBaseUrl"]?.Trim();
+        if (!string.IsNullOrEmpty(configured))
+        {
+            if (Uri.TryCreate(configured, UriKind.Absolute, out var trusted)
+                && (trusted.Scheme == Uri.UriSchemeHttp || trusted.Scheme == Uri.UriSchemeHttps)
+                && string.IsNullOrEmpty(trusted.UserInfo))
+            {
+                return $"{trusted.GetLeftPart(UriPartial.Authority)}{trusted.AbsolutePath.TrimEnd('/')}/reset-password/confirm";
+            }
+            throw new InvalidOperationException("站点公开地址配置（App:PublicBaseUrl）无效。");
+        }
+
+        var scheme = string.Equals(Request.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            ? Uri.UriSchemeHttps
+            : Uri.UriSchemeHttp;
+        var host = Request.Host;
+        if (!host.HasValue || string.IsNullOrWhiteSpace(host.Host) || Uri.CheckHostName(host.Host) == UriHostNameType.Unknown)
+        {
+            throw new InvalidOperationException("无法确定可信的站点地址，请在配置中设置 App__PublicBaseUrl。");
+        }
+        var portPart = host.Port.HasValue ? $":{host.Port.Value}" : string.Empty;
+        return $"{scheme}://{host.Host}{portPart}/reset-password/confirm";
     }
 }

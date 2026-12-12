@@ -91,7 +91,10 @@ public sealed class SystemUpdateService : IDisposable
             var asset = assets.OfType<JsonObject>().FirstOrDefault(a => a["name"]?.GetValue<string>() == "manifest.json");
             if (asset is null) continue;
             var url = RequiredString(asset, "browser_download_url");
-            var json = await client.GetStringAsync(DownloadUrl(url, settings), token);
+            ValidateUrl(url);
+            // Always fetch the small manifest.json from official GitHub (never via a third-party mirror)
+            // so the expected SHA-256 digest stays independent of any download mirror used for the ZIP.
+            var json = await client.GetStringAsync(url, token);
             var manifest = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("更新清单无效。");
             ValidateManifest(manifest, Rid);
             return manifest;

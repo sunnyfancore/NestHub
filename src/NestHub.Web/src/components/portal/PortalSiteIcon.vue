@@ -150,14 +150,14 @@ function onLoad(event: Event) {
 </script>
 
 <template>
-  <span class="portal-card__fallback" :style="{ '--mono-bg': monoBg }" :aria-hidden="loaded ? 'true' : undefined">
+  <span class="portal-card__fallback" :style="{ '--mono-bg': monoBg }" aria-hidden="true">
     {{ letter }}
   </span>
   <img
     v-if="source"
     :key="source"
     :src="source"
-    :alt="title"
+    alt=""
     class="portal-card__img"
     :class="{ 'is-loaded': loaded }"
     width="24"

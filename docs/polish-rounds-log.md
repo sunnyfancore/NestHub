@@ -20,7 +20,7 @@
 | R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | ✅ 已完成 | `AdminTransitionView`/`AdminSecurityView` 加载失败禁保存与重试、`AdminTenantsView` 6–100 密码校验、`AdminApiView` 同步 v1.5.0 与 `targetTenantId`、`AdminUpdatesView` 状态清理、`LoginView` 安全回跳、`ResetPassword`/`ShareView` 反馈、核心无障碍焦点修复 |
 | R10 | 全栈安全性、a11y、对比度与边界异常专项审查 | ✅ 已完成 | 跨 R5/R6/R7/R9 落地：JWT `TokenVersion` 撤销、点击隔离、Logo 魔数/SVG 过滤、本地离线二维码、白名单页脚消毒、`UiInput` 键盘 Tab、Reka 弹窗与抽屉焦点回归、全 11 主题对比度 ≥4.5:1 |
 | R11 | 自动化测试、构建产物与 CI/CD 链路加固 | ✅ 已完成 | CI 新增 Node 24 与 91 项 Chrome 插件单元测试、校验 `site-sync.js` 与 `manifest 1.5.0`、验证前端入口 JS 与 `/api/portal` ETag/`Server-Timing`、打包前清理旧 `wwwroot` 防残留、`package-application.py` 校验扩展归档与前端入口、`app-launcher.sh` 增加前端挂载节点健康检查 |
-| R12 | 全量终审、死代码清理与发布级验收 | 🔄 进行中 | 三方联合终审、全量构建与全部自动化回归最终验收 |
+| R12 | 全量终审、死代码清理与发布级验收 | ✅ 已完成 | Claude Opus 5.5（前端+扩展 `PASS`）+ GPT 6.3 Astra（后端+CI 4 项 P1 全修复）三方联合签核；前端+后端+扩展全量回归 100% 通过 |
 
 ---
 
@@ -102,3 +102,15 @@
   - **Gemini**：加固 `.github/workflows/docker.yml`（新增 Node 24 与 91 项扩展单元测试、扩展 ZIP 内 `site-sync.js` + `1.5.0` 版本断言、前端入口 JS 可访问与 `/api/portal` ETag/`Server-Timing` 断言、打包前清空旧 `wwwroot`）、`scripts/package-application.py`（校验前端入口与扩展必备文件、修复句柄关闭）及 `scripts/app-launcher.sh`（升级更新包校验与前端 `id="app"` 健康探针）。
   - **Claude Opus 5.5**：参与 R12 三方联合终审校验。
 - **验证结果**：`py_compile` 通过、Chrome 插件 **91/91** 通过、`dotnet build` 0 警告 0 错误、`NestHub.SmokeTests` **11/11** 通过。
+
+---
+
+## R12 · 全量三方联合终审与发布级验收（已完成）
+- **三方参与**：
+  - **Claude Opus 5.5**：全量复检前端门户、13 页后台与 Chrome 扩展 v1.5.0（`vue-tsc` 0 错、150 组配色对比度最低 `5.13:1`、0 Element Plus / `console.log` / `TODO` 残留、91/91 扩展测试通过），结论 `PASS WITH MINOR NOTES`。
+  - **GPT 6.3 Astra**：全量复检后端安全、事务与 CI/CD，检出 4 项发布前 P1 边界项（旧 MySQL 缺 `token_version` 迁移兼容、密码重置 `App:PublicBaseUrl` 可信地址校验、更新 `manifest.json` 独立直连官方 GitHub 避免镜像同时伪造清单与包、CI 回滚测试真实覆盖启动失败分支）。
+  - **Gemini**：即时落地全部 4 项后端/CI P1 修复及 3 项前端/仓库微调（`AdminThemesView` `noopener,noreferrer`、`PortalSiteIcon` 装饰性无障碍去重读、`.gitignore` 排除 `__pycache__`），并执行最终全栈三端全量构建与自动化回归验证。
+- **最终验收结果**：
+  - 前端：`vue-tsc -b && vite build` **0 报错 0 警告**；
+  - 后端：`dotnet build NestHub.sln` **0 警告 0 错误**，`NestHub.SmokeTests` **11/11 通过**；
+  - Chrome 扩展 `v1.5.0`：`background.test.cjs` **45/45** + `popup.test.cjs` **46/46**（合计 **91/91 通过**）。

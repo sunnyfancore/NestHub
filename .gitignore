@@ -31,6 +31,8 @@ AppData/
 *.err.log
 *.out.log
 tmp_*.html
+__pycache__/
+*.pyc
 
 ## Reference
 .reference/

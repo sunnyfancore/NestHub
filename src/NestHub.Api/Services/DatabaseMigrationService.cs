@@ -92,7 +92,30 @@ public static class DatabaseMigrationService
             Console.WriteLine(name + "：旧版本中不存在，跳过。");
             return;
         }
-        var rows = await source.Select<T>().WithTransaction(read).ToListAsync();
+        List<T> rows;
+        if (typeof(T) == typeof(Tenant) &&
+            source.DbFirst.GetTableByName(name) is { Columns: { Count: > 0 } columns } &&
+            !columns.Any(c => string.Equals(c.Name, "token_version", StringComparison.OrdinalIgnoreCase)))
+        {
+            var legacyRows = await source.Select<LegacyTenant>().WithTransaction(read).ToListAsync();
+            rows = legacyRows.Select(item => new Tenant
+            {
+                Id = item.Id,
+                Name = item.Name,
+                Email = item.Email,
+                DisplayName = item.DisplayName,
+                PasswordHash = item.PasswordHash,
+                IsActive = item.IsActive,
+                IsSuperAdmin = item.IsSuperAdmin,
+                TokenVersion = 0,
+                CreatedAt = item.CreatedAt,
+                LastLoginAt = item.LastLoginAt
+            }).Cast<T>().ToList();
+        }
+        else
+        {
+            rows = await source.Select<T>().WithTransaction(read).ToListAsync();
+        }
         foreach (var batch in rows.Chunk(300))
             await target.Insert(batch).WithTransaction(write).ExecuteAffrowsAsync();
         var copied = await target.Select<T>().WithTransaction(write).ToListAsync();
@@ -100,6 +123,37 @@ public static class DatabaseMigrationService
         var results = copied.Select(row => JsonSerializer.Serialize(row, CompareOptions)).Order(StringComparer.Ordinal);
         if (!originals.SequenceEqual(results)) throw new InvalidOperationException("迁移数据校验失败：" + name);
         Console.WriteLine(name + "：" + rows.Count + " 条，全部字段校验通过。");
+    }
+
+    [FreeSql.DataAnnotations.Table(Name = "tenants")]
+    private sealed class LegacyTenant
+    {
+        [FreeSql.DataAnnotations.Column(Name = "id", IsPrimary = true)]
+        public Guid Id { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "name")]
+        public string Name { get; set; } = string.Empty;
+
+        [FreeSql.DataAnnotations.Column(Name = "email")]
+        public string? Email { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "display_name")]
+        public string? DisplayName { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "password_hash")]
+        public string? PasswordHash { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "is_active")]
+        public bool IsActive { get; set; } = true;
+
+        [FreeSql.DataAnnotations.Column(Name = "is_super_admin")]
+        public bool IsSuperAdmin { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "created_at")]
+        public DateTime CreatedAt { get; set; }
+
+        [FreeSql.DataAnnotations.Column(Name = "last_login_at")]
+        public DateTime? LastLoginAt { get; set; }
     }
 
     private sealed class ComparableDateTimeConverter : JsonConverter<DateTime>

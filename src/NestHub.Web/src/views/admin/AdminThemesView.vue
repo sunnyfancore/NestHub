@@ -38,7 +38,7 @@ const themeOptions = computed(() => themes.value.map(theme => ({ label: theme.ti
 const dirty = computed(() => ready.value && (form.value.themeName !== saved.value.pc || form.value.mobileThemeName !== saved.value.mobile))
 
 function previewTheme(name: string) {
-  window.open(`/?preview=${name}`, '_blank')
+  window.open(`/?preview=${name}`, '_blank', 'noopener,noreferrer')
 }
 
 /** 仅深色主题始终以深色预览，其余主题跟随预览模式切换。 */
