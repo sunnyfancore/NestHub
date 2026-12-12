@@ -9,8 +9,8 @@
 | 轮次 | 主题 | 状态 | 核心交付 |
 |---|---|---|---|
 | R0 | 经典大气门户重塑 + 后台全端移动端改造 | ✅ 已完成 | 恢复 `default2` 经典工程网格/悬浮侧栏/Hero大搜索、11套皮肤同步、后台底部导航 + Bottom Sheet + 13页移动端重构；`vue-tsc -b && vite build` 0报错通过 |
-| R1 | Chrome 插件新标签页误劫持与重定向/新窗口 Bug 根治 | 🔄 进行中 | 修复 `about:blank`/`openerTabId`/popup 窗口/`tabs.onUpdated` 误拦截与 SW 竞态，补全回归测试 |
-| R2 | Chrome 插件自动获取登录态与无感鉴权 | 待开始 | 同源已登录 NestHub 自动同步会话/Token 与续期联动，零第三方泄露，兼容 API Key |
+| R1 | Chrome 插件新标签页误劫持与重定向/新窗口 Bug 根治 | ✅ 已完成 | 严格白名单（永久排除 `about:blank`、`openerTabId`、非 normal 窗口），拆分 `onStartup` 与 `windows.onCreated`，内存热缓存 + 26/26 回归测试通过 |
+| R2 | Chrome 插件自动获取登录态与无感鉴权 | 🔄 进行中 | 同源已登录 NestHub 自动同步会话/Token 与续期联动，零第三方泄露，兼容手动令牌 |
 | R3 | Chrome 插件视觉与交互现代风精雕 | 待开始 | Popup / 浮窗按钮 / 主题联动 / 查重收藏 / 键盘流精修 |
 | R4 | 打开浏览器与导航页「慢半拍」全链路冷启动优化 | 待开始 | 插件内存缓存秒跳 + 前端首屏 SWR/关键路径 + 后端压缩/ETag/查询预热 |
 | R5 | 后端 API 架构、查询性能与健壮性精调 | 待开始 | N+1 消除、索引/`AsNoTracking`、`CancellationToken`、图标抓取 SSRF/超时加固 |
@@ -30,3 +30,12 @@
   - **GPT 6.3 Astra**：产出经典比例/响应/交互评审清单 + 重构后台 6 个系统/安全视图与登录/找回密码页移动端（实测 58 个多断点场景零横向溢出）。
   - **Gemini**：合入门户 P0/P1 交互与移动端修复（`PortalView.vue`、`PortalSiteIcon.vue`、`siteIcons.ts`、`cards.css`、`responsive.css`、`index.html`、`registry.ts`），完成 `AdminLayout.vue` 移动端底部导航栏与 `UiDialog.vue` 底部抽屉（Bottom Sheet）。
 - **验证结果**：`vue-tsc -b && vite build` 2.10s 通过（0 报错、0 警告）；首屏门户 CSS `~15.8 kB gzip`，Tailwind/Reka 零侵入首屏；`git diff --check` 通过。
+
+---
+
+## R1 · Chrome 插件新标签页误劫持与重定向/新窗口 Bug 根治（已完成）
+- **三方参与**：
+  - **GPT 6.3 Astra**：内存模拟复现 8 类误拦截/启动竞态并制定严格白名单、二次核验、启动拆解及 16 组回归用例规格。
+  - **Claude Opus 5.5**：重构 `extensions/nesthub/background.js`（永久排除 `about:blank` / `openerTabId` / 非 normal 窗口，拆分 `onStartup` 与 `windows.onCreated`，增加按 tab 排队锁、跳转前 `tabs.get` 二次核验、不抢焦点、版本号内存热缓存）并新增 16 组回归测试 + 14 项变异反向验证。
+  - **Gemini**：定位初始根因、逐行代码复核与全套 `extensions/tests/` 验证。
+- **验证结果**：`background.test.cjs` **26/26 通过**，`popup.test.cjs` **20/20 通过**（合计 46/46 通过、0 失败）。
