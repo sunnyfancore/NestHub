@@ -6,6 +6,8 @@
  *   --nh-accent-ink on --nh-surface, --nh-card, --nh-accent-soft                          >= 4.5:1
  *   --nh-text-on-accent on --nh-accent                                                    >= 4.5:1
  *   --nh-sidebar-text / -muted on --nh-sidebar-bg, -active-text on -active-bg             >= 4.5:1
+ *   --nh-sidebar-danger on --nh-sidebar-bg / -hover                                       >= 4.5:1
+ *   --nh-sidebar-focus on --nh-sidebar-bg (focus ring, non-text)                          >= 3:1
  */
 @layer nh.tokens {
   :root,
@@ -60,6 +62,9 @@
     --nh-sidebar-active-bg: #eef0ff;
     --nh-sidebar-active-text: #3644cf;
     --nh-sidebar-border: #e6eaf1;
+    /* Danger text / focus ring inside the sidebar; dark sidebars on light themes override them. */
+    --nh-sidebar-danger: var(--nh-danger);
+    --nh-sidebar-focus: var(--nh-focus);
 
     /* Elevation */
     --nh-shadow-1: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03);

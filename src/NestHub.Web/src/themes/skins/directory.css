@@ -124,6 +124,16 @@
     font-size: 13px;
   }
 
+  @media (max-width: 599px) {
+    :root[data-portal-theme="directory"] .portal-child-tab {
+      min-height: 34px;
+    }
+
+    :root[data-portal-theme="directory"] .portal-sidebar__link {
+      min-height: 44px;
+    }
+  }
+
   :root[data-portal-theme="directory"] .portal-card {
     gap: 8px;
     border-color: transparent;

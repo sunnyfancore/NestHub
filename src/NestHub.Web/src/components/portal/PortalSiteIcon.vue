@@ -105,7 +105,6 @@ watch(
     failed.value = new Set()
     discovered.value = []
     discoveryAttempted.value = false
-    loaded.value = false
     remembered.value = rememberedIcon(cacheKey.value)
   },
   { immediate: true },
@@ -121,7 +120,6 @@ onBeforeUnmount(() => {
 })
 
 function rejectSource(attempted: string) {
-  loaded.value = false
   rememberIconFailure(cacheKey.value, attempted)
   failed.value = new Set([...failed.value, attempted])
   if (!source.value) maybeDiscoverFallback()

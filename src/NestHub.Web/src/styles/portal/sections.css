@@ -108,6 +108,58 @@
     text-align: center;
   }
 
+  /*
+   * Section "more" trigger (editors only): opens the category menu without right-click.
+   * Visible on touch/tablet; on desktop fine pointers it fades in with the header.
+   */
+  .portal-section__more {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--nh-radius-sm);
+    background: transparent;
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-section__more:hover,
+  .portal-section__more:active,
+  .portal-section__more[aria-expanded="true"] {
+    border-color: var(--nh-border);
+    background: var(--nh-surface-sunken);
+    color: var(--nh-text);
+  }
+
+  .portal-section__more:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
+    .portal-section__more {
+      opacity: 0;
+    }
+
+    .portal-section__head:hover .portal-section__more,
+    .portal-section__head:focus-within .portal-section__more,
+    .portal-section__more[aria-expanded="true"] {
+      opacity: 1;
+    }
+  }
+
   /* ── Child category tabs (inside the head; wraps below the title when crowded) ── */
   .portal-child-tabs {
     display: flex;

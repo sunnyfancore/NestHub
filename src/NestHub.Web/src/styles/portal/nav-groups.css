@@ -55,4 +55,11 @@
     padding: 8px;
     gap: 8px;
   }
+
+  /* Keep the drawer's 44px phone touch target (nh.nav beats the shared rule in responsive.css). */
+  @media (max-width: 599px) {
+    :is(:root[data-portal-nav="groups"] .portal-page, .portal-page.navigation-groups) .portal-sidebar__child-link {
+      min-height: 44px;
+    }
+  }
 }

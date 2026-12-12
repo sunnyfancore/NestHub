@@ -45,6 +45,11 @@
   }
 
   @media (min-width: 1161px) {
+    /* Padding % resolves against .portal-main, so actions line up with the content's right edge. */
+    :root[data-portal-theme="workspace"] .portal-topbar {
+      padding-inline: max(var(--nh-content-pad), calc((100% - var(--nh-content-max)) / 2));
+    }
+
     :root[data-portal-theme="workspace"] .portal-hero {
       margin-top: 8px;
       margin-left: 0;

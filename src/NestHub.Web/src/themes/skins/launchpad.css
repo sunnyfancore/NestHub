@@ -28,18 +28,25 @@
     }
   }
 
+  /* >= 600px: auto-fill (3+ columns); 360-599px: 2 columns; <= 359px: 1 column. */
   @media (max-width: 760px) {
     :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-grid-template: repeat(auto-fill, minmax(104px, 1fr));
       --nh-card-pad: 14px 6px 12px;
       --nh-icon-box: 46px;
       --nh-icon-radius: 14px;
     }
   }
 
-  @media (max-width: 360px) {
+  @media (max-width: 599px) {
     :root[data-portal-theme="launchpad"] .portal-page {
       --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 359px) {
+    :root[data-portal-theme="launchpad"] .portal-page {
+      --nh-grid-template: minmax(0, 1fr);
     }
   }
 
@@ -142,6 +149,20 @@
 
   :root[data-portal-theme="launchpad"] .portal-card__arrow {
     display: none;
+  }
+
+  /* App tiles keep their centred stack: the more trigger sits in the free top-right corner. */
+  :root[data-portal-theme="launchpad"] .portal-card__more {
+    top: 4px;
+    right: 4px;
+    bottom: auto;
+    width: 28px;
+    height: 28px;
+    transform: none;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card:has(.portal-card__more) .portal-card__main {
+    padding-right: 0;
   }
 
   :root[data-portal-theme="launchpad"] .portal-card__copy {

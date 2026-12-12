@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { createCategory, deleteCategory, sortCategories, updateCategory } from '@/api/categories'
 import { createLink, deleteLink, sortLinks, updateLink } from '@/api/links'
 import { clickPortalLink, searchPortal } from '@/api/portal'
-import { updateSearchEngine, updateSiteSettings } from '@/api/site'
+import { updateSearchEngine } from '@/api/site'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import UiIcon from '@/components/icons/UiIcon.vue'
 import PortalSiteIcon from '@/components/portal/PortalSiteIcon.vue'
@@ -16,6 +16,7 @@ import { usePortalFeedback } from '@/composables/usePortalFeedback'
 import { usePortalResource } from '@/composables/usePortalResource'
 import { usePortalTheme } from '@/composables/usePortalTheme'
 import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
+import { sanitizeHtml } from '@/lib/sanitizeHtml'
 import { useAuthStore } from '@/stores/auth'
 import type {
   PortalCategory,
@@ -24,15 +25,12 @@ import type {
   PortalSearchResult,
   SavePortalCategoryRequest,
   SavePortalLinkRequest,
-  SaveSiteSettingsRequest,
 } from '@/types/models'
 
-const AppInfoDialog = defineAsyncComponent(() => import('@/components/portal/AppInfoDialog.vue'))
 const LoginDialog = defineAsyncComponent(() => import('@/components/portal/LoginDialog.vue'))
 const PortalCategoryDialog = defineAsyncComponent(() => import('@/components/portal/PortalCategoryDialog.vue'))
 const PortalLinkDialog = defineAsyncComponent(() => import('@/components/portal/PortalLinkDialog.vue'))
 const PortalQrDialog = defineAsyncComponent(() => import('@/components/portal/PortalQrDialog.vue'))
-const SiteSettingsDialog = defineAsyncComponent(() => import('@/components/portal/SiteSettingsDialog.vue'))
 
 type SearchEngine = 'baidu' | 'google' | 'bing' | 'toutiao' | 'sogou' | 'so360' | 'zhihu' | 'github'
 
@@ -68,8 +66,6 @@ useSidebarKeyboard(mobileSidebarOpen, sidebarRef, 1160)
 
 const categoryDialogVisible = ref(false)
 const linkDialogVisible = ref(false)
-const siteDialogVisible = ref(false)
-const appInfoDialogVisible = ref(false)
 const loginDialogVisible = ref(false)
 const qrDialogVisible = ref(false)
 
@@ -194,9 +190,24 @@ const {
 } = usePortalTheme(portal)
 
 watch(
-  () => authStore.sessionVersion,
+  [() => authStore.sessionVersion, isPublicView],
   () => {
-    closeSearchSuggestions()
+    closeAllPopovers()
+    mobileSidebarOpen.value = false
+    qrDialogVisible.value = false
+    currentQrLink.value = null
+    linkDialogVisible.value = false
+    categoryDialogVisible.value = false
+    loginDialogVisible.value = false
+    editingLink.value = null
+    editingCategory.value = null
+    defaultParentId.value = null
+    defaultCategoryId.value = null
+    expandedMenu.value = {}
+    activeChildTabs.value = {}
+    activeSectionId.value = ''
+    scrollTarget = null
+    destroySortables()
     searchKeyword.value = ''
     searchSuggestions.value = []
   },
@@ -208,6 +219,14 @@ watch(
     logoFailed.value = false
   },
 )
+
+// 打开时由 useSidebarKeyboard 聚焦抽屉。关闭后等待主区域解除 inert。
+watch(mobileSidebarOpen, (open) => {
+  if (open) closeAllPopovers()
+  else if (viewportWidth.value <= 1160) {
+    mainScrollRef.value?.querySelector<HTMLButtonElement>('.portal-hamburger')?.focus({ preventScroll: true })
+  }
+}, { flush: 'post' })
 
 watch(activeTheme, () => {
   railExpanded.value = false
@@ -269,6 +288,12 @@ const categoryParents = computed(() =>
 
 const categoryOptions = computed(() => portal.value?.editor?.categoryOptions || [])
 
+const footerHtml = computed(() => sanitizeHtml(portal.value?.site.footerText || ''))
+
+function compareLinks(left: PortalLink, right: PortalLink) {
+  return Number(right.isPinned) - Number(left.isPinned) || right.sortOrder - left.sortOrder
+}
+
 const sortedLinksMap = computed(() => {
   const map = new Map<string, PortalLink[]>()
   const categories = portal.value?.categories
@@ -277,14 +302,14 @@ const sortedLinksMap = computed(() => {
     if (category.links.length) {
       map.set(
         category.id,
-        [...category.links].sort((left, right) => right.sortOrder - left.sortOrder),
+        [...category.links].sort(compareLinks),
       )
     }
     for (const child of category.children) {
       if (child.links.length) {
         map.set(
           child.id,
-          [...child.links].sort((left, right) => right.sortOrder - left.sortOrder),
+          [...child.links].sort(compareLinks),
         )
       }
     }
@@ -317,19 +342,18 @@ function activeChildTab(category: PortalCategory) {
   if (activeId && category.children.some((child) => child.id === activeId)) {
     return activeId
   }
-  return category.children[0]?.id || ''
+  return category.links.length ? category.id : category.children[0]?.id || ''
 }
 
 function setActiveChildTab(category: PortalCategory, childId: string) {
   activeChildTabs.value[category.id] = childId
-  if (childId) {
-    activeSectionId.value = childId
-  }
-  if (portal.value?.canEdit) {
-    void nextTick(() => {
-      initializeSortables()
-    })
-  }
+  activeSectionId.value = childId
+  void nextTick(() => {
+    const tabs = childSectionContainerRefs.value[category.id]
+    const options = { inline: 'nearest', block: 'nearest', container: 'nearest' } as const
+    tabs?.querySelector<HTMLElement>('.portal-child-tab.is-active')?.scrollIntoView(options)
+    if (portal.value?.canEdit) void initializeSortables()
+  })
 }
 
 function categoryDisplayLinks(category: PortalCategory): PortalLink[] {
@@ -345,16 +369,14 @@ function activeLinkContainerId(category: PortalCategory) {
 }
 
 function initSearchEngine(data: PortalResponse) {
-  const saved = data.site.defaultSearchEngine as SearchEngine | undefined
-  if (saved && searchEngineValues.includes(saved)) {
-    searchEngine.value = saved
-    return
-  }
   const local = localStorage.getItem(SEARCH_ENGINE_KEY) as SearchEngine | null
-  if (local && searchEngineValues.includes(local)) {
+  const saved = data.site.defaultSearchEngine as SearchEngine | undefined
+  if (data.isAuthenticated && !isPublicView.value && saved && searchEngineValues.includes(saved)) {
+    searchEngine.value = saved
+  } else if (local && searchEngineValues.includes(local)) {
     searchEngine.value = local
   } else {
-    searchEngine.value = 'google'
+    searchEngine.value = saved && searchEngineValues.includes(saved) ? saved : 'google'
     localStorage.removeItem(SEARCH_ENGINE_KEY)
   }
 }
@@ -391,10 +413,6 @@ async function setPublicView(publicView: boolean) {
   if (isPublicView.value === publicView) {
     return
   }
-  closeSearchSuggestions()
-  searchSuggestions.value = []
-  expandedMenu.value = {}
-  activeSectionId.value = ''
   isPublicView.value = publicView
   await loadPortal(true)
 }
@@ -473,6 +491,10 @@ function handleSearchKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Escape') {
     closeSearchSuggestions()
   }
+}
+
+function handleSearchFocusOut(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) closeSearchSuggestions()
 }
 
 function selectSuggestion(item: PortalSearchResult) {
@@ -628,24 +650,11 @@ async function removeLink(link: PortalLink) {
   }
 }
 
-async function submitSiteSettings(payload: SaveSiteSettingsRequest) {
-  saving.value = true
-  try {
-    await updateSiteSettings(payload, getTargetTenantId())
-    siteDialogVisible.value = false
-    void notifySuccess('站点设置已更新。')
-    await loadPortal(true)
-  } catch (error: any) {
-    void notifyError(error?.response?.data?.message || '站点设置保存失败。')
-  } finally {
-    saving.value = false
-  }
-}
-
 function navigateCategory(category: PortalCategory) {
   scrollToSection(category.id)
   if (category.children.length) {
-    const expanded = !expandedMenu.value[category.id]
+    const collapsedRail = navigationLayout.value === 'rail' && viewportWidth.value > 1160 && !railExpanded.value
+    const expanded = collapsedRail || !expandedMenu.value[category.id]
     if (navigationLayout.value === 'groups' || navigationLayout.value === 'index') {
       expandedMenu.value = {}
     }
@@ -667,16 +676,25 @@ function anchorId(categoryId: string) {
   return `section-${categoryId}`
 }
 
+// 键盘激活的点击事件没有指针坐标，菜单靠近触发按钮显示。
+function menuAnchor(event: MouseEvent) {
+  if (event.type === 'click' && !event.detail && event.currentTarget instanceof HTMLElement) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return { x: rect.left, y: rect.bottom }
+  }
+  return { x: event.clientX, y: event.clientY }
+}
+
 function openContextMenu(link: PortalLink, event: MouseEvent) {
   closeAllPopovers('linkMenu')
   contextMenu.value = {
     visible: true,
-    x: event.clientX,
-    y: event.clientY,
+    ...menuAnchor(event),
     link,
   }
   void nextTick(() => {
     if (linkMenuRef.value) {
+      linkMenuRef.value.querySelector('button')?.focus({ preventScroll: true })
       linkMenuSize.value = {
         width: linkMenuRef.value.offsetWidth,
         height: linkMenuRef.value.offsetHeight,
@@ -691,15 +709,18 @@ function closeContextMenu() {
 }
 
 function openCategoryContextMenu(category: PortalCategory, event: MouseEvent) {
+  if (!portal.value?.canEdit) return
+  event.preventDefault()
+  event.stopPropagation()
   closeAllPopovers('categoryMenu')
   categoryContextMenu.value = {
     visible: true,
-    x: event.clientX,
-    y: event.clientY,
+    ...menuAnchor(event),
     category,
   }
   void nextTick(() => {
     if (categoryMenuRef.value) {
+      categoryMenuRef.value.querySelector('button')?.focus({ preventScroll: true })
       categoryMenuSize.value = {
         width: categoryMenuRef.value.offsetWidth,
         height: categoryMenuRef.value.offsetHeight,
@@ -729,11 +750,6 @@ function showQrCode(link: PortalLink) {
   closeContextMenu()
 }
 
-function qrCodeUrl(link: PortalLink | null) {
-  if (!link) return ''
-  return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(link.url)}`
-}
-
 function getAnchorOffset() {
   const topbar = mainScrollRef.value?.querySelector<HTMLElement>('.portal-topbar')
   if (topbar) {
@@ -753,42 +769,50 @@ function focusHeroSearch() {
   }, 120)
 }
 
-function scrollToTop() {
-  const container = mainScrollRef.value
-  if (container) {
-    container.scrollTo({ top: 0, behavior: 'smooth' })
-    return
-  }
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+let scrollTarget: number | null = null
+let scrollIdleTimer = 0
+
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
 }
 
-function scrollToSection(categoryId: string) {
+function scrollToTop() {
+  scrollTarget = null
+  const container = mainScrollRef.value || window
+  container.scrollTo({ top: 0, behavior: scrollBehavior() })
+}
+
+// 平滑滚动经过其他分区时保留点击的高亮，目标坐标限制在实际可滚动范围内。
+function scrollToSection(categoryId: string, selectedId = categoryId) {
   const el = document.getElementById(anchorId(categoryId))
   if (!el) return
-
-  activeSectionId.value = categoryId
+  activeSectionId.value = selectedId
   const container = mainScrollRef.value
-  const offset = getAnchorOffset()
-  if (container) {
-    const y = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - offset
-    container.scrollTo({ top: y, behavior: 'smooth' })
+  const top = el.getBoundingClientRect().top - getAnchorOffset()
+  const behavior = scrollBehavior()
+  if (!container) {
+    window.scrollTo({ top: top + window.scrollY, behavior })
     return
   }
-  const y = el.getBoundingClientRect().top + window.scrollY - offset
-  window.scrollTo({ top: y, behavior: 'smooth' })
+  const y = top - container.getBoundingClientRect().top + container.scrollTop
+  const target = Math.max(0, Math.min(y, container.scrollHeight - container.clientHeight))
+  scrollTarget = Math.abs(target - container.scrollTop) > 1 ? target : null
+  window.clearTimeout(scrollIdleTimer)
+  container.scrollTo({ top: target, behavior })
 }
 
 async function refreshPortal() {
   const refreshed = await loadPortal(true)
   if (refreshed) {
     void notifySuccess('已刷新最新数据')
+  } else if (portal.value) {
+    void notifyError('刷新失败，请稍后重试')
   }
 }
 
 function selectChildCategory(category: PortalCategory, childId: string) {
   setActiveChildTab(category, childId)
-  scrollToSection(category.id)
-  activeSectionId.value = childId
+  void nextTick(() => scrollToSection(category.id, childId))
 }
 
 function toggleCreateMenu() {
@@ -811,7 +835,7 @@ function selectSearchEngine(value: SearchEngine) {
   searchEngine.value = value
   searchEngineMenuVisible.value = false
   localStorage.setItem(SEARCH_ENGINE_KEY, value)
-  if (authStore.isAuthenticated) {
+  if (authStore.isAuthenticated && !isPublicView.value) {
     updateSearchEngine(value).catch(() => {})
   }
 }
@@ -837,6 +861,45 @@ function destroySortables() {
     sortable.destroy()
   }
   sortables.length = 0
+}
+
+type SortEndEvent = {
+  item: HTMLElement
+  from: HTMLElement
+  oldIndex: number
+  newIndex: number
+  oldDraggableIndex: number
+  newDraggableIndex: number
+}
+
+// 读取拖拽结果后立即还原 Vue 管理的 DOM，成功时由服务端数据重排，断网时也能保留原顺序。
+function sortHandler(message: string, kind: 'category' | 'link' = 'category') {
+  return async (evt: SortEndEvent) => {
+    if (evt.oldIndex === evt.newIndex) return
+    const { from, item, oldIndex, newIndex } = evt
+    const ids = Array.from(from.children, (element) => (element as HTMLElement).dataset[`${kind}Id`])
+      .filter((id): id is string => Boolean(id))
+    from.insertBefore(item, from.children[oldIndex + Number(newIndex < oldIndex)] ?? null)
+    if (evt.oldDraggableIndex === evt.newDraggableIndex || saving.value || loading.value || !portal.value?.canEdit) return
+
+    const session = authStore.sessionVersion
+    const view = isPublicView.value
+    const current = () => !portalDisposed && session === authStore.sessionVersion && view === isPublicView.value
+    saving.value = true
+    try {
+      const submit = kind === 'link' ? sortLinks : sortCategories
+      await submit(ids, getTargetTenantId())
+      if (!current()) return
+      const refreshed = await loadPortal(true)
+      if (!refreshed && current()) void notifyError('排序已保存，刷新失败，请稍后重试')
+    } catch (error: any) {
+      if (!current()) return
+      void notifyError(error?.response?.data?.message || message)
+      await loadPortal(true)
+    } finally {
+      saving.value = false
+    }
+  }
 }
 
 async function initializeSortables() {
@@ -869,19 +932,7 @@ async function initializeSortables() {
         draggable: '.portal-sidebar__group',
         handle: '.portal-sidebar__drag',
         ghostClass: 'portal-sidebar__group--ghost',
-        onEnd: async () => {
-          if (!sidebarNavRef.value) return
-          const orderedIds = Array.from(sidebarNavRef.value.querySelectorAll<HTMLElement>('.portal-sidebar__group'))
-            .map((el) => el.dataset.categoryId || '')
-            .filter(Boolean)
-          try {
-            await sortCategories(orderedIds, getTargetTenantId())
-            await loadPortal(true)
-          } catch (error: any) {
-            void notifyError(error?.response?.data?.message || '分类排序失败。')
-            void loadPortal(true)
-          }
-        },
+        onEnd: sortHandler('分类排序失败。'),
       }),
     )
   }
@@ -898,18 +949,7 @@ async function initializeSortables() {
           draggable: '.portal-sidebar__child-item',
           handle: '.portal-sidebar__child-drag',
           ghostClass: 'portal-sidebar__child-item--ghost',
-          onEnd: async () => {
-            const orderedIds = Array.from(childContainer.querySelectorAll<HTMLElement>('.portal-sidebar__child-item'))
-              .map((el) => el.dataset.categoryId || '')
-              .filter(Boolean)
-            try {
-              await sortCategories(orderedIds, getTargetTenantId())
-              await loadPortal(true)
-            } catch (error: any) {
-              void notifyError(error?.response?.data?.message || '子分类排序失败。')
-              void loadPortal(true)
-            }
-          },
+          onEnd: sortHandler('子分类排序失败。'),
         }),
       )
     }
@@ -921,19 +961,7 @@ async function initializeSortables() {
         ...sortableOpts,
         draggable: '.portal-section',
         handle: '.portal-section__drag',
-        onEnd: async () => {
-          if (!rootSectionContainerRef.value) return
-          const orderedIds = Array.from(rootSectionContainerRef.value.querySelectorAll<HTMLElement>('.portal-section'))
-            .map((element) => element.dataset.categoryId || '')
-            .filter(Boolean)
-          try {
-            await sortCategories(orderedIds, getTargetTenantId())
-            await loadPortal(true)
-          } catch (error: any) {
-            void notifyError(error?.response?.data?.message || '一级分类排序失败。')
-            void loadPortal(true)
-          }
-        },
+        onEnd: sortHandler('一级分类排序失败。'),
       }),
     )
   }
@@ -944,19 +972,8 @@ async function initializeSortables() {
       sortables.push(
         Sortable.create(childContainer, {
           ...sortableOpts,
-          draggable: '.portal-child-tab',
-          onEnd: async () => {
-            const orderedIds = Array.from(childContainer.querySelectorAll<HTMLElement>('.portal-child-tab'))
-              .map((element) => element.dataset.categoryId || '')
-              .filter(Boolean)
-            try {
-              await sortCategories(orderedIds, getTargetTenantId())
-              await loadPortal(true)
-            } catch (error: any) {
-              void notifyError(error?.response?.data?.message || '二级分类排序失败。')
-              void loadPortal(true)
-            }
-          },
+          draggable: '.portal-child-tab[data-category-id]',
+          onEnd: sortHandler('二级分类排序失败。'),
         }),
       )
     }
@@ -965,26 +982,13 @@ async function initializeSortables() {
     const activeLinksContainer = activeContainerId ? linkContainerRefs.value[activeContainerId] : null
     const activeLinksCount = activeContainerId ? (sortedLinksMap.value.get(activeContainerId)?.length ?? 0) : 0
     if (activeLinksContainer && activeLinksCount > 1) {
-      const isChildContainer = root.children.length > 0
+      const isChildContainer = activeContainerId !== root.id
       sortables.push(
         Sortable.create(activeLinksContainer, {
           ...sortableOpts,
           draggable: '.portal-card',
           handle: '.portal-card__icon',
-          onEnd: async () => {
-            const orderedIds = Array.from(activeLinksContainer.querySelectorAll<HTMLElement>('.portal-card'))
-              .map((element) => element.dataset.linkId || '')
-              .filter(Boolean)
-            try {
-              await sortLinks(orderedIds, getTargetTenantId())
-              await loadPortal(true)
-            } catch (error: any) {
-              void notifyError(
-                error?.response?.data?.message || (isChildContainer ? '子分类链接排序失败。' : '链接排序失败。'),
-              )
-              void loadPortal(true)
-            }
-          },
+          onEnd: sortHandler(isChildContainer ? '子分类链接排序失败。' : '链接排序失败。', 'link'),
         }),
       )
     }
@@ -1006,6 +1010,20 @@ function setActiveSectionIfNotChild(sectionId: string) {
 function updateActiveSection() {
   const container = mainScrollRef.value
   scrolledDown.value = (container?.scrollTop || 0) > 260
+
+  if (scrollTarget !== null && container) {
+    window.clearTimeout(scrollIdleTimer)
+    if (Math.abs(container.scrollTop - scrollTarget) <= 1) {
+      scrollTarget = null
+    } else {
+      // 手势打断平滑滚动后，根据最终停留位置恢复高亮。
+      scrollIdleTimer = window.setTimeout(() => {
+        scrollTarget = null
+        scheduleActiveSectionUpdate()
+      }, 160)
+    }
+    return
+  }
 
   if (!cachedSections.length) {
     activeSectionId.value = ''
@@ -1089,10 +1107,10 @@ function handlePortalKeydown(event: KeyboardEvent) {
   }
 
   if (event.key !== 'Escape') return
-  if (mobileSidebarOpen.value) {
-    mobileSidebarOpen.value = false
-    document.querySelector<HTMLButtonElement>('.portal-hamburger')?.focus()
-  }
+  if (mobileSidebarOpen.value) mobileSidebarOpen.value = false
+  mainScrollRef.value?.querySelector<HTMLButtonElement>(
+    '.portal-card__more[aria-expanded="true"], .portal-section__more[aria-expanded="true"]',
+  )?.focus({ preventScroll: true })
   closeSearchSuggestions()
   searchEngineMenuVisible.value = false
   closeCreateMenu()
@@ -1153,6 +1171,7 @@ onBeforeUnmount(() => {
   if (decorFrame) window.cancelAnimationFrame(decorFrame)
   if (sortableFrame) window.cancelAnimationFrame(sortableFrame)
   window.clearTimeout(skeletonTimer)
+  window.clearTimeout(scrollIdleTimer)
 })
 </script>
 
@@ -1202,7 +1221,7 @@ onBeforeUnmount(() => {
 
     <div v-if="mobileSidebarOpen" class="portal-sidebar-overlay" @click="mobileSidebarOpen = false"></div>
 
-    <aside ref="sidebarRef" class="portal-sidebar" :class="{ 'is-mobile-open': mobileSidebarOpen }">
+    <aside ref="sidebarRef" :inert="!mobileSidebarOpen && viewportWidth <= 1160" class="portal-sidebar" :class="{ 'is-mobile-open': mobileSidebarOpen }">
       <div class="portal-sidebar__logo" :class="{ 'is-full': portal?.site.logoMode === 'full' }">
         <template v-if="portal">
           <template v-if="portal.site.logoMode === 'full'">
@@ -1414,7 +1433,7 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <main ref="mainScrollRef" class="portal-main">
+    <main ref="mainScrollRef" class="portal-main" :inert="mobileSidebarOpen && viewportWidth <= 1160">
       <div v-if="decorReady && themeDef.decor === 'particles'" class="theme-ambient" aria-hidden="true">
         <span></span><span></span>
       </div>
@@ -1609,7 +1628,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="portal-search-shell">
+          <div class="portal-search-shell" @focusout="handleSearchFocusOut">
             <span class="portal-search-leading" aria-hidden="true">
               <UiIcon name="search" :size="18" />
             </span>
@@ -1656,13 +1675,15 @@ onBeforeUnmount(() => {
                   :key="item.id"
                   type="button"
                   role="option"
+                  tabindex="-1"
+                  @mousedown.prevent
                   :aria-selected="idx === searchSuggestionIndex"
                   class="portal-suggest__item"
                   :class="{ 'is-active': idx === searchSuggestionIndex }"
                   @click="selectSuggestion(item)"
                 >
                   <img
-                    v-if="item.iconUrl"
+                    v-if="item.iconUrl && safeIconSource(item.iconUrl)"
                     :src="safeIconSource(item.iconUrl)"
                     class="portal-suggest__icon"
                     width="18"
@@ -1671,7 +1692,7 @@ onBeforeUnmount(() => {
                     decoding="async"
                     referrerpolicy="no-referrer"
                     alt=""
-                    @error="($event.target as HTMLImageElement).style.display = 'none'"
+                    @error="item.iconUrl = null"
                   />
                   <UiIcon v-else name="link" class="portal-suggest__icon-fallback" :size="14" />
                   <span class="portal-suggest__title">{{ item.title }}</span>
@@ -1725,7 +1746,7 @@ onBeforeUnmount(() => {
           class="portal-section"
           :data-category-id="category.id"
         >
-          <div class="portal-section__head" @contextmenu.prevent="openCategoryContextMenu(category, $event)">
+          <div class="portal-section__head" @contextmenu="openCategoryContextMenu(category, $event)">
             <div class="portal-section__title portal-section__drag">
               <ConfiguredIcon
                 :icon="category.icon"
@@ -1742,6 +1763,16 @@ onBeforeUnmount(() => {
               :ref="(element) => setChildContainerRef(category.id, element)"
             >
               <button
+                v-if="category.links.length"
+                type="button"
+                class="portal-child-tab"
+                :class="{ 'is-active': activeChildTab(category) === category.id }"
+                :aria-pressed="activeChildTab(category) === category.id"
+                @click="setActiveChildTab(category, category.id)"
+              >
+                直属链接
+              </button>
+              <button
                 v-for="child in category.children"
                 :key="child.id"
                 type="button"
@@ -1751,11 +1782,21 @@ onBeforeUnmount(() => {
                 :title="child.name"
                 :aria-pressed="activeChildTab(category) === child.id"
                 @click="setActiveChildTab(category, child.id)"
-                @contextmenu.stop.prevent="openCategoryContextMenu(child, $event)"
+                @contextmenu="openCategoryContextMenu(child, $event)"
               >
                 {{ child.name }}
               </button>
             </div>
+            <button
+              v-if="portal?.canEdit"
+              type="button"
+              class="portal-section__more"
+              :aria-expanded="categoryContextMenu.category?.id === category.id"
+              :aria-label="category.name + '的更多操作'"
+              @click.stop="openCategoryContextMenu(category, $event)"
+            >
+              <UiIcon name="ellipsis-h" :size="16" />
+            </button>
           </div>
 
           <div
@@ -1787,15 +1828,24 @@ onBeforeUnmount(() => {
                   <UiIcon name="external" :size="13" />
                 </span>
               </button>
+              <button
+                type="button"
+                class="portal-card__more"
+                :aria-expanded="contextMenu.link?.id === link.id"
+                :aria-label="link.title + '的更多操作'"
+                @click.stop="openContextMenu(link, $event)"
+              >
+                <UiIcon name="ellipsis-h" :size="16" />
+              </button>
             </article>
           </div>
         </section>
       </div>
 
       <footer
-        v-if="portal?.site.footerText && portal?.categories?.length"
+        v-if="footerHtml && portal?.categories.length"
         class="portal-footer"
-        v-html="portal.site.footerText"
+        v-html="footerHtml"
       ></footer>
 
       <button
@@ -1962,7 +2012,7 @@ onBeforeUnmount(() => {
     <PortalQrDialog
       v-if="qrDialogVisible"
       v-model="qrDialogVisible"
-      :src="qrCodeUrl(currentQrLink)"
+      :url="currentQrLink?.url || ''"
       :title="currentQrLink?.title || ''"
     />
 
@@ -1985,16 +2035,6 @@ onBeforeUnmount(() => {
       :submitting="saving"
       @submit="submitLink"
     />
-
-    <SiteSettingsDialog
-      v-if="portal && siteDialogVisible"
-      v-model="siteDialogVisible"
-      :site="portal.site"
-      :submitting="saving"
-      @submit="submitSiteSettings"
-    />
-
-    <AppInfoDialog v-if="appInfoDialogVisible" v-model="appInfoDialogVisible" />
 
     <LoginDialog
       v-if="loginDialogVisible"

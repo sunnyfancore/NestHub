@@ -77,7 +77,8 @@ function goResetPassword() {
           <label for="portal-login-password" class="block text-[13px] font-medium text-[var(--ui-text)]">密码</label>
           <button
             type="button"
-            class="text-xs font-medium text-[var(--ui-accent)] hover:underline cursor-pointer"
+            :disabled="loading"
+            class="text-xs font-medium text-[var(--ui-accent-ink)] hover:underline cursor-pointer"
             @click="goResetPassword"
           >
             忘记密码？

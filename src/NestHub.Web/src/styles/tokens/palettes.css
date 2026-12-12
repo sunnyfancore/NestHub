@@ -83,6 +83,7 @@
     --nh-accent-soft: #e2f0fa; --nh-accent-ink: #145f87; --nh-text-on-accent: #ffffff; --nh-focus: #176792;
     --nh-sidebar-bg: #102a3f; --nh-sidebar-text: #d7e6f2; --nh-sidebar-muted: #a3bacd;
     --nh-sidebar-hover: #183851; --nh-sidebar-active-bg: #1f4862; --nh-sidebar-active-text: #c4e8ff; --nh-sidebar-border: #1b3a52;
+    --nh-sidebar-danger: #ffa8b0; --nh-sidebar-focus: #7cc4ec;
     --nh-radius-card: 14px; --nh-radius-section: 18px; --nh-radius-control: 16px;
     --nh-particle-glyph: "○";
   }
@@ -122,6 +123,7 @@
     --nh-accent-soft: #12302a; --nh-accent-ink: #6ff5cf; --nh-text-on-accent: #04241b; --nh-focus: #5ef2c8;
     --nh-sidebar-bg: #0b0a13; --nh-sidebar-text: #ddd7f2; --nh-sidebar-muted: #a69fc2;
     --nh-sidebar-hover: #191630; --nh-sidebar-active-bg: #133028; --nh-sidebar-active-text: #7ff7d4; --nh-sidebar-border: #221e33;
+    --nh-sidebar-danger: #ff8d94; --nh-sidebar-focus: #5ef2c8;
     --nh-shadow-2: 0 6px 20px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(94 242 200 / 0.04);
     --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.6), 0 0 24px rgb(94 242 200 / 0.08);
     --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
@@ -142,6 +144,7 @@
     --nh-accent-soft: #f3e8d6; --nh-accent-ink: #7f5220; --nh-text-on-accent: #ffffff; --nh-focus: #8a5a24;
     --nh-sidebar-bg: #352f27; --nh-sidebar-text: #efe6d6; --nh-sidebar-muted: #c6b79f;
     --nh-sidebar-hover: #423a30; --nh-sidebar-active-bg: #54473a; --nh-sidebar-active-text: #f5dcae; --nh-sidebar-border: #463d32;
+    --nh-sidebar-danger: #ffaaa6; --nh-sidebar-focus: #e0b878;
     --nh-radius-card: 6px; --nh-radius-section: 8px; --nh-radius-control: 8px;
     --nh-font-display: Georgia, "Noto Serif SC", "Songti SC", SimSun, serif;
     --nh-particle-glyph: "·";
@@ -204,6 +207,8 @@
     --nh-accent-soft: #ecf5d8; --nh-accent-ink: #3d6619; --nh-text-on-accent: #1f2b14; --nh-focus: #3d6619;
     --nh-sidebar-bg: #1f251c; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a9b79c;
     --nh-sidebar-hover: #2d3528; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #2c3427;
+    /* Mint ring stays distinct from the lime active pill. */
+    --nh-sidebar-danger: #ffa3a8; --nh-sidebar-focus: #8fe9d4;
     --nh-radius-card: 16px; --nh-radius-section: 22px; --nh-radius-control: 14px;
     --nh-particle-glyph: "❋";
   }
@@ -218,6 +223,7 @@
     --nh-accent-soft: #2e3d22; --nh-accent-ink: #bfe874; --nh-text-on-accent: #1f2b14; --nh-focus: #c9f36b;
     --nh-sidebar-bg: #12160f; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a3b293;
     --nh-sidebar-hover: #1f261b; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #1e251a;
+    --nh-sidebar-danger: #ff8d94; --nh-sidebar-focus: #8fe9d4;
   }
 
   /* ── blackgold · 曜金 (dark-only) ── */
@@ -238,6 +244,7 @@
     --nh-accent-soft: #2f2818; --nh-accent-ink: #dcc07e; --nh-text-on-accent: #1d1606; --nh-focus: #d4b46c;
     --nh-sidebar-bg: #0f0f0e; --nh-sidebar-text: #e3dccd; --nh-sidebar-muted: #aea48f;
     --nh-sidebar-hover: #1d1b18; --nh-sidebar-active-bg: #2f2818; --nh-sidebar-active-text: #e8cd8f; --nh-sidebar-border: #2a2722;
+    --nh-sidebar-danger: #ff8d94; --nh-sidebar-focus: #d4b46c;
     --nh-shadow-2: 0 6px 20px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(212 180 108 / 0.05);
     --nh-shadow-3: 0 20px 48px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(212 180 108 / 0.08);
     --nh-radius-card: 8px; --nh-radius-section: 14px; --nh-radius-control: 8px;
@@ -328,6 +335,7 @@
     --nh-accent-soft: #ecedfb; --nh-accent-ink: #444fb8; --nh-text-on-accent: #ffffff; --nh-focus: #4b55c4;
     --nh-sidebar-bg: #1c2436; --nh-sidebar-text: #d4dcec; --nh-sidebar-muted: #9eabc4;
     --nh-sidebar-hover: #262f45; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #273049;
+    --nh-sidebar-danger: #ffa3ae; --nh-sidebar-focus: #a7b0ff;
     --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
     --nh-particle-glyph: "+";
   }

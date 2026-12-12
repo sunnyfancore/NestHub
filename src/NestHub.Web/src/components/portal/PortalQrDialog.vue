@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { qrCodeSvg } from '@/lib/qrcode'
 import UiIcon from '@/components/icons/UiIcon.vue'
 
-const props = defineProps<{ modelValue: boolean; src: string; title: string }>()
+const props = defineProps<{ modelValue: boolean; url: string; title: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+const src = computed(() => {
+  const svg = props.modelValue && props.url ? qrCodeSvg(props.url) : ''
+  return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : ''
+})
+
 const dialog = ref<HTMLDialogElement>()
 function syncOpen() {
   const el = dialog.value
@@ -28,7 +34,8 @@ onBeforeUnmount(() => dialog.value?.close())
             <UiIcon name="times" :size="20" />
           </button>
         </header>
-        <img v-if="modelValue && src" :src="src" :alt="title + '二维码'" width="240" height="240" referrerpolicy="no-referrer" />
+        <img v-if="modelValue && src" :src="src" :alt="title + '二维码'" width="320" height="320" />
+        <p v-else-if="modelValue" role="alert">链接过长，无法生成二维码，请直接复制链接。</p>
         <p>{{ title }}</p>
       </div>
     </dialog>

@@ -90,6 +90,7 @@ export function safeIconSource(source: string): string {
   } catch { return '' }
 }
 
+/** 拦截内网站点，避免向公共图标服务发送内网地址。 */
 export function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
   return (
@@ -100,7 +101,7 @@ export function isPrivateHost(hostname: string): boolean {
     host.endsWith('.local') ||
     host.endsWith('.lan') ||
     host.endsWith('.internal') ||
-    /^(?:fc|fd|fe80:)/i.test(host) ||
+    (host.includes(':') && /^(?:fc|fd|fe80:)/i.test(host)) ||
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||

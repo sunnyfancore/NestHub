@@ -1,6 +1,7 @@
 /*
  * Link cards: crisp bordered tile inside the section panel, squircle icon tile (also the drag
- * handle), title/description copy, pinned dot and a hover-revealed external arrow.
+ * handle), title/description copy, pinned dot, a hover-revealed external arrow and a "more"
+ * trigger that opens the card menu on touch (always visible) and desktop (hover/focus).
  */
 @layer nh.components {
   .portal-card {
@@ -196,14 +197,16 @@
     pointer-events: none;
   }
 
+  /* Overlaid in the card's top-right padding so it never takes width from the copy. */
   .portal-card__arrow {
+    position: absolute;
+    top: -6px;
+    right: -9px;
     display: inline-grid;
     place-items: center;
-    flex-shrink: 0;
-    align-self: flex-start;
     width: 18px;
     height: 18px;
-    margin: -2px -4px 0 -6px;
+    margin: 0;
     color: var(--nh-accent-ink);
     font-size: 13px;
     opacity: 0;
@@ -212,6 +215,100 @@
       opacity var(--nh-dur-base) var(--nh-ease),
       transform var(--nh-dur-base) var(--nh-ease-out);
     pointer-events: none;
+  }
+
+  /*
+   * Card "more" trigger (sibling of .portal-card__main). Base = touch/tablet: a quiet kebab
+   * strip on the right edge with a reserved gutter. Fine pointers on desktop get a hover chip.
+   */
+  .portal-card__more {
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    z-index: 2;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--nh-radius-sm);
+    background: transparent;
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    transform: translateY(-50%);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  /* Taller invisible hit area without growing the visible strip. */
+  .portal-card__more::before {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+
+  .portal-card__more:active,
+  .portal-card__more[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--nh-text) 8%, transparent);
+    color: var(--nh-text);
+  }
+
+  .portal-card__more:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 0;
+  }
+
+  .portal-card:has(.portal-card__more) .portal-card__main {
+    padding-right: 13px;
+  }
+
+  .portal-card:has(.portal-card__more) .portal-card__arrow {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
+    .portal-card__more {
+      top: auto;
+      right: 6px;
+      bottom: 6px;
+      width: 24px;
+      height: 24px;
+      border: 1px solid var(--nh-border);
+      background: var(--nh-card-hover);
+      opacity: 0;
+      transform: none;
+    }
+
+    .portal-card__more::before {
+      inset: -4px;
+    }
+
+    .portal-card:hover .portal-card__more,
+    .portal-card:focus-within .portal-card__more,
+    .portal-card__more[aria-expanded="true"] {
+      opacity: 1;
+    }
+
+    .portal-card__more:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 32%, var(--nh-border));
+      background: var(--nh-accent-soft);
+      color: var(--nh-accent-ink);
+    }
+
+    .portal-card:has(.portal-card__more) .portal-card__main {
+      padding-right: 0;
+    }
+
+    .portal-card:has(.portal-card__more) .portal-card__arrow {
+      display: inline-grid;
+    }
   }
 
   /* SortableJS states (also applied to sections while reordering). */

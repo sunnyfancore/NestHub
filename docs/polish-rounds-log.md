@@ -14,10 +14,10 @@
 | R3 | Chrome 插件视觉与交互现代风精雕 | ✅ 已完成 | 11 套主题与 Portal `palettes.css` 完全对齐、收藏前查重、`Ctrl/Cmd+Enter` 快捷提交、低饱和状态胶囊、浮窗精修 + 扩展升至 `1.5.0`；91/91 单元测试 + 无头 Edge 全主题布局实测通过 |
 | R4 | 打开浏览器与导航页「慢半拍」全链路冷启动优化 | ✅ 已完成 | 后端门户快照内存缓存+请求合并+7写入服务主动失效+弱 ETag/304+`Server-Timing`+公共门户 Brotli(-78.1%)；前端纯 JS SHA-256 解封局域网 HTTP 登录态缓存、7天续期解耦首屏、条件 304、120ms 延迟内容骨架与入口提前预加载 |
 | R5 | 后端 API 架构、查询性能与健壮性精调 | ✅ 已完成 | 点击计数租户隔离、账号禁用/改密 `TokenVersion` JWT 即时撤销、重置令牌哈希+事务原子消费+限流、5 项索引、超管/导入事务、局部列更新去 `SetSource` 覆盖、`FontIcon` 列表/导出补齐、Logo 魔数与 SVG 脚本过滤、分享树查表优化；`dotnet build` 0 告警、SmokeTests 11/11 通过 |
-| R6 | 门户首页审美与 11 套主题全端精雕 | 🔄 进行中 | 手机无 Dock 顶栏防溢出、青柠/深色侧栏对比度修复、卡片箭头绝对定位释放文字空间、11 套皮肤微瑕精修 |
-| R7 | 门户核心交互、搜索流、图标与触控精调 | 🔄 进行中 | 父分类直属链接展示、置顶排序修正、禁止二级降级制造三级分类、本地二维码防外发、页脚安全渲染、拖拽保护/回滚、移动端操作菜单、会话切换清理弹窗、`siteIcons.ts` IPv6 正则修正 |
-| R8 | 后台工作台（内容与外观 7 页）桌面+移动端精调 | 待开始 | 概览/分类/链接/主题/站点/分享/导入深度体验打磨 |
-| R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | 待开始 | 备份/过滤页/扩展 API/租户/安全/更新及 Auth/ShareView |
+| R6 | 门户首页审美与 11 套主题全端精雕 | ✅ 已完成 | 手机无 Dock 顶栏精简、青柠与深色侧栏全项高对比度（5.55–11.03:1）、`--ui-accent-ink` 弹窗可读性、卡片箭头绝对定位与触控菜单、11 套皮肤微瑕统一精修 |
+| R7 | 门户核心交互、搜索流、图标与触控精调 | ✅ 已完成 | 父分类直属链接标签、置顶优先排序、禁止二级降级、纯本地离线 SVG 二维码（90组矩阵校验）、严格白名单页脚消毒、拖拽并发保护与回滚、会话切换清理弹窗、`siteIcons.ts` IPv6 修正与 4 弹窗细节打磨 |
+| R8 | 后台工作台（内容与外观 7 页）桌面+移动端精调 | 🔄 进行中 | 补齐 `AdminLinksView` `fontIcon` 读写防丢失、`AdminSiteView` Logo 上传快照同步与互斥、`AdminShareView` 拒纯空格密码、`AdminThemesView` 并发保护与移动保存区、`AdminImportView` 拖拽并发与结果清理、`AdminCategoriesView` 键盘排序与 `AdminDashboardView` 失败态 |
+| R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | 🔄 进行中 | `AdminTransitionView`/`AdminSecurityView` 加载失败禁保存与重试、`AdminTenantsView` 密码 6–100 位校验、`AdminApiView` 同步网站自动连接与 `targetTenantId`、`AdminUpdatesView` 状态清理、`LoginView` 回跳原目标页、`ResetPasswordView`/`ConfirmResetPasswordView`/`ShareView` 体验打磨 |
 | R10 | 全栈安全性、a11y、对比度与边界异常专项审查 | 待开始 | XSS/SSRF/ARIA/焦点管理/弱网/并发保存 |
 | R11 | 自动化测试、构建产物与 CI/CD 链路加固 | 待开始 | 后端冒烟测试、前端类型/构建、插件测试与 Docker/更新包检查 |
 | R12 | 全量终审、死代码清理与发布级验收 | 待开始 | 三方联合终审、清理冗余、全量回归验证与最终评分报告 |
@@ -75,3 +75,12 @@
   - **Claude Opus 5.5**：落地 `AdminService` `FontIcon` 补全+完整备份导出+导入事务、`CategoryService`/`FolderService` 删除与二级约束统一+DB 分组统计、`NavigationLinkService`/`BookmarkService`/`SiteSettingService` 全量局部列更新与原子点击、`SiteController` Logo 魔数/SVG 安全过滤与先写后删、`ShareService` 空格密码拒绝+字典查找表优化（40 项 SQLite 针对性校验全部通过）。
   - **Gemini**：补齐 `AdminDtos.cs` 字段与校验、在 `JwtTokenService.cs` 签发 `tv` 声明并完成全量构建与冒烟测试验证。
 - **验证结果**：`dotnet build NestHub.sln` **0 警告 0 错误**，`NestHub.SmokeTests` **11/11 全部通过**。
+
+---
+
+## R6 + R7 · 门户 11 套主题视觉精雕 + 交互/离线二维码/安全页脚/弹窗深调（已完成）
+- **三方参与**：
+  - **Claude Opus 5.5 (R6)**：精修 17 个核心与主题皮肤 CSS 文件：无 Dock 手机顶栏防溢出、青柠抽屉悬停对比度 1.17→9.65:1、深色侧栏专用 `--nh-sidebar-danger`/`--nh-sidebar-focus`（5.55–11.03:1）、`--ui-accent-ink`、卡片箭头绝对定位、流光/纸笺/樱糖/青柠/网址簿/效率台/起始页全套精修，28 文件 lightningcss 零报错。
+  - **GPT 6.3 Astra (R7)**：修复父分类直属链接消失、置顶链接排序、禁止二级降级、新增纯本地离线 `qrcode.ts`（90 组矩阵验证）与严格白名单 `sanitizeHtml.ts`、拖拽并发保护与回滚、移动端触控菜单与访客右键修复、会话切换清空弹窗、`siteIcons.ts` IPv6 正则与 `PortalSiteIcon` 状态修复、4 个弹窗细节打磨。
+  - **Gemini**：联合审查 R6 CSS 与 R7 Vue/TS 契合度并执行全量 `vue-tsc -b && vite build` 验证。
+- **验证结果**：`vue-tsc -b && vite build` 0 报错 0 警告；90 组离线二维码矩阵比对通过。

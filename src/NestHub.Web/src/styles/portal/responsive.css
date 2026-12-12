@@ -48,7 +48,7 @@
       --nh-grid-gap: 10px;
       --nh-content-pad: 14px;
       --nh-section-pad: 16px 14px 16px;
-      --nh-card-pad: 10px 11px;
+      --nh-card-pad: 9px 10px;
       --nh-card-min-height: 60px;
       --nh-icon-box: 38px;
       --nh-icon-img: 22px;
@@ -219,9 +219,15 @@
         color var(--nh-dur-fast) var(--nh-ease);
     }
 
+    /* --nh-sidebar-active-text is reserved for the active pill (it is dark ink on lime). */
     .portal-sidebar__footer-btn:hover {
       background: var(--nh-sidebar-hover);
-      color: var(--nh-sidebar-active-text);
+      color: var(--nh-sidebar-text);
+    }
+
+    .portal-sidebar__footer-btn:focus-visible {
+      outline: 2px solid var(--nh-sidebar-focus);
+      outline-offset: 2px;
     }
 
     .portal-sidebar__footer-btn--primary {
@@ -230,8 +236,14 @@
       color: var(--nh-accent-ink);
     }
 
-    .portal-sidebar__footer-btn--danger {
-      color: var(--nh-danger);
+    .portal-sidebar__footer-btn--primary:hover {
+      background: color-mix(in srgb, var(--nh-accent-ink) 10%, var(--nh-accent-soft));
+      color: var(--nh-accent-ink);
+    }
+
+    .portal-sidebar__footer-btn--danger,
+    .portal-sidebar__footer-btn--danger:hover {
+      color: var(--nh-sidebar-danger);
     }
 
     .portal-sidebar__footer-btn--full {
@@ -299,10 +311,11 @@
 
   @media (max-width: 599px) {
     /*
-     * Phone top bar is a single row [☰ brand ... ☀/☾]: create / admin / sign-in move to the
-     * bottom dock when it is enabled.
+     * Phone top bar is a single row [☰ brand ... 🔍 ☀/☾]. View switch, create, admin, sign-in
+     * and sign-out always live in the drawer footer (and the bottom dock when enabled), so they
+     * leave the bar whether or not the dock is rendered.
      */
-    .portal-page:has(.portal-bottom-dock) .portal-topbar__actions :is(.portal-create-wrap, .portal-tool-btn--label, .portal-login-btn) {
+    .portal-topbar__actions :is(.portal-viewbar, .portal-view-toggle, .portal-create-wrap, .portal-tool-btn--label, .portal-login-btn, .portal-tool-btn--danger) {
       display: none;
     }
 
@@ -406,6 +419,11 @@
       min-height: 34px;
     }
 
+    .portal-section__more {
+      width: 36px;
+      height: 36px;
+    }
+
     .portal-sidebar__link {
       min-height: 46px;
     }
@@ -420,7 +438,7 @@
     }
 
     .portal-card__main {
-      gap: 10px;
+      gap: 8px;
     }
 
     .portal-card__arrow {

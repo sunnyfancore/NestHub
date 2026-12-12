@@ -38,16 +38,16 @@
     border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 16%, transparent);
   }
 
-  :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active .portal-sidebar__link-icon {
-    position: relative;
-  }
-
-  :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active .portal-sidebar__link-icon::after {
+  /* Sparkle on the active pill itself: icons may be <svg>, which cannot render ::after. */
+  :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active::after {
     content: "✦";
     position: absolute;
-    top: -3px;
-    right: -3px;
-    font-size: 8px;
+    top: 3px;
+    right: 7px;
+    color: var(--nh-accent-ink);
+    font-size: 9px;
+    line-height: 1;
+    pointer-events: none;
   }
 
   :root[data-portal-theme="sakura"] .portal-section__title::after {

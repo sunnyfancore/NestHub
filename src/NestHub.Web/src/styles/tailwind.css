@@ -17,6 +17,8 @@
     --ui-accent-hover: var(--nh-accent-hover, #1f3789);
     --ui-accent-fg: var(--nh-text-on-accent, #ffffff);
     --ui-accent-soft: var(--nh-accent-soft, rgba(41, 70, 166, 0.1));
+    /* Accent as text (links, inline actions); --ui-accent may be a pale fill such as lime. */
+    --ui-accent-ink: var(--nh-accent-ink, #2946a6);
     --ui-danger: var(--nh-danger, #dc2626);
     --ui-danger-bg: #c83232;
     --ui-danger-fg: #ffffff;
@@ -46,6 +48,7 @@
     --ui-accent-hover: #0c5f59;
     --ui-accent-fg: #ffffff;
     --ui-accent-soft: #e6f5f2;
+    --ui-accent-ink: #0f766e;
     --ui-danger: #c83232;
     --ui-danger-bg: #c83232;
     --ui-danger-fg: #ffffff;

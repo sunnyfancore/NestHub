@@ -29,6 +29,30 @@ const form = ref<SavePortalCategoryRequest>({
 const nameError = ref('')
 const iconPickerVisible = ref(false)
 const iconSearch = ref('')
+const iconPicker = ref<HTMLElement>()
+const iconTrigger = ref<HTMLButtonElement>()
+const parentLocked = computed(() => Boolean(props.category?.children.length))
+
+// 在对话框监听 Escape 之前收起图标选择器，下一次 Escape 才交给对话框。
+watch(iconPickerVisible, (visible, _, onCleanup) => {
+  if (!visible) return
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    iconPickerVisible.value = false
+    iconTrigger.value?.focus()
+  }
+  function onOutside(event: PointerEvent) {
+    if (!iconPicker.value?.contains(event.target as Node)) iconPickerVisible.value = false
+  }
+  window.addEventListener('keydown', onKeydown, true)
+  window.addEventListener('pointerdown', onOutside, true)
+  onCleanup(() => {
+    window.removeEventListener('keydown', onKeydown, true)
+    window.removeEventListener('pointerdown', onOutside, true)
+  })
+})
 
 const iconGroups = [
   { label: '常用', icons: ['fa-star', 'fa-heart', 'fa-home', 'fa-bookmark', 'fa-folder', 'fa-folder-open', 'fa-tag', 'fa-flag', 'fa-bolt', 'fa-fire', 'fa-gift', 'fa-trophy', 'fa-thumbs-up', 'fa-bell', 'fa-cog', 'fa-wrench', 'fa-search', 'fa-globe', 'fa-link', 'fa-external-link'] },
@@ -108,7 +132,7 @@ function handleSubmit() {
     name: form.value.name.trim(),
     description: form.value.description?.trim() || '',
     icon: form.value.icon?.trim() || '',
-    parentId: form.value.parentId || undefined,
+    parentId: parentLocked.value ? undefined : form.value.parentId || undefined,
     sortOrder: Number.isFinite(sortOrder) ? Math.max(0, Math.min(9999, Math.round(sortOrder))) : 100,
   })
 }
@@ -120,6 +144,7 @@ function handleSubmit() {
     :title="category ? '编辑分类' : '新建分类'"
     max-width="560px"
     :close-on-backdrop="false"
+    :close-on-escape="!iconPickerVisible"
     :prevent-close="Boolean(submitting)"
     @update:open="emit('update:modelValue', $event)"
   >
@@ -149,25 +174,27 @@ function handleSubmit() {
             :model-value="form.parentId ?? ''"
             :options="parentSelectOptions"
             clearable
-            :disabled="submitting"
+            :disabled="submitting || parentLocked"
             placeholder="顶级分类"
             @update:model-value="form.parentId = $event || undefined"
           />
+          <p v-if="parentLocked" class="m-0 text-xs text-[var(--ui-text-muted)]">包含子分类的一级分类不可降级为二级分类</p>
         </div>
 
-        <div class="relative space-y-1.5">
+        <div ref="iconPicker" class="relative space-y-1.5">
           <label class="block text-[13px] font-medium text-[var(--ui-text)]">图标</label>
           <div class="flex items-center gap-1.5">
             <button
               type="button"
               :disabled="submitting"
+              ref="iconTrigger"
               aria-label="选择分类图标"
               :aria-expanded="iconPickerVisible"
               class="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 text-sm transition-colors hover:border-[var(--ui-border-strong)] cursor-pointer disabled:opacity-55"
               @click="iconPickerVisible = !iconPickerVisible"
             >
               <template v-if="form.icon">
-                <i :class="[normalizeFaClass(form.icon), 'text-[var(--ui-accent)] text-base']" aria-hidden="true" />
+                <i :class="[normalizeFaClass(form.icon), 'text-[var(--ui-accent-ink)] text-base']" aria-hidden="true" />
                 <span class="text-xs text-[var(--ui-text-muted)]">{{ form.icon }}</span>
               </template>
               <span v-else class="text-[var(--ui-text-subtle)]">选择图标</span>
@@ -210,7 +237,7 @@ function handleSubmit() {
                     :class="
                       form.icon === icon
                         ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
-                        : 'border-transparent text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-accent)]'
+                        : 'border-transparent text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-accent-ink)]'
                     "
                     @click="selectIcon(icon)"
                   >

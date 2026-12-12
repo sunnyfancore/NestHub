@@ -30,21 +30,22 @@ const form = ref<SavePortalLinkRequest>({
   sortOrder: 100,
 })
 
-const errors = ref({ categoryId: '', title: '', url: '' })
+const errors = ref({ categoryId: '', title: '', url: '', standbyUrl: '' })
 
-const selectOptions = computed(() =>
-  props.categoryOptions.map((option) => ({
-    label: `${option.level === 2 ? '↳ ' : ''}${option.name}`,
-    value: option.id,
-  })),
-)
+const selectOptions = computed(() => {
+  const names = new Map(props.categoryOptions.map((option) => [option.id, option.name]))
+  return props.categoryOptions.map((option) => {
+    const parent = option.parentId && names.get(option.parentId)
+    return { label: parent ? `${parent} / ${option.name}` : option.name, value: option.id }
+  })
+})
 
 watch(
   () => [props.modelValue, props.link, props.defaultCategoryId],
   () => {
     if (!props.modelValue) return
     void ensureFontAwesome().catch(() => {})
-    errors.value = { categoryId: '', title: '', url: '' }
+    errors.value = { categoryId: '', title: '', url: '', standbyUrl: '' }
     form.value = props.link
       ? {
           categoryId: props.link.categoryId,
@@ -85,7 +86,7 @@ function isValidUrl(value: string): boolean {
 
 function handleSubmit() {
   if (props.submitting) return
-  errors.value = { categoryId: '', title: '', url: '' }
+  errors.value = { categoryId: '', title: '', url: '', standbyUrl: '' }
   let valid = true
   if (!form.value.categoryId) {
     errors.value.categoryId = '请选择分类。'
@@ -103,6 +104,11 @@ function handleSubmit() {
     errors.value.url = '请输入有效的 URL（需包含 http:// 或 https://）。'
     valid = false
   }
+  const standbyUrl = form.value.standbyUrl?.trim() || ''
+  if (standbyUrl && !isValidUrl(standbyUrl)) {
+    errors.value.standbyUrl = '请输入有效的备用链接（需包含 http:// 或 https://）。'
+    valid = false
+  }
   if (!valid) return
 
   const sortOrder = Number(form.value.sortOrder)
@@ -110,7 +116,7 @@ function handleSubmit() {
     ...form.value,
     title: form.value.title.trim(),
     url,
-    standbyUrl: form.value.standbyUrl?.trim() || '',
+    standbyUrl,
     description: form.value.description?.trim() || '',
     tags: form.value.tags?.trim() || '',
     iconUrl: form.value.iconUrl?.trim() || '',
@@ -187,7 +193,9 @@ function handleSubmit() {
           :maxlength="1024"
           :disabled="submitting"
           placeholder="可选，适合内外网双地址场景"
+          @update:model-value="errors.standbyUrl = ''"
         />
+        <p v-if="errors.standbyUrl" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.standbyUrl }}</p>
       </div>
 
       <div class="space-y-1.5">

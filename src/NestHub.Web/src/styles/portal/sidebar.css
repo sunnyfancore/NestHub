@@ -193,7 +193,7 @@
 
   .portal-sidebar__link:focus-visible,
   .portal-sidebar__child-link:focus-visible {
-    outline: 2px solid var(--nh-focus);
+    outline: 2px solid var(--nh-sidebar-focus);
     outline-offset: 1px;
   }
 

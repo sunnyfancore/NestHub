@@ -94,6 +94,7 @@
   :root[data-portal-theme="paper"] .portal-child-tab.is-active {
     border-bottom-color: var(--nh-accent-ink);
     background: transparent;
+    box-shadow: none;
   }
 
   :root[data-portal-theme="paper"] .portal-card__icon {
