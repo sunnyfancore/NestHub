@@ -17,6 +17,36 @@ interface AuthState {
 
 const EXPIRES_KEY = 'nesthub.expiresAt'
 const SUPER_ADMIN_KEY = 'nesthub.isSuperAdmin'
+const RENEW_WINDOW = 7 * 86400000
+const NAME_ID_CLAIM = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'
+
+// 仅解码 JWT 负载中的主体声明用于身份比较，不做签名校验，也不持久化任何内容。
+function tokenSubject(token: string | null | undefined): string | null {
+  try {
+    const part = token?.split('.')[1]
+    if (!part) return null
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')))
+    const subject = claims?.sub ?? claims?.[NAME_ID_CLAIM]
+    return typeof subject === 'string' && subject ? subject : null
+  } catch {
+    return null
+  }
+}
+
+function tokenExpired(expiresAtUtc: string | null): boolean {
+  const expires = Date.parse(expiresAtUtc ?? '')
+  return Number.isFinite(expires) && expires <= Date.now()
+}
+
+type RenewalListener = (previousToken: string, nextToken: string) => void
+const renewalListeners = new Set<RenewalListener>()
+
+/** 同一身份续期成功后通知订阅者（门户缓存据此把旧令牌摘要迁移到新令牌），返回取消订阅函数。 */
+export function onSameIdentityRenewal(listener: RenewalListener): () => void {
+  renewalListeners.add(listener)
+  return () => renewalListeners.delete(listener)
+}
 
 function persistAuth(state: AuthState): void {
   if (state.token) {
@@ -93,7 +123,12 @@ export const useAuthStore = defineStore('auth', {
       else this.sessionVersion++
 
       const expires = Date.parse(this.expiresAtUtc ?? '')
-      if (!token || !Number.isFinite(expires) || expires - Date.now() >= 7 * 86400000) return
+      if (!token || !Number.isFinite(expires) || expires - Date.now() >= RENEW_WINDOW) return
+      // 未过期令牌的主动续期在后台完成，首屏直接使用当前令牌与缓存；已过期令牌必须等待续期结果。
+      if (expires > Date.now()) {
+        void this.renewSession()
+        return
+      }
       this.isRestoring = true
       const pending = this.renewSession().then(() => {}).finally(() => {
         if (restorePromise === pending) {
@@ -104,10 +139,10 @@ export const useAuthStore = defineStore('auth', {
       restorePromise = pending
       return pending
     },
-    /** 等待恢复和正在进行的续期，不主动重复刷新。 */
+    /** 等待恢复；仅当前令牌已过期时等待进行中的续期，未过期令牌的后台续期不阻塞首屏。 */
     async ensureSessionReady() {
       await this.restore()
-      if (renewPromise) await renewPromise
+      if (renewPromise && tokenExpired(this.expiresAtUtc)) await renewPromise
     },
     /** 恢复、401 重试及匿名降级共用一次续期，仅明确拒绝时清除会话。 */
     async renewSession(): Promise<boolean> {
@@ -118,7 +153,14 @@ export const useAuthStore = defineStore('auth', {
 
       const pending = renewToken().then(payload => {
         if (!current() || renewPromise !== pending) return false
+        const session = this.sessionVersion
         this.applyAuth(payload, true)
+        const subject = tokenSubject(token)
+        if (session === this.sessionVersion && subject && subject === tokenSubject(payload.token)) {
+          for (const listener of renewalListeners) {
+            try { listener(token, payload.token) } catch { /* 订阅者失败不影响续期结果。 */ }
+          }
+        }
         return true
       }).catch(error => {
         const status = isAxiosError(error) && error.response?.status
@@ -130,10 +172,13 @@ export const useAuthStore = defineStore('auth', {
       renewPromise = pending
       return pending
     },
-    /** 续期可替换令牌。登录或用户、租户变更必须隔离旧门户数据。 */
+    /** 续期可替换令牌。登录或用户、租户（含 JWT 主体声明）变更必须隔离旧门户数据。 */
     applyAuth(payload: AuthResponse | ProfileResponse, renewal = false) {
+      const previousSubject = tokenSubject(this.token)
+      const nextSubject = 'token' in payload ? tokenSubject(payload.token) : null
       const changed = ('token' in payload && !renewal) || (this.user !== null &&
-        (this.user.id !== payload.user.id || this.tenant?.id !== payload.tenant?.id))
+        (this.user.id !== payload.user.id || this.tenant?.id !== payload.tenant?.id)) ||
+        (previousSubject !== null && nextSubject !== null && previousSubject !== nextSubject)
       if ('token' in payload) {
         this.token = payload.token
         this.expiresAtUtc = payload.expiresAtUtc

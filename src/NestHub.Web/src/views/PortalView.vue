@@ -138,11 +138,50 @@ const {
     }
     void nextTick(() => {
       if (portalDisposed) return
-      initializeSortables()
       setupSectionObserver()
+      scheduleSortables()
     })
   },
 })
+
+// 缓存命中或局域网快速响应时不闪现骨架屏，仅在加载超过 120ms 后显示。
+const skeletonVisible = ref(false)
+let skeletonTimer = 0
+watch(
+  () => loading.value && !portal.value,
+  (waiting) => {
+    window.clearTimeout(skeletonTimer)
+    skeletonTimer = 0
+    if (!waiting) {
+      skeletonVisible.value = false
+      return
+    }
+    skeletonTimer = window.setTimeout(() => {
+      skeletonTimer = 0
+      skeletonVisible.value = true
+    }, 120)
+  },
+  { immediate: true },
+)
+
+let sortableFrame = 0
+// 首帧绘制后再加载 sortablejs 并绑定拖拽，避免阻塞首屏；只读访客不会触发加载。
+function scheduleSortables() {
+  if (!portal.value?.canEdit) {
+    // 立即销毁旧实例；无编辑权限时 initializeSortables 不会加载 sortablejs。
+    void initializeSortables()
+    return
+  }
+  if (sortableFrame) return
+  sortableFrame = window.requestAnimationFrame(() => {
+    const run = () => {
+      sortableFrame = 0
+      if (!portalDisposed) void initializeSortables()
+    }
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 500 })
+    else window.setTimeout(run, 0)
+  })
+}
 
 const {
   activeTheme,
@@ -1088,12 +1127,12 @@ onMounted(async () => {
     decorReady.value = true
   })
 
+  // 分区观察器由 onApplied 在数据渲染后建立，这里不再重复执行。
   await loadPortal()
   if (portalDisposed) return
   if (authStore.token && !authStore.user) {
     void authStore.loadProfile().catch(() => {})
   }
-  setupSectionObserver()
 })
 
 onBeforeUnmount(() => {
@@ -1112,6 +1151,8 @@ onBeforeUnmount(() => {
   destroySortables()
   if (activeSectionFrame) window.cancelAnimationFrame(activeSectionFrame)
   if (decorFrame) window.cancelAnimationFrame(decorFrame)
+  if (sortableFrame) window.cancelAnimationFrame(sortableFrame)
+  window.clearTimeout(skeletonTimer)
 })
 </script>
 
@@ -1641,7 +1682,7 @@ onBeforeUnmount(() => {
             </transition>
           </div>
         </section>
-        <PortalSkeleton v-if="loading && !portal" />
+        <PortalSkeleton v-if="skeletonVisible && loading && !portal" />
 
         <section v-else-if="portalError && !portal" class="portal-feedback" role="alert">
           <strong>加载未完成</strong>

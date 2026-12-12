@@ -8,10 +8,12 @@ namespace NestHub.Api.Services;
 public sealed class BookmarkService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public BookmarkService(IFreeSql orm)
+    public BookmarkService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<BookmarkListResponse> GetPagedListAsync(BookmarkQueryRequest request)
@@ -101,6 +103,7 @@ public sealed class BookmarkService
         };
 
         await _orm.Insert(bookmark).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         return await GetAsync(bookmark.Id, tenantContext);
     }
@@ -133,6 +136,7 @@ public sealed class BookmarkService
         bookmark.UpdatedAt = DateTime.UtcNow;
 
         await _orm.Update<Bookmark>().SetSource(bookmark).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         return await GetAsync(bookmark.Id, tenantContext);
     }
@@ -144,6 +148,7 @@ public sealed class BookmarkService
         {
             throw new KeyNotFoundException("书签不存在。");
         }
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     public async Task OpenAsync(Guid id, TenantContext tenantContext)
@@ -159,6 +164,7 @@ public sealed class BookmarkService
         bookmark.UpdatedAt = DateTime.UtcNow;
 
         await _orm.Update<Bookmark>().SetSource(bookmark).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     private async Task<BookmarkDto> GetAsync(Guid id, TenantContext tenantContext)

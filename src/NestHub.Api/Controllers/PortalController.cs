@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using NestHub.Api.Infrastructure.MultiTenancy;
 using NestHub.Api.Services;
 
@@ -18,13 +20,28 @@ public sealed class PortalController : ControllerBase
         _tenantContextAccessor = tenantContextAccessor;
     }
 
+    /// <summary>按客户端的实体标签校验当前视图，内容未变时只返回响应头。</summary>
     [HttpGet]
     [AllowAnonymous]
     public async Task<IActionResult> Get([FromQuery] bool? publicView = null)
     {
         try
         {
-            return Ok(await _portalService.GetPortalAsync(_tenantContextAccessor.Current, publicView));
+            var started = Stopwatch.GetTimestamp();
+            var read = await _portalService.GetSnapshotAsync(_tenantContextAccessor.Current, publicView);
+            var snapshot = read.Snapshot;
+            var headers = Response.Headers;
+            headers.ETag = snapshot.ETag.ToString();
+            headers.CacheControl = "private, no-cache";
+            headers.AppendCommaSeparatedValues(HeaderNames.Vary, HeaderNames.Authorization, HeaderNames.AcceptEncoding);
+            var matches = Request.GetTypedHeaders().IfNoneMatch?.Any(tag =>
+                tag.Equals(EntityTagHeaderValue.Any) || tag.Compare(snapshot.ETag, useStrongComparison: false)) == true;
+            headers["Server-Timing"] = FormattableString.Invariant(
+                $"cache;desc={(read.Hit ? "hit" : "miss")}, db;dur={read.DbMilliseconds:F1}, total;dur={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1}");
+
+            return matches
+                ? StatusCode(StatusCodes.Status304NotModified)
+                : File(snapshot.Json, "application/json; charset=utf-8");
         }
         catch (KeyNotFoundException ex)
         {

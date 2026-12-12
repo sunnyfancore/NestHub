@@ -8,10 +8,12 @@ namespace NestHub.Api.Services;
 public sealed class CategoryService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public CategoryService(IFreeSql orm)
+    public CategoryService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<PortalCategoryDto> CreateAsync(SavePortalCategoryRequest request, TenantContext tenantContext)
@@ -43,6 +45,7 @@ public sealed class CategoryService
         };
 
         await _orm.Insert(category).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         return MapCategory(category);
     }
@@ -77,6 +80,7 @@ public sealed class CategoryService
         category.UpdatedAt = DateTime.UtcNow;
 
         await _orm.Update<Folder>().DisableGlobalFilter("TenantFilter").SetSource(category).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapCategory(category);
     }
 
@@ -107,6 +111,7 @@ public sealed class CategoryService
         }
 
         await _orm.Delete<Folder>().DisableGlobalFilter("TenantFilter").Where(item => item.Id == id && item.TenantId == tenantContext.TenantId).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     public async Task UpdateOrderAsync(IReadOnlyCollection<Guid> orderedIds, TenantContext tenantContext)
@@ -141,6 +146,7 @@ public sealed class CategoryService
         }
 
         await _orm.Update<Folder>().DisableGlobalFilter("TenantFilter").SetSource(categories).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     private async Task<Folder?> ValidateParentAsync(Guid? parentId, Guid? selfId, Guid tenantId)

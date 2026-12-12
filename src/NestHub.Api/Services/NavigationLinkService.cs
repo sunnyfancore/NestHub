@@ -8,10 +8,12 @@ namespace NestHub.Api.Services;
 public sealed class NavigationLinkService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public NavigationLinkService(IFreeSql orm)
+    public NavigationLinkService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<PortalLinkDto> CreateAsync(SavePortalLinkRequest request, TenantContext tenantContext)
@@ -43,6 +45,7 @@ public sealed class NavigationLinkService
         };
 
         await _orm.Insert(link).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapLink(link, category.Name);
     }
 
@@ -77,6 +80,7 @@ public sealed class NavigationLinkService
         link.UpdatedAt = DateTime.UtcNow;
 
         await _orm.Update<Bookmark>().DisableGlobalFilter("TenantFilter").SetSource(link).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapLink(link, category.Name);
     }
 
@@ -89,6 +93,7 @@ public sealed class NavigationLinkService
         {
             throw new KeyNotFoundException("链接不存在。");
         }
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     public async Task UpdateOrderAsync(IReadOnlyCollection<Guid> orderedIds, TenantContext tenantContext)
@@ -123,6 +128,7 @@ public sealed class NavigationLinkService
         }
 
         await _orm.Update<Bookmark>().DisableGlobalFilter("TenantFilter").SetSource(links).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     private static PortalLinkDto MapLink(Bookmark link, string categoryName)

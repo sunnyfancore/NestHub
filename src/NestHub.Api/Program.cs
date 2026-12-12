@@ -73,6 +73,8 @@ builder.Services.AddScoped<FolderService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<NavigationLinkService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PortalCacheService>();
 builder.Services.AddScoped<PortalService>();
 builder.Services.AddSingleton<SiteIconService>();
 builder.Services.AddSingleton<SystemUpdateService>();
@@ -113,7 +115,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(corsOptions.AllowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .WithExposedHeaders("ETag", "Server-Timing");
     });
 });
 
@@ -126,7 +129,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// Compress public frontend assets, never authentication/API responses or already compressed downloads.
+// Compress public frontend assets separately from the anonymous portal response.
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api")
     && !context.Request.Path.StartsWithSegments("/uploads")
     && !context.Request.Path.StartsWithSegments("/downloads")
@@ -154,6 +157,11 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseCors("WebApp");
 app.UseAuthentication();
+// Only the anonymous public snapshot is eligible for API compression, even if a token is invalid.
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
+    && context.Request.Path.Equals("/api/portal", StringComparison.OrdinalIgnoreCase)
+    && !context.Request.Headers.ContainsKey("Authorization")
+    && context.User.Identity?.IsAuthenticated != true, branch => branch.UseResponseCompression());
 app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();

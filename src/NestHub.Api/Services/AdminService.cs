@@ -10,10 +10,12 @@ namespace NestHub.Api.Services;
 public sealed class AdminService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public AdminService(IFreeSql orm)
+    public AdminService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<IReadOnlyCollection<AdminCategoryItemDto>> GetCategoriesAsync(TenantContext tenantContext)
@@ -383,6 +385,7 @@ public sealed class AdminService
             }
 
             await _orm.Insert<Folder>().AppendData(foldersToInsert).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenantContext.TenantId);
         }
 
         if (linksToInsert.Count > 0)
@@ -395,6 +398,7 @@ public sealed class AdminService
             }
 
             await _orm.Insert<Bookmark>().AppendData(linksToInsert).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenantContext.TenantId);
         }
 
         return new BookmarkImportResultDto

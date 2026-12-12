@@ -1,5 +1,12 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using NestHub.Api.Contracts.Portal;
+using NestHub.Api.Controllers;
 using Microsoft.Extensions.Configuration;
 using FreeSql;
 using Microsoft.Data.Sqlite;
@@ -43,7 +50,9 @@ try
     var now = new DateTime(2026, 10, 10, 10, 20, 30, 123).AddTicks(4560);
     await source.Insert(new Tenant { Id = id, Name = "迁移租户", Email = "test@example.com", PasswordHash = "original-password-hash", IsSuperAdmin = true, CreatedAt = now, UpdatedAt = now }).ExecuteAffrowsAsync();
     await source.Insert(new SiteSetting { Id = Guid.NewGuid(), TenantId = id, Title = "原导航", ThemeName = "liquid", CreatedAt = now, UpdatedAt = now }).ExecuteAffrowsAsync();
-    var siteService = new SiteSettingService(source);
+    using var memory = new MemoryCache(new MemoryCacheOptions());
+    var cache = new PortalCacheService(memory, Options.Create(new JsonOptions()));
+    var siteService = new SiteSettingService(source, cache);
     await siteService.UpdateThemeAsync("blackgold", new TenantContext(id, id, "迁移租户", "test@example.com", "迁移租户"));
     var themeSetting = await source.Select<SiteSetting>().Where(item => item.TenantId == id).ToOneAsync();
     Check(themeSetting.Title == "原导航" && themeSetting.ThemeName == "blackgold" && themeSetting.MobileThemeName == "blackgold", "Theme-only update lost settings or mobile theme");
@@ -62,14 +71,16 @@ try
     Check((await target.Select<Tenant>().FirstAsync()).PasswordHash == "original-password-hash", "Password hash changed");
     Check((await target.Select<Bookmark>().FirstAsync()).ClickCount == 17, "Bookmark state changed");
     Console.WriteLine("SQLITE_EIGHT_TABLES_FULL_FIELD_COPY_OK");
-    var portalService = new PortalService(target);
+    var portalService = new PortalService(target, cache);
     await Task.WhenAll(Enumerable.Range(0,20).Select(_ => portalService.RecordClickAsync(bookmark, null)));
     var clicked = await target.Select<Bookmark>().Where(item => item.Id == bookmark).FirstAsync();
     Check(clicked.ClickCount == 37 && clicked.Title == "自建站", "Concurrent clicks lost counts or changed bookmark content");
     try { await portalService.RecordClickAsync(Guid.NewGuid(), null); throw new Exception("Missing link accepted"); } catch (KeyNotFoundException) { }
-    var tenantSummary = await new SuperAdminService(target, new Microsoft.AspNetCore.Identity.PasswordHasher<Tenant>()).GetTenantsAsync();
+    var superAdmin = new SuperAdminService(target, new Microsoft.AspNetCore.Identity.PasswordHasher<Tenant>(), cache);
+    var tenantSummary = await superAdmin.GetTenantsAsync();
     Check(tenantSummary.Single(item => item.Id == id).LinkCount == 1, "Database grouped tenant counts incorrect");
     Console.WriteLine("ATOMIC_CONCURRENT_CLICKS_AND_DATABASE_GROUPED_COUNTS_OK");
+    await CheckPortalAsync(target, cache, portalService, superAdmin, id);
 }
 finally { Directory.Delete(directory, recursive: true); }
 
@@ -253,6 +264,117 @@ try
     Console.WriteLine("SHARE_HASH_SCOPE_EXPIRY_REVOCATION_AND_LEGACY_MIGRATION_OK");
 }
 finally { Directory.Delete(shareDirectory, true); }
+
+// 使用同一缓存和真实 SQLite 查询覆盖并发冷启动、权限隔离及写入后的条件请求。
+static async Task CheckPortalAsync(IFreeSql orm, PortalCacheService cache, PortalService service, SuperAdminService admin, Guid tenantId)
+{
+    var owner = new TenantContext(tenantId, tenantId, "用户", "test@example.com", "迁移租户");
+    var editor = owner with { IsSuperAdmin = true };
+    var publicTarget = editor with { TenantId = Tenant.PublicTenantId };
+    await orm.Insert(new Tenant { Id = Tenant.PublicTenantId, Name = "公共导航" }).ExecuteAffrowsAsync();
+
+    async Task<(PortalResponse? Body, string Tag, bool Hit)> Get(TenantContext? viewer, bool publicView = false, string? validator = null)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        if (validator is not null) context.Request.Headers.IfNoneMatch = validator;
+        var accessor = new TenantContextAccessor();
+        if (viewer is not null) accessor.Set(viewer);
+        var controller = new PortalController(service, accessor) { ControllerContext = new() { HttpContext = context } };
+        var result = await controller.Get(publicView);
+        var headers = context.Response.Headers;
+        var tag = headers.ETag.ToString();
+        var timing = headers["Server-Timing"].ToString();
+        var vary = headers.GetCommaSeparatedValues("Vary");
+        Check(tag.StartsWith("W/\"") && headers.CacheControl == "private, no-cache", "Missing portal cache validators");
+        Check(vary.Contains("Authorization") && vary.Contains("Accept-Encoding"), "Portal Vary missing");
+        Check(timing.Contains("db;dur=") && timing.Contains("total;dur=") &&
+            (timing.StartsWith("cache;desc=hit") || timing.StartsWith("cache;desc=miss")), "Portal timing missing");
+        var hit = timing.StartsWith("cache;desc=hit");
+        if (result is StatusCodeResult { StatusCode: 304 }) return (null, tag, hit);
+        var file = (FileContentResult)result;
+        return (JsonSerializer.Deserialize<PortalResponse>(file.FileContents, JsonSerializerOptions.Web)!, tag, hit);
+    }
+
+    // 暂停第一个查询，让其余请求在快照生成前加入等待。
+    var queries = 0;
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var release = new ManualResetEventSlim();
+    void CountQuery(object? sender, FreeSql.Aop.CurdBeforeEventArgs args)
+    {
+        if (Interlocked.Increment(ref queries) != 1) return;
+        started.SetResult();
+        Check(release.Wait(TimeSpan.FromSeconds(10)), "Cold portal load timed out");
+    }
+    orm.Aop.CurdBefore += CountQuery;
+    var first = Task.Run(() => Get(owner));
+    await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    var requests = Enumerable.Range(0, 10).Select(_ => Get(owner)).ToArray();
+    release.Set();
+    var cold = await first;
+    var others = await Task.WhenAll(requests);
+    Check(!cold.Hit && others.All(item => item.Hit && item.Tag == cold.Tag) && queries == 4, "Portal cold reads were not coalesced");
+    Check(cold.Body is { CanEdit: true, IsAuthenticated: true, Editor: not null } && cold.Body.Tenant.Id == tenantId &&
+        cold.Body.FeaturedLinks.Single().ClickCount == 37, "Private portal data incorrect");
+    var warm = await Get(owner, validator: $"\"other\", {cold.Tag[2..]}");
+    Check(warm is { Hit: true, Body: null } && warm.Tag == cold.Tag && queries == 4, "Weak comparison or warm query count failed");
+    Check((await Get(owner, validator: "*")).Body is null, "Wildcard If-None-Match failed");
+    orm.Aop.CurdBefore -= CountQuery;
+
+    var otherId = Guid.NewGuid();
+    await orm.Insert(new Tenant { Id = otherId, Name = "其他租户" }).ExecuteAffrowsAsync();
+    var other = owner with { UserId = otherId, TenantId = otherId };
+    var otherRead = await Get(other, validator: cold.Tag);
+    Check(otherRead.Body?.Tenant.Id == otherId && otherRead.Body.Categories.Count == 0, "Private tenant cache collision");
+    await admin.ToggleTenantActiveAsync(otherId);
+    var disabled = new TenantContextAccessor();
+    disabled.Set(other);
+    var disabledController = new PortalController(service, disabled) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+    Check(await disabledController.Get() is NotFoundObjectResult, "Disabled tenant retained a readable portal");
+    await admin.ToggleTenantActiveAsync(otherId);
+    Check((await Get(other)).Body?.Tenant.Id == otherId, "Tenant portal did not recover after reactivation");
+
+    var anonymous = await Get(null, true, cold.Tag);
+    Check((await Get(null, false, anonymous.Tag)) is { Hit: false, Body: null }, "Public view flag missing from cache key");
+    var loggedIn = await Get(owner, true, anonymous.Tag);
+    var editable = await Get(editor, true, loggedIn.Tag);
+    Check(anonymous.Body is { IsAuthenticated: false, CanEdit: false, Editor: null } &&
+        anonymous.Body.Tenant.Id == Tenant.PublicTenantId && anonymous.Body.Categories.Count == 0, "Private portal leaked to anonymous");
+    Check(loggedIn.Body is { IsAuthenticated: true, CanEdit: false, Editor: null } &&
+        loggedIn.Body.Tenant.Id == Tenant.PublicTenantId, "Authenticated public view mixed with anonymous");
+    Check(editable.Body is { CanEdit: true, Editor: not null } && editable.Body.Tenant.Id == Tenant.PublicTenantId, "Public editor mixed with reader");
+    var categories = new CategoryService(orm, cache);
+    var links = new NavigationLinkService(orm, cache);
+    var category = await categories.CreateAsync(new() { Name = "新分类" }, publicTarget);
+    var created = await Get(editor, true, editable.Tag);
+    Check(!created.Hit && created.Body?.Categories.Single().Id == category.Id, "Stale portal after category create");
+    await categories.UpdateAsync(category.Id, new() { Name = "已更名" }, publicTarget);
+    var renamed = await Get(editor, true, created.Tag);
+    Check(renamed.Body?.Categories.Single().Name == "已更名", "Stale portal after category rename");
+    var link = await links.CreateAsync(new() { CategoryId = category.Id, Title = "新链接", Url = "https://example.com" }, publicTarget);
+    var added = await Get(null, true, anonymous.Tag);
+    Check(!added.Hit && added.Body?.Categories.Single().Links.Single().Id == link.Id, "Stale anonymous portal after link create");
+    Check((await Get(owner, true, loggedIn.Tag)).Body?.Categories.Single().Links.Single().Id == link.Id, "Stale authenticated public portal");
+    await links.UpdateAsync(link.Id, new() { CategoryId = category.Id, Title = "已修改", Url = "https://example.com" }, publicTarget);
+    var updated = await Get(null, true, added.Tag);
+    Check(updated.Tag != added.Tag && updated.Body?.Categories.Single().Links.Single().Title == "已修改", "Stale portal after link update");
+    await links.DeleteAsync(link.Id, publicTarget);
+    var removed = await Get(null, true, updated.Tag);
+    Check(removed.Body?.Categories.Count == 0 && removed.Tag == anonymous.Tag, "Link deletion or deterministic ETag failed");
+    var empty = await Get(editor, true);
+    await categories.DeleteAsync(category.Id, publicTarget);
+    Check((await Get(editor, true, empty.Tag)).Body?.Categories.Count == 0, "Stale portal after category delete");
+    Check((await Get(owner, validator: cold.Tag)) is { Hit: true, Body: null }, "Public edits invalidated private tenant");
+    await new SiteSettingService(orm, cache).UpdateAsync(new() { Title = "站点改名" }, owner);
+    var changed = await Get(owner, validator: cold.Tag);
+    Check(!changed.Hit && changed.Body?.Site.Title == "站点改名", "Stale portal after settings change");
+    await admin.UpdateTenantAsync(tenantId, "租户改名", null);
+    var renamedTenant = await Get(owner, validator: changed.Tag);
+    Check(renamedTenant.Body?.Tenant.Name == "租户改名", "Stale portal after tenant edit");
+    cache.InvalidateAll();
+    Check((await Get(owner, validator: renamedTenant.Tag)) is { Hit: false, Body: null }, "Global invalidation failed");
+    Console.WriteLine("PORTAL_CACHE_COALESCING_ISOLATION_INVALIDATION_AND_ETAG_OK");
+}
 
 sealed class UpdateTestLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
 {

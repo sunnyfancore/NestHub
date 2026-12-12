@@ -8,10 +8,12 @@ namespace NestHub.Api.Services;
 public sealed class SiteSettingService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public SiteSettingService(IFreeSql orm)
+    public SiteSettingService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<PortalSiteDto> GetAsync(TenantContext tenantContext)
@@ -74,6 +76,7 @@ public sealed class SiteSettingService
             .DisableGlobalFilter("TenantFilter")
             .SetSource(siteSetting)
             .ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
         return MapSite(siteSetting, tenant);
     }
 
@@ -116,6 +119,7 @@ public sealed class SiteSettingService
                 DefaultSearchEngine = searchEngine
             };
             await _orm.Insert(siteSetting).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenantContext.TenantId);
             return;
         }
 
@@ -125,6 +129,7 @@ public sealed class SiteSettingService
             .DisableGlobalFilter("TenantFilter")
             .SetSource(siteSetting)
             .ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     public async Task UpdateThemeAsync(string theme, TenantContext tenantContext)
@@ -139,12 +144,14 @@ public sealed class SiteSettingService
                 Id = Guid.NewGuid(), TenantId = tenantContext.TenantId, Title = tenantContext.TenantName,
                 ThemeName = theme, MobileThemeName = theme, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
             }).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenantContext.TenantId);
             return;
         }
         await _orm.Update<SiteSetting>().DisableGlobalFilter("TenantFilter")
             .Where(item => item.Id == setting.Id && item.TenantId == tenantContext.TenantId)
             .Set(item => item.ThemeName, theme).Set(item => item.MobileThemeName, theme)
             .Set(item => item.UpdatedAt, DateTime.UtcNow).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 
     public async Task UpdateLogoUrlAsync(TenantContext tenantContext, string logoUrl)
@@ -167,6 +174,7 @@ public sealed class SiteSettingService
                 UpdatedAt = DateTime.UtcNow
             };
             await _orm.Insert(siteSetting).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenantContext.TenantId);
             return;
         }
 
@@ -176,5 +184,6 @@ public sealed class SiteSettingService
             .DisableGlobalFilter("TenantFilter")
             .SetSource(siteSetting)
             .ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 }

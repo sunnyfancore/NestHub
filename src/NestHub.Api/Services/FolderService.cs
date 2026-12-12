@@ -8,10 +8,12 @@ namespace NestHub.Api.Services;
 public sealed class FolderService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public FolderService(IFreeSql orm)
+    public FolderService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
     public async Task<IReadOnlyCollection<FolderDto>> GetListAsync(TenantContext tenantContext)
@@ -64,6 +66,7 @@ public sealed class FolderService
         };
 
         await _orm.Insert(folder).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         return new FolderDto
         {
@@ -101,6 +104,7 @@ public sealed class FolderService
         folder.UpdatedAt = DateTime.UtcNow;
 
         await _orm.Update<Folder>().SetSource(folder).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
 
         var bookmarkCount = await _orm.Select<Bookmark>().Where(item => item.TenantId == tenantContext.TenantId && item.FolderId == folder.Id).CountAsync();
 
@@ -130,5 +134,6 @@ public sealed class FolderService
         }
 
         await _orm.Delete<Folder>().Where(item => item.Id == id && item.TenantId == tenantContext.TenantId).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenantContext.TenantId);
     }
 }

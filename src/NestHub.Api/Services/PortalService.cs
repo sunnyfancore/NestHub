@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FreeSql;
 using NestHub.Api.Contracts.Portal;
 using NestHub.Api.Domain.Entities;
@@ -8,24 +9,28 @@ namespace NestHub.Api.Services;
 public sealed class PortalService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
 
-    public PortalService(IFreeSql orm)
+    public PortalService(IFreeSql orm, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
     }
 
-    public async Task<PortalResponse> GetPortalAsync(TenantContext? viewer, bool? publicView = null)
+    internal Task<PortalRead> GetSnapshotAsync(TenantContext? viewer, bool? publicView) =>
+        _portalCache.GetAsync(ResolveView(viewer, publicView), LoadPortalAsync);
+
+    // 租户校验也在合并加载内执行，命中快照时无需查询数据库。
+    private async Task<(PortalResponse, double)> LoadPortalAsync(PortalView view)
     {
-        var tenant = await ResolveTenantAsync(viewer, publicView);
+        var started = Stopwatch.GetTimestamp();
+        var tenant = await ResolveTenantAsync(view.TenantId);
         if (tenant is null)
         {
             throw new KeyNotFoundException("当前没有可展示的租户。");
         }
 
-        var isPublic = tenant.Id == Tenant.PublicTenantId;
-        var canEdit = isPublic
-            ? viewer?.IsSuperAdmin == true
-            : viewer is not null;
+        var canEdit = view.CanEdit;
         var siteSetting = await _orm.Select<SiteSetting>()
             .DisableGlobalFilter("TenantFilter")
             .Where(item => item.TenantId == tenant.Id)
@@ -45,12 +50,13 @@ public sealed class PortalService
         var categoryIds = categories.Select(item => item.Id).ToList();
         var links = categoryIds.Count == 0
             ? []
-            : await BuildLinkQuery(categoryIds, tenant.Id, canEdit)
+            : await BuildLinkQuery(categoryIds, tenant.Id)
                 .OrderByDescending(item => item.IsPinned)
                 .OrderByDescending(item => item.SortOrder)
                 .OrderBy(item => item.Title)
                 .ToListAsync();
 
+        var dbMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         var categoryMap = categories.ToDictionary(item => item.Id);
         var linksByCategory = links
             .Where(item => item.FolderId.HasValue)
@@ -94,7 +100,7 @@ public sealed class PortalService
             })
             .ToList();
 
-        return new PortalResponse
+        var portal = new PortalResponse
         {
             Site = MapSite(siteSetting, tenant),
             Tenant = new PortalTenantDto
@@ -102,7 +108,7 @@ public sealed class PortalService
                 Id = tenant.Id,
                 Name = tenant.Name
             },
-            IsAuthenticated = viewer is not null,
+            IsAuthenticated = view.IsAuthenticated,
             CanEdit = canEdit,
             FeaturedLinks = featuredLinks,
             Categories = categoryDtos,
@@ -121,6 +127,7 @@ public sealed class PortalService
                 }
                 : null
         };
+        return (portal, dbMilliseconds);
     }
 
     public async Task<IReadOnlyCollection<PortalSearchResultDto>> SearchAsync(string keyword, TenantContext? viewer, bool? publicView = null)
@@ -130,16 +137,13 @@ public sealed class PortalService
             return [];
         }
 
-        var tenant = await ResolveTenantAsync(viewer, publicView);
+        var view = ResolveView(viewer, publicView);
+        var tenant = await ResolveTenantAsync(view.TenantId);
         if (tenant is null)
         {
             return [];
         }
 
-        var isPublic = tenant.Id == Tenant.PublicTenantId;
-        var canEdit = isPublic
-            ? viewer?.IsSuperAdmin == true
-            : viewer is not null;
         var categories = await _orm.Select<Folder>()
             .DisableGlobalFilter("TenantFilter")
             .Where(item => item.TenantId == tenant.Id)
@@ -154,7 +158,7 @@ public sealed class PortalService
             return [];
         }
 
-        var query = BuildLinkQuery(categoryIds, tenant.Id, canEdit);
+        var query = BuildLinkQuery(categoryIds, tenant.Id);
 
         keyword = keyword.Trim();
         var links = await query
@@ -195,22 +199,18 @@ public sealed class PortalService
         if (affected == 0) throw new KeyNotFoundException("链接不存在。");
     }
 
-    private async Task<Tenant?> ResolveTenantAsync(TenantContext? viewer, bool? publicView = null)
+    // 视图权限和缓存键使用同一份判断，超级管理员可编辑公共门户。
+    private static PortalView ResolveView(TenantContext? viewer, bool? publicView)
     {
-        if (publicView == true)
-        {
-            return await _orm.Select<Tenant>().Where(item => item.Id == Tenant.PublicTenantId).ToOneAsync();
-        }
-
-        if (viewer is not null)
-        {
-            return await _orm.Select<Tenant>().Where(item => item.Id == viewer.TenantId).ToOneAsync();
-        }
-
-        return await _orm.Select<Tenant>().Where(item => item.Id == Tenant.PublicTenantId).ToOneAsync();
+        var tenantId = publicView == true || viewer is null ? Tenant.PublicTenantId : viewer.TenantId;
+        var canEdit = tenantId == Tenant.PublicTenantId ? viewer?.IsSuperAdmin == true : viewer is not null;
+        return new PortalView(tenantId, publicView == true, viewer is not null, canEdit);
     }
 
-    private ISelect<Bookmark> BuildLinkQuery(IReadOnlyCollection<Guid> categoryIds, Guid tenantId, bool canEdit)
+    private async Task<Tenant?> ResolveTenantAsync(Guid tenantId) =>
+        await _orm.Select<Tenant>().Where(item => item.Id == tenantId && item.IsActive).ToOneAsync();
+
+    private ISelect<Bookmark> BuildLinkQuery(IReadOnlyCollection<Guid> categoryIds, Guid tenantId)
     {
         var query = _orm.Select<Bookmark>()
             .DisableGlobalFilter("TenantFilter")

@@ -8,11 +8,13 @@ namespace NestHub.Api.Services;
 public sealed class SuperAdminService
 {
     private readonly IFreeSql _orm;
+    private readonly PortalCacheService _portalCache;
     private readonly IPasswordHasher<Tenant> _passwordHasher;
 
-    public SuperAdminService(IFreeSql orm, IPasswordHasher<Tenant> passwordHasher)
+    public SuperAdminService(IFreeSql orm, IPasswordHasher<Tenant> passwordHasher, PortalCacheService portalCache)
     {
         _orm = orm;
+        _portalCache = portalCache;
         _passwordHasher = passwordHasher;
     }
 
@@ -78,6 +80,7 @@ public sealed class SuperAdminService
             CreatedAt = now,
             UpdatedAt = now
         }).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenant.Id);
 
         return (await GetTenantsAsync()).First(t => t.Id == tenant.Id);
     }
@@ -91,6 +94,7 @@ public sealed class SuperAdminService
         tenant.IsActive = !tenant.IsActive;
         tenant.UpdatedAt = DateTime.UtcNow;
         await _orm.Update<Tenant>().SetSource(tenant).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenant.Id);
     }
 
     public async Task ResetPasswordAsync(Guid tenantId, string newPassword)
@@ -112,6 +116,7 @@ public sealed class SuperAdminService
         tenant.DisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
         tenant.UpdatedAt = DateTime.UtcNow;
         await _orm.Update<Tenant>().SetSource(tenant).ExecuteAffrowsAsync();
+        _portalCache.InvalidateTenant(tenant.Id);
 
         var setting = await _orm.Select<SiteSetting>().DisableGlobalFilter("TenantFilter").Where(s => s.TenantId == tenantId).FirstAsync();
         if (setting is not null)
@@ -119,6 +124,7 @@ public sealed class SuperAdminService
             setting.Title = name.Trim();
             setting.UpdatedAt = DateTime.UtcNow;
             await _orm.Update<SiteSetting>().SetSource(setting).ExecuteAffrowsAsync();
+            _portalCache.InvalidateTenant(tenant.Id);
         }
     }
 }

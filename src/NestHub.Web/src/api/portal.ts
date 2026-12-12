@@ -8,6 +8,27 @@ export async function getPortal(publicView?: boolean): Promise<PortalResponse> {
   return data
 }
 
+export type PortalFetchResult =
+  | { notModified: false; data: PortalResponse; etag: string | null }
+  | { notModified: true; etag: string | null }
+
+/** 拉取门户数据。传入 etag 时发送 If-None-Match，304 表示调用方持有的数据仍然有效，响应体不会被解析。 */
+export async function fetchPortalConditional(
+  publicView: boolean,
+  options: { etag?: string | null; signal?: AbortSignal } = {},
+): Promise<PortalFetchResult> {
+  const response = await http.get<PortalResponse>('/portal', {
+    params: publicView ? { publicView: true } : {},
+    headers: options.etag ? { 'If-None-Match': options.etag } : undefined,
+    signal: options.signal,
+    validateStatus: status => (status >= 200 && status < 300) || status === 304,
+  })
+  const header = response.headers.etag
+  const etag = typeof header === 'string' && header ? header : null
+  if (response.status === 304) return { notModified: true, etag }
+  return { notModified: false, data: response.data, etag }
+}
+
 export async function searchPortal(keyword: string, publicView?: boolean): Promise<PortalSearchResult[]> {
   const params: Record<string, unknown> = { keyword }
   if (publicView) params.publicView = true
