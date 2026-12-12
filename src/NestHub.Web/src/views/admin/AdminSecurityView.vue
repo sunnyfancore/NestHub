@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { Lock, Mail, Save, Send } from 'lucide-vue-next'
 import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
-import { UiBadge, UiButton, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
+import { UiAlert, UiBadge, UiButton, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 
-const loading = ref(false)
+const loading = ref(true)
+const ready = ref(false)
 const saving = ref(false)
 const sending = ref(false)
 const testEmail = ref('')
@@ -21,6 +22,9 @@ const form = ref({
 })
 
 const hasExistingPassword = ref(false)
+const savedForm = ref({ ...form.value })
+const hasChanges = computed(() => ready.value && (Object.keys(savedForm.value) as (keyof typeof form.value)[])
+  .some(key => form.value[key] !== savedForm.value[key]))
 
 /** 数字输入框返回字符串，这里转换回端口数字。 */
 const portModel = computed({
@@ -30,6 +34,7 @@ const portModel = computed({
 
 async function load() {
   loading.value = true
+  ready.value = false
   try {
     const config = await getSmtpConfig()
     form.value.host = config.host || ''
@@ -40,6 +45,8 @@ async function load() {
     form.value.fromEmail = config.fromEmail || ''
     form.value.fromName = config.fromName || 'NestHub'
     hasExistingPassword.value = config.hasPassword
+    savedForm.value = { ...form.value }
+    ready.value = true
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '获取 SMTP 配置失败。')
   } finally {
@@ -48,6 +55,7 @@ async function load() {
 }
 
 async function handleSave() {
+  if (!ready.value || saving.value) return
   if (!form.value.host.trim()) {
     toast.warning('请填写 SMTP 服务器地址。')
     return
@@ -59,18 +67,13 @@ async function handleSave() {
   }
   saving.value = true
   try {
-    await updateSmtpConfig({
-      host: form.value.host,
-      port,
-      useSsl: form.value.useSsl,
-      username: form.value.username,
-      password: form.value.password || undefined,
-      fromEmail: form.value.fromEmail,
-      fromName: form.value.fromName,
-    })
+    // 只记录本次提交的配置，保留请求期间继续编辑的内容。
+    const { password, ...config } = form.value
+    await updateSmtpConfig({ ...config, password: password.trim() ? password : undefined })
+    savedForm.value = { ...config, password: '' }
+    if (password.trim()) hasExistingPassword.value = true
+    if (form.value.password === password) form.value.password = ''
     toast.success('SMTP 配置已保存。')
-    form.value.password = ''
-    hasExistingPassword.value = true
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '保存 SMTP 配置失败。')
   } finally {
@@ -79,6 +82,7 @@ async function handleSave() {
 }
 
 async function handleTest() {
+  if (!ready.value || saving.value || sending.value) return
   if (!testEmail.value.trim()) {
     toast.warning('请输入测试邮箱地址。')
     return
@@ -108,8 +112,12 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">配置 SMTP 邮件服务后，用户可以通过邮箱找回密码。</p>
     </header>
 
+    <UiAlert v-if="!loading && !ready" variant="danger" title="SMTP 配置读取失败，请重新加载后再保存。">
+      <template #action><UiButton size="sm" @click="load">重试</UiButton></template>
+    </UiAlert>
+
     <!-- SMTP settings -->
-    <form :class="cardClass" aria-labelledby="smtp-title" @submit.prevent="handleSave">
+    <form :class="cardClass" :inert="!ready" aria-labelledby="smtp-title" @submit.prevent="handleSave">
       <UiSpinner v-if="loading" overlay label="正在读取配置…" />
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex items-start gap-3">
@@ -167,7 +175,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </div>
 
       <div class="flex justify-end border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">
-        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="loading">
+        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="!ready">
           <Save v-if="!saving" class="size-4" aria-hidden="true" />保存配置
         </UiButton>
       </div>
@@ -179,12 +187,14 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]"><Send class="size-4" aria-hidden="true" /></span>
         <div>
           <h2 id="smtp-test-title" class="text-[15px] font-semibold text-[var(--ui-text)]">发送测试邮件</h2>
-          <p :class="hintClass">保存配置后，输入邮箱地址以测试邮件发送是否正常。</p>
+          <p v-if="hasChanges" role="status" class="text-xs text-[var(--ui-warning)]">有未保存的更改。测试邮件将使用上次保存的配置。</p>
+          <p v-else :class="hintClass">保存配置后，输入邮箱地址以测试邮件发送是否正常。</p>
         </div>
       </div>
       <div class="flex flex-col gap-3 p-4 sm:flex-row sm:p-6">
         <UiInput
           v-model="testEmail"
+          :disabled="!ready"
           type="email"
           placeholder="请输入邮箱地址"
           aria-label="测试邮箱地址"
@@ -193,7 +203,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         >
           <template #prefix><Mail class="size-3.5" aria-hidden="true" /></template>
         </UiInput>
-        <UiButton variant="outline" :loading="sending" class="shrink-0 max-sm:min-h-10" @click="handleTest">
+        <UiButton variant="outline" :loading="sending" :disabled="!ready || saving" class="shrink-0 max-sm:min-h-10" @click="handleTest">
           <Send v-if="!sending" class="size-4" aria-hidden="true" />发送测试邮件
         </UiButton>
       </div>

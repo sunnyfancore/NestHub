@@ -32,7 +32,7 @@ import { getSiteSettings } from '@/api/site'
 import ChangePasswordDialog from '@/components/portal/ChangePasswordDialog.vue'
 import { UiBadge, UiButton, UiDropdown } from '@/components/ui'
 import { ensureFontAwesome } from '@/composables/useFontAwesome'
-import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
+import { hasOpenDialog, useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import type { PortalSite } from '@/types/models'
@@ -54,7 +54,7 @@ const authStore = useAuthStore()
 
 const sidebarOpen = ref(false)
 const sidebarRef = ref<HTMLElement | null>(null)
-const menuButtonRef = ref<HTMLButtonElement | null>(null)
+let sidebarTrigger: HTMLButtonElement | null = null
 const adminContentRef = ref<HTMLElement | null>(null)
 const changePasswordVisible = ref(false)
 const collapsed = ref(readCollapsed())
@@ -130,17 +130,21 @@ watch(() => authStore.token, (token, previous) => {
   void loadBrand()
 })
 
-function closeSidebar() {
-  sidebarOpen.value = false
-  menuButtonRef.value?.focus()
+function toggleSidebar(event: MouseEvent) {
+  if (!sidebarOpen.value) sidebarTrigger = event.currentTarget as HTMLButtonElement
+  sidebarOpen.value = !sidebarOpen.value
 }
 
-/** 有弹窗打开时 Escape 交给弹窗处理，避免同时关闭侧栏。 */
-function hasOpenDialog() {
-  return Array.from(document.querySelectorAll<HTMLElement>(
-    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], .el-dialog, .el-message-box',
-  )).some(element => element.getClientRects().length > 0)
+function closeSidebar() {
+  sidebarOpen.value = false
 }
+
+// 包括点击导航项和路由变化引起的关闭，都回到本次打开抽屉的按钮。
+watch(sidebarOpen, open => {
+  if (open) return
+  if (!isDesktop.value && !hasOpenDialog()) sidebarTrigger?.focus()
+  sidebarTrigger = null
+}, { flush: 'post' })
 
 function handleSidebarEscape(event: KeyboardEvent) {
   if (event.key === 'Escape' && sidebarOpen.value && !hasOpenDialog()) closeSidebar()
@@ -417,13 +421,12 @@ const menuItemClass =
         class="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-canvas)_84%,transparent)] px-3.5 backdrop-blur-md backdrop-saturate-150 sm:px-6 lg:h-15 lg:px-8"
       >
         <button
-          ref="menuButtonRef"
           type="button"
           class="-ml-1 grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:hidden"
           aria-label="打开侧栏菜单"
           aria-controls="admin-navigation"
           :aria-expanded="sidebarOpen"
-          @click="sidebarOpen = !sidebarOpen"
+          @click="toggleSidebar"
         >
           <Menu class="size-5" aria-hidden="true" />
         </button>
@@ -562,7 +565,7 @@ const menuItemClass =
             'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
             sidebarOpen || isOtherMobileRoute ? 'text-[var(--ui-accent)] font-semibold' : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
           )"
-          @click="sidebarOpen = !sidebarOpen"
+          @click="toggleSidebar"
         >
           <span
             :class="cn(

@@ -62,9 +62,9 @@ const exports = [
   },
   {
     key: 'json',
-    title: '导出完整数据 (JSON)',
-    description: '导出当前租户的站点设置、分类和链接为 JSON 文件，用于手动备份或数据迁移。',
-    features: ['包含站点设置、分类与链接', '适合备份归档与迁移'],
+    title: '导出导航数据 (JSON)',
+    description: '导出当前租户的站点设置、分类和链接，用于备份归档或数据迁移。',
+    features: ['包含 Logo 设置、底部 Dock 显示选项和默认搜索引擎', '保留桌面与移动主题、分类图标和链接字体图标'],
     file: 'nesthub-backup-YYYY-MM-DD.json',
     action: '导出 JSON 备份',
     icon: FileJson,
@@ -126,7 +126,7 @@ function isLoading(key: 'html' | 'json') {
 
     <UiAlert
       variant="info"
-      description="书签 HTML 格式与 Chrome 书签管理器完全兼容，支持分类层级和图标信息；JSON 备份请妥善保管，其中包含完整的站点配置。"
+      description="HTML 书签可导入 Chrome 书签管理器。JSON 备份保存 Logo 和图标的地址，不包含独立的图片文件。请妥善保管备份。"
     />
   </div>
 </template>

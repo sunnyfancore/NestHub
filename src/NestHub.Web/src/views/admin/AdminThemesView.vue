@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { computed, onMounted, ref } from 'vue'
-import { Check, Eye, Monitor, Moon, Save, Smartphone, Sun } from 'lucide-vue-next'
+import { Check, Eye, Monitor, Moon, Save, Smartphone, Sun, Undo2 } from 'lucide-vue-next'
 import { getAdminThemes } from '@/api/admin'
 import { getSiteSettings, updateSiteSettings } from '@/api/site'
 import { UiBadge, UiButton, UiSelect, UiSpinner } from '@/components/ui'
@@ -50,6 +50,19 @@ function rememberSaved() {
   saved.value = { pc: form.value.themeName || '', mobile: form.value.mobileThemeName || '' }
 }
 
+/** 选择主题；保存进行中时忽略，避免慢响应回写覆盖用户的新选择。 */
+function selectTheme(target: 'pc' | 'mobile', name: string) {
+  if (saving.value) return
+  if (target === 'pc') form.value.themeName = name
+  else form.value.mobileThemeName = name
+}
+
+function discardChanges() {
+  if (saving.value) return
+  form.value.themeName = saved.value.pc
+  form.value.mobileThemeName = saved.value.mobile
+}
+
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -76,7 +89,7 @@ async function submit() {
   saving.value = true
 
   try {
-    form.value = await updateSiteSettings(form.value)
+    form.value = await updateSiteSettings({ ...form.value })
     localStorage.removeItem(CACHE_KEY)
     writeThemeSnapshot(form.value.themeName, form.value.mobileThemeName)
     rememberSaved()
@@ -117,13 +130,13 @@ const segmentClass = (active: boolean) => cn(
             <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
               <Monitor class="size-3.5" aria-hidden="true" />PC 主题
             </span>
-            <UiSelect v-model="form.themeName" :options="themeOptions" aria-label="PC 主题" placeholder="选择 PC 主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
+            <UiSelect v-model="form.themeName" :options="themeOptions" :disabled="saving" aria-label="PC 主题" placeholder="选择 PC 主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
           </label>
           <label class="grid min-w-0 gap-1.5">
             <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
               <Smartphone class="size-3.5" aria-hidden="true" />手机主题
             </span>
-            <UiSelect v-model="form.mobileThemeName" :options="themeOptions" aria-label="手机主题" placeholder="选择手机主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
+            <UiSelect v-model="form.mobileThemeName" :options="themeOptions" :disabled="saving" aria-label="手机主题" placeholder="选择手机主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
           </label>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
@@ -240,8 +253,8 @@ const segmentClass = (active: boolean) => cn(
                   size="xs"
                   class="h-10 sm:h-7"
                   :variant="form.themeName === theme.name ? 'secondary' : 'outline'"
-                  :disabled="form.themeName === theme.name"
-                  @click="form.themeName = theme.name"
+                  :disabled="saving || form.themeName === theme.name"
+                  @click="selectTheme('pc', theme.name)"
                 >
                   <Check v-if="form.themeName === theme.name" class="size-3.5" aria-hidden="true" />
                   <Monitor v-else class="size-3.5" aria-hidden="true" />设为 PC
@@ -250,8 +263,8 @@ const segmentClass = (active: boolean) => cn(
                   size="xs"
                   class="h-10 sm:h-7"
                   :variant="form.mobileThemeName === theme.name ? 'secondary' : 'outline'"
-                  :disabled="form.mobileThemeName === theme.name"
-                  @click="form.mobileThemeName = theme.name"
+                  :disabled="saving || form.mobileThemeName === theme.name"
+                  @click="selectTheme('mobile', theme.name)"
                 >
                   <Check v-if="form.mobileThemeName === theme.name" class="size-3.5" aria-hidden="true" />
                   <Smartphone v-else class="size-3.5" aria-hidden="true" />设为手机
@@ -260,6 +273,20 @@ const segmentClass = (active: boolean) => cn(
             </div>
           </div>
         </article>
+      </div>
+
+      <!-- 移动端保存栏：有未保存更改时吸附在底部导航上方，无需滚回顶部即可保存。 -->
+      <div
+        v-if="dirty"
+        class="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 flex items-center gap-2 rounded-2xl border border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-surface)_90%,transparent)] px-4 py-3 shadow-[0_12px_32px_-16px_rgba(17,32,30,0.35)] backdrop-blur-md lg:hidden"
+      >
+        <UiBadge variant="warning" dot class="mr-auto">有未保存的更改</UiBadge>
+        <UiButton variant="ghost" class="h-10" :disabled="saving" @click="discardChanges">
+          <Undo2 class="size-4" aria-hidden="true" />放弃
+        </UiButton>
+        <UiButton variant="primary" class="h-10" :loading="saving" @click="submit">
+          <Save v-if="!saving" class="size-4" aria-hidden="true" />保存设置
+        </UiButton>
       </div>
     </template>
   </div>

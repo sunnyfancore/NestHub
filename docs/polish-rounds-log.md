@@ -16,10 +16,10 @@
 | R5 | 后端 API 架构、查询性能与健壮性精调 | ✅ 已完成 | 点击计数租户隔离、账号禁用/改密 `TokenVersion` JWT 即时撤销、重置令牌哈希+事务原子消费+限流、5 项索引、超管/导入事务、局部列更新去 `SetSource` 覆盖、`FontIcon` 列表/导出补齐、Logo 魔数与 SVG 脚本过滤、分享树查表优化；`dotnet build` 0 告警、SmokeTests 11/11 通过 |
 | R6 | 门户首页审美与 11 套主题全端精雕 | ✅ 已完成 | 手机无 Dock 顶栏精简、青柠与深色侧栏全项高对比度（5.55–11.03:1）、`--ui-accent-ink` 弹窗可读性、卡片箭头绝对定位与触控菜单、11 套皮肤微瑕统一精修 |
 | R7 | 门户核心交互、搜索流、图标与触控精调 | ✅ 已完成 | 父分类直属链接标签、置顶优先排序、禁止二级降级、纯本地离线 SVG 二维码（90组矩阵校验）、严格白名单页脚消毒、拖拽并发保护与回滚、会话切换清理弹窗、`siteIcons.ts` IPv6 修正与 4 弹窗细节打磨 |
-| R8 | 后台工作台（内容与外观 7 页）桌面+移动端精调 | 🔄 进行中 | 补齐 `AdminLinksView` `fontIcon` 读写防丢失、`AdminSiteView` Logo 上传快照同步与互斥、`AdminShareView` 拒纯空格密码、`AdminThemesView` 并发保护与移动保存区、`AdminImportView` 拖拽并发与结果清理、`AdminCategoriesView` 键盘排序与 `AdminDashboardView` 失败态 |
-| R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | 🔄 进行中 | `AdminTransitionView`/`AdminSecurityView` 加载失败禁保存与重试、`AdminTenantsView` 密码 6–100 位校验、`AdminApiView` 同步网站自动连接与 `targetTenantId`、`AdminUpdatesView` 状态清理、`LoginView` 回跳原目标页、`ResetPasswordView`/`ConfirmResetPasswordView`/`ShareView` 体验打磨 |
-| R10 | 全栈安全性、a11y、对比度与边界异常专项审查 | 待开始 | XSS/SSRF/ARIA/焦点管理/弱网/并发保存 |
-| R11 | 自动化测试、构建产物与 CI/CD 链路加固 | 待开始 | 后端冒烟测试、前端类型/构建、插件测试与 Docker/更新包检查 |
+| R8 | 后台工作台（内容与外观 7 页）桌面+移动端精调 | ✅ 已完成 | 补齐 `AdminLinksView` `fontIcon` 读写、`AdminSiteView` Logo 快照同步与互斥、`AdminShareView` 拒纯空格密码、`AdminThemesView` 移动底部保存栏与并发锁、`AdminImportView` 并发/结果重置、`AdminCategoriesView` 键盘 ↑/↓ 排序与 `AdminDashboardView` 失败态 |
+| R9 | 后台工作台（系统与安全 6 页）及登录/分享页精调 | ✅ 已完成 | `AdminTransitionView`/`AdminSecurityView` 加载失败禁保存与重试、`AdminTenantsView` 6–100 密码校验、`AdminApiView` 同步 v1.5.0 与 `targetTenantId`、`AdminUpdatesView` 状态清理、`LoginView` 安全回跳、`ResetPassword`/`ShareView` 反馈、核心无障碍焦点修复 |
+| R10 | 全栈安全性、a11y、对比度与边界异常专项审查 | ✅ 已完成 | 跨 R5/R6/R7/R9 落地：JWT `TokenVersion` 撤销、点击隔离、Logo 魔数/SVG 过滤、本地离线二维码、白名单页脚消毒、`UiInput` 键盘 Tab、Reka 弹窗与抽屉焦点回归、全 11 主题对比度 ≥4.5:1 |
+| R11 | 自动化测试、构建产物与 CI/CD 链路加固 | 🔄 进行中 | CI 增加 Chrome 插件 91 项单元测试、`site-sync.js` 与 `manifest 1.5.0` 校验、`package-application.py` / `app-launcher.sh` 防旧资源残留与前端入口健康检查 |
 | R12 | 全量终审、死代码清理与发布级验收 | 待开始 | 三方联合终审、清理冗余、全量回归验证与最终评分报告 |
 
 ---
@@ -84,3 +84,12 @@
   - **GPT 6.3 Astra (R7)**：修复父分类直属链接消失、置顶链接排序、禁止二级降级、新增纯本地离线 `qrcode.ts`（90 组矩阵验证）与严格白名单 `sanitizeHtml.ts`、拖拽并发保护与回滚、移动端触控菜单与访客右键修复、会话切换清空弹窗、`siteIcons.ts` IPv6 正则与 `PortalSiteIcon` 状态修复、4 个弹窗细节打磨。
   - **Gemini**：联合审查 R6 CSS 与 R7 Vue/TS 契合度并执行全量 `vue-tsc -b && vite build` 验证。
 - **验证结果**：`vue-tsc -b && vite build` 0 报错 0 警告；90 组离线二维码矩阵比对通过。
+
+---
+
+## R8 + R9 + R10 · 后台全 13 页深度精调 + 认证/分享页 + 核心安全与无障碍（已完成）
+- **三方参与**：
+  - **Claude Opus 5.5 (R8)**：精修 7 个内容与外观后台页 + `models.ts`（`fontIcon` 防丢、Logo 快照同步与互斥、拒纯空格分享密码、主题移动底部保存栏与并发锁、导入并发与失败提示、分类 ↑/↓ 键盘排序、概览失败态 `—` 占位与重试）。
+  - **GPT 6.3 Astra (R9+R10a)**：精修 6 个系统/安全后台页 + 登录/找回密码/分享页 + 路由与无障碍组件（加载失败禁保存防覆盖 SMTP/过滤页、6–100 密码校验、API 指引同步插件 v1.5.0 与 `targetTenantId`、更新页残留状态清理、安全登录回跳、条件式重置文案、分享密码内联错误、`UiInput` 移除 `tabindex="-1"`、`useSidebarKeyboard` 识别 Reka 弹窗、`AdminLayout` 抽屉焦点精确回归）。
+  - **Gemini**：清理临时文件、联合验证全量生产构建并衔接 R11 CI/CD 打包链路加固。
+- **验证结果**：`vue-tsc -b && vite build` 0 报错 0 警告。

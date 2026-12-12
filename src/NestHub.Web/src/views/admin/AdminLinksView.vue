@@ -143,7 +143,7 @@ function openEdit(item: AdminLinkItem) {
     description: item.description,
     tags: item.tags,
     iconUrl: item.iconUrl,
-    fontIcon: '',
+    fontIcon: item.fontIcon ?? '',
     isPinned: item.isPinned,
     sortOrder: item.sortOrder,
     clickCount: item.clickCount,

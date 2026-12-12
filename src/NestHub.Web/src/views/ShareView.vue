@@ -11,6 +11,7 @@ const route = useRoute()
 const client = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 15000 })
 const info = ref<Info | null>(null), content = ref<Content | null>(null)
 const password = ref(''), error = ref(''), loading = ref(false), keyword = ref('')
+const passwordError = ref('')
 const retrySeconds = ref(0)
 let retryTimer: ReturnType<typeof setInterval> | undefined
 let controller: AbortController | null = null
@@ -23,7 +24,15 @@ const matchedCount = computed(() => groups.value.reduce((total, group) => total 
 function safeUrl(url: string) { try { const parsed = new URL(url); return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : undefined } catch { return undefined } }
 function expiry(value: string) { return new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : value + 'Z').toLocaleString() }
 function clearRetry() { if (retryTimer) clearInterval(retryTimer); retryTimer = undefined; retrySeconds.value = 0 }
+/** 密码错误留在解锁表单内，其他失败沿用通用提示和限流倒计时。 */
 function handleFailure(e: any, fallback: string) {
+  if (e.response?.status === 403 && info.value) {
+    content.value = null
+    info.value.requiresPassword = true
+    passwordError.value = e.response.data?.message || '访问密码不正确。'
+    nextTick(() => document.querySelector<HTMLInputElement>('#share-password')?.focus())
+    return
+  }
   error.value = e.response?.data?.message || fallback
   if ([403, 404].includes(e.response?.status)) content.value = null
   if (e.response?.status === 404) { info.value = null; password.value = '' }
@@ -33,14 +42,13 @@ function handleFailure(e: any, fallback: string) {
     retrySeconds.value = Number.isFinite(delay) && delay > 0 ? Math.min(Math.ceil(delay), 300) : 60
     retryTimer = setInterval(() => { if (--retrySeconds.value <= 0) clearRetry() }, 1000)
   }
-  if (e.response?.status === 403) nextTick(() => document.querySelector<HTMLInputElement>('#share-password')?.focus())
 }
 
 async function read() {
   if (loading.value || retrySeconds.value) return
   controller?.abort()
   const request = new AbortController(); controller = request
-  loading.value = true; error.value = ''
+  loading.value = true; error.value = ''; passwordError.value = ''
   try {
     const response = await client.post<Content>(`/shares/public/${encodeURIComponent(code.value)}/access`, { password: password.value }, { signal: request.signal })
     if (!request.signal.aborted) content.value = response.data
@@ -51,6 +59,7 @@ async function read() {
 }
 async function load() {
   clearRetry()
+  passwordError.value = ''
   controller?.abort()
   const request = new AbortController(); controller = request
   loading.value = true; error.value = ''; info.value = null; content.value = null; password.value = ''; keyword.value = ''
@@ -91,7 +100,12 @@ watch(code, load, { immediate: true })
         <p class="share-unlock__hint">此分享受密码保护，无需登录 NestHub。</p>
         <form class="share-unlock__form" @submit.prevent="read">
           <label class="share-field__label" for="share-password">访问密码</label>
-          <input id="share-password" v-model="password" class="share-input" type="password" maxlength="32" autocomplete="off" :disabled="loading" required />
+          <input
+            id="share-password" v-model="password" class="share-input" type="password" maxlength="32" autocomplete="off"
+            :disabled="loading" required :aria-invalid="!!passwordError"
+            :aria-describedby="passwordError ? 'share-password-error' : undefined" @input="passwordError = ''"
+          />
+          <p v-if="passwordError" id="share-password-error" role="alert" class="m-0 text-sm text-[var(--nh-danger)]">{{ passwordError }}</p>
           <button class="share-btn share-btn--primary" type="submit" :disabled="loading || retrySeconds > 0">{{ loading ? '正在验证…' : '查看书签' }}</button>
         </form>
       </section>

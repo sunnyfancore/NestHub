@@ -73,6 +73,10 @@ async function submitCreate() {
     toast.warning('请填写所有必填项。')
     return
   }
+  if (!password.trim() || password.length < 6 || password.length > 100) {
+    toast.warning('密码需为 6 到 100 个字符，不能全为空格。')
+    return
+  }
   creating.value = true
   try {
     await createTenant({
@@ -151,8 +155,8 @@ function openResetPassword(tenant: AdminTenant) {
 
 async function submitResetPassword() {
   if (resetting.value || !resetTarget.value?.email) return
-  if (!newPassword.value) {
-    toast.warning('请输入新密码。')
+  if (!newPassword.value.trim() || newPassword.value.length < 6 || newPassword.value.length > 100) {
+    toast.warning('新密码需为 6 到 100 个字符，不能全为空格。')
     return
   }
   resetting.value = true
@@ -291,7 +295,7 @@ onBeforeUnmount(() => { ++loadSequence })
         </div>
         <div class="space-y-2">
           <label for="create-password" class="block font-medium">密码</label>
-          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-password" v-model="createForm.password" :disabled="creating" type="password" show-password autocomplete="new-password" placeholder="请输入密码" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-password" v-model="createForm.password" :disabled="creating" type="password" show-password autocomplete="new-password" :maxlength="100" placeholder="6 到 100 个字符" />
         </div>
       </form>
       <template #footer>
@@ -323,7 +327,7 @@ onBeforeUnmount(() => { ++loadSequence })
       <form id="tenant-reset" class="space-y-4 text-sm" @submit.prevent="submitResetPassword">
         <div class="space-y-2">
           <label for="reset-newPassword" class="block font-medium">新密码</label>
-          <UiInput class="max-sm:h-11 max-sm:text-base" id="reset-newPassword" v-model="newPassword" :disabled="resetting" type="password" show-password autocomplete="new-password" placeholder="请输入新密码" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="reset-newPassword" v-model="newPassword" :disabled="resetting" type="password" show-password autocomplete="new-password" :maxlength="100" placeholder="6 到 100 个字符" />
         </div>
       </form>
       <template #footer>

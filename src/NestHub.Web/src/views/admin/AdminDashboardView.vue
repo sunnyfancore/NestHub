@@ -14,8 +14,8 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import { getAppInfo, type AppInfo } from '@/api/app'
+import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { UiBadge, UiButton, UiSpinner } from '@/components/ui'
-import { toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
 
 interface KpiCard { label: string; value: string; hint: string; icon: Component; to: string; tone: 'accent' | 'slate'; numeric: boolean }
@@ -24,14 +24,17 @@ interface QuickAction { title: string; description: string; to: string; icon: Co
 const authStore = useAuthStore()
 const loading = ref(false)
 const appInfo = ref<AppInfo | null>(null)
+const loadError = ref('')
 
 async function load() {
+  if (loading.value) return
   loading.value = true
+  loadError.value = ''
 
   try {
     appInfo.value = await getAppInfo()
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '获取后台概览失败。')
+    loadError.value = error?.response?.data?.message || '获取后台概览失败。'
   } finally {
     loading.value = false
   }
@@ -52,12 +55,15 @@ const displayName = computed(() => authStore.user?.displayName || '管理员')
 const tenantName = computed(() => appInfo.value?.tenantName || authStore.tenant?.name || '我的空间')
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
+/** 概览数据未就绪或读取失败时的占位符，避免把未知值显示成 0。 */
+const PLACEHOLDER = '—'
+const formatCount = (value?: number | null) => (appInfo.value && typeof value === 'number' ? numberFormat.format(value) : PLACEHOLDER)
 
 const kpis = computed<KpiCard[]>(() => [
-  { label: '当前租户', value: appInfo.value?.tenantName || '--', hint: '站点设置', icon: Building2, to: '/admin/site', tone: 'slate', numeric: false },
-  { label: '分类数量', value: numberFormat.format(appInfo.value?.categoryCount ?? 0), hint: '管理分类', icon: FolderTree, to: '/admin/categories', tone: 'accent', numeric: true },
-  { label: '链接数量', value: numberFormat.format(appInfo.value?.linkCount ?? 0), hint: '管理链接', icon: Link2, to: '/admin/links', tone: 'accent', numeric: true },
-  { label: '应用版本', value: appInfo.value?.appVersion || '--', hint: appInfo.value?.runtimeVersion ? `运行时 ${appInfo.value.runtimeVersion}` : '版本信息', icon: Sparkles, to: authStore.isSuperAdmin ? '/admin/updates' : '/admin/backup', tone: 'slate', numeric: true },
+  { label: '当前租户', value: appInfo.value?.tenantName || PLACEHOLDER, hint: '站点设置', icon: Building2, to: '/admin/site', tone: 'slate', numeric: false },
+  { label: '分类数量', value: formatCount(appInfo.value?.categoryCount), hint: '管理分类', icon: FolderTree, to: '/admin/categories', tone: 'accent', numeric: true },
+  { label: '链接数量', value: formatCount(appInfo.value?.linkCount), hint: '管理链接', icon: Link2, to: '/admin/links', tone: 'accent', numeric: true },
+  { label: '应用版本', value: appInfo.value?.appVersion || PLACEHOLDER, hint: appInfo.value?.runtimeVersion ? `运行时 ${appInfo.value.runtimeVersion}` : '版本信息', icon: Sparkles, to: authStore.isSuperAdmin ? '/admin/updates' : '/admin/backup', tone: 'slate', numeric: true },
 ])
 
 const quickActions: QuickAction[] = [
@@ -105,6 +111,8 @@ const quickActions: QuickAction[] = [
         </RouterLink>
       </div>
     </section>
+
+    <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
 
     <!-- KPI cards -->
     <section aria-label="数据概览" class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

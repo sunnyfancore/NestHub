@@ -75,7 +75,7 @@ async function load() {
 }
 
 async function submit() {
-  if (!ready.value || loading.value || saving.value) return
+  if (!ready.value || loading.value || saving.value || uploading.value) return
   const currentRequest = requestId
   const tenant = targetTenantId.value
   saving.value = true
@@ -100,6 +100,7 @@ function discardChanges() {
 }
 
 function chooseLogo() {
+  if (saving.value || uploading.value) return
   logoInputRef.value?.click()
 }
 
@@ -107,7 +108,7 @@ async function handleLogoChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
+  if (!file || saving.value || uploading.value) return
   const currentRequest = requestId
   const tenant = targetTenantId.value
   uploading.value = true
@@ -117,11 +118,12 @@ async function handleLogoChange(event: Event) {
     localStorage.removeItem(CACHE_KEY)
     if (currentRequest !== requestId || tenant !== targetTenantId.value) return
     form.value.logoUrl = url
-    // 上传接口已持久化 Logo，标题与文字仍取最近一次保存的值，避免展示未保存的草稿。
-    if (!tenant) {
-      const persisted = snapshot.value ? JSON.parse(snapshot.value) as SaveSiteSettingsRequest : form.value
-      notifySiteUpdated({ ...persisted, logoUrl: url })
-    }
+    // 上传接口已持久化 Logo：同步快照中的 logoUrl，避免“放弃更改”回退到已被替换的旧 Logo；
+    // 标题与文字仍取最近一次保存的值，避免展示未保存的草稿。
+    const persisted = snapshot.value ? JSON.parse(snapshot.value) as SaveSiteSettingsRequest : { ...form.value }
+    persisted.logoUrl = url
+    snapshot.value = JSON.stringify(persisted)
+    if (!tenant) notifySiteUpdated(persisted)
     toast.success('Logo 上传成功。')
   } catch (error: any) {
     if (currentRequest === requestId) toast.error(error?.response?.data?.message || 'Logo 上传失败。')
@@ -209,10 +211,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             <div class="grid min-w-0 gap-2">
               <div class="flex flex-wrap items-center gap-2">
                 <input ref="logoInputRef" type="file" :accept="LOGO_ACCEPT" class="sr-only" tabindex="-1" aria-hidden="true" @change="handleLogoChange" />
-                <UiButton variant="outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :loading="uploading" @click="chooseLogo">
+                <UiButton variant="outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :loading="uploading" :disabled="saving" @click="chooseLogo">
                   <ImageUp v-if="!uploading" class="size-3.5" aria-hidden="true" />{{ form.logoUrl ? '更换 Logo' : '上传 Logo' }}
                 </UiButton>
-                <UiButton v-if="form.logoUrl" variant="danger-outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :disabled="uploading" @click="removeLogo">
+                <UiButton v-if="form.logoUrl" variant="danger-outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :disabled="uploading || saving" @click="removeLogo">
                   <Trash2 class="size-3.5" aria-hidden="true" />删除 Logo
                 </UiButton>
               </div>
@@ -295,10 +297,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           <Check class="size-3.5 text-[var(--ui-success)]" aria-hidden="true" />所有更改已保存
         </span>
         <div class="flex items-center gap-2">
-          <UiButton v-if="dirty" variant="ghost" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="saving" @click="discardChanges">
+          <UiButton v-if="dirty" variant="ghost" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="saving || uploading" @click="discardChanges">
             <Undo2 class="size-4" aria-hidden="true" />放弃更改
           </UiButton>
-          <UiButton type="submit" variant="primary" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :loading="saving">
+          <UiButton type="submit" variant="primary" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :loading="saving" :disabled="uploading">
             <Save v-if="!saving" class="size-4" aria-hidden="true" />保存站点设置
           </UiButton>
         </div>

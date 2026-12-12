@@ -4,7 +4,7 @@ import { UiAlert, UiBadge, UiButton, UiEmpty, UiInput, UiSpinner } from '@/compo
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import Sortable from 'sortablejs'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminCategories } from '@/api/admin'
 import { deleteCategory, updateCategory, createCategory, sortCategories } from '@/api/categories'
@@ -209,6 +209,50 @@ function initSortables() {
   })
 }
 
+/** 屏幕阅读器播报的排序结果。 */
+const sortAnnouncement = ref('')
+
+/**
+ * 键盘排序：在拖拽手柄上按 ↑/↓ 将分类与相邻同级交换位置并立即保存，
+ * 保存后把焦点还给该分类的手柄，便于连续调整。
+ */
+async function handleSortKey(event: KeyboardEvent, item: AdminCategoryItem, level: 'parent' | 'child') {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  event.preventDefault()
+  if (query.value || sorting.value || loading.value) return
+  const siblings = level === 'parent'
+    ? tree.value.map(node => node.item)
+    : tree.value.find(node => node.item.id === item.parentId)?.children ?? []
+  const index = siblings.findIndex(sibling => sibling.id === item.id)
+  const target = index + (event.key === 'ArrowUp' ? -1 : 1)
+  if (index < 0 || target < 0 || target >= siblings.length) return
+
+  const orderedIds = siblings.map(sibling => sibling.id)
+  ;[orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]]
+  // 本地先交换两项在数组中的位置，同级顺序立即生效，其余分类不受影响。
+  const a = items.value.findIndex(entry => entry.id === siblings[index].id)
+  const b = items.value.findIndex(entry => entry.id === siblings[target].id)
+  const reordered = [...items.value]
+  ;[reordered[a], reordered[b]] = [reordered[b], reordered[a]]
+  items.value = reordered
+
+  const tenantId = targetTenantId.value
+  sorting.value = true
+  try {
+    await sortCategories(orderedIds, tenantId)
+    sortAnnouncement.value = `「${item.name}」已移至第 ${target + 1} 位，共 ${siblings.length} 项。`
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '排序失败。')
+  } finally {
+    sorting.value = false
+    if (tenantId === targetTenantId.value) {
+      await load()
+      await nextTick()
+      treeRef.value?.querySelector<HTMLElement>(`[data-id="${CSS.escape(item.id)}"] .${level}-handle`)?.focus()
+    }
+  }
+}
+
 // 排序接口要求每次只提交一组同级分类。
 async function resetSortOrder() {
   const tenantId = targetTenantId.value
@@ -272,15 +316,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <p class="bg-[var(--ui-subtle)] px-3 py-2.5 text-xs text-[var(--ui-text-muted)] sm:px-4" role="status">
-        {{ query ? '搜索筛选状态下暂不可拖拽排序' : '拖动左侧手柄可调整同级分类顺序，触屏设备请先长按。' }}
+        {{ query ? '搜索筛选状态下暂不可拖拽排序' : '拖动左侧手柄可调整同级分类顺序，触屏设备请先长按；键盘聚焦手柄后可用 ↑ / ↓ 方向键移动。' }}
       </p>
+      <p class="sr-only" aria-live="polite">{{ sortAnnouncement }}</p>
       <div class="relative min-h-24">
         <UiSpinner v-if="loading || sorting" overlay :label="sorting ? '正在保存排序' : '正在加载分类'" />
         <div ref="treeRef" class="divide-y divide-[var(--ui-border)]">
           <div v-for="node in visibleTree" :key="node.item.id" class="parent-row" :data-id="node.item.id">
             <!-- 手机端拆成两行：首行为拖拽/展开/名称，次行为统计徽标与操作按钮；md 起合并为单行。 -->
             <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-2 hover:bg-[var(--ui-hover)] md:flex-nowrap md:gap-2 md:px-4 md:py-3">
-              <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序" :aria-label="'拖拽排序 ' + node.item.name"
+              <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序（键盘可用 ↑ / ↓ 调整）" :aria-label="'排序 ' + node.item.name + '，拖拽或按上下方向键调整顺序'" aria-keyshortcuts="ArrowUp ArrowDown"
+                @keydown="handleSortKey($event, node.item, 'parent')"
                 class="parent-handle grid size-10 shrink-0 cursor-grab place-items-center rounded-md text-[var(--ui-text-subtle)] hover:text-[var(--ui-accent)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35 md:size-auto md:p-1">
                 <GripVertical class="size-4" />
               </button>
@@ -308,7 +354,8 @@ onBeforeUnmount(() => {
               <div v-for="child in node.children" :key="child.id" :data-id="child.id"
                 class="child-row relative pl-3 before:absolute before:inset-y-0 before:left-0 before:border-l before:border-[var(--ui-border-strong)] last:before:bottom-[calc(100%-1.75rem)] md:last:before:bottom-1/2 after:absolute after:top-7 after:left-0 after:w-3 after:border-t after:border-[var(--ui-border-strong)] md:after:top-1/2">
                 <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-2 hover:bg-[var(--ui-hover)] md:flex-nowrap md:gap-2 md:px-4 md:py-3">
-                  <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序" :aria-label="'拖拽排序 ' + child.name"
+                  <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序（键盘可用 ↑ / ↓ 调整）" :aria-label="'排序 ' + child.name + '，拖拽或按上下方向键调整顺序'" aria-keyshortcuts="ArrowUp ArrowDown"
+                    @keydown="handleSortKey($event, child, 'child')"
                     class="child-handle grid size-10 shrink-0 cursor-grab place-items-center rounded-md text-[var(--ui-text-subtle)] hover:text-[var(--ui-accent)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35 md:size-auto md:p-1">
                     <GripVertical class="size-4" />
                   </button>

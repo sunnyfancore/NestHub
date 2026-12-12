@@ -21,7 +21,6 @@ async function submit() {
   try {
     await requestPasswordReset(email.value.trim())
     sent.value = true
-    toast.success('重置邮件已发送，请查收邮箱。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '发送重置邮件失败。')
   } finally {
@@ -78,10 +77,11 @@ async function submit() {
           <div class="flex size-12 items-center justify-center rounded-full bg-[var(--ui-success-soft)] text-[var(--ui-success)]">
             <CheckCircle2 class="size-6" />
           </div>
-          <p class="m-0 text-sm leading-relaxed text-[var(--ui-text)]">
-            重置邮件已发送到 <strong class="break-all">{{ email }}</strong>，请在 30 分钟内点击邮件中的链接重置密码。
+          <p role="status" class="m-0 text-sm leading-relaxed text-[var(--ui-text)]">
+            如果该邮箱已注册，我们已发送重置链接至 <strong class="break-all">{{ email }}</strong>。请在 30 分钟内点击链接重置密码。
           </p>
           <p class="m-0 text-xs text-[var(--ui-text-subtle)]">如果没有收到，请检查垃圾邮件文件夹。</p>
+          <UiButton type="button" variant="outline" @click="sent = false">重新申请</UiButton>
         </div>
 
         <div class="mt-4 border-t border-[var(--ui-border)] pt-2 sm:mt-6 sm:pt-4 flex items-center justify-between text-[13px]">

@@ -97,9 +97,8 @@ function handleClear() {
     <button
       v-if="showPassword && type === 'password' && !disabled"
       type="button"
-      tabindex="-1"
       :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
-      class="mr-2 inline-flex size-6 items-center justify-center rounded-md text-[var(--ui-text-subtle)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] cursor-pointer shrink-0"
+      class="mr-2 inline-flex size-6 items-center justify-center rounded-md text-[var(--ui-text-subtle)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] cursor-pointer shrink-0"
       @click="passwordVisible = !passwordVisible"
     >
       <EyeOff v-if="passwordVisible" class="size-4" />

@@ -5,7 +5,8 @@ import { getTransitionSetting, updateTransitionSetting, type TransitionSetting }
 import { UiAlert, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 
-const loading = ref(false)
+const loading = ref(true)
+const ready = ref(false)
 const saving = ref(false)
 const form = ref<TransitionSetting>({
   isEnabled: false,
@@ -31,9 +32,11 @@ function validSeconds(value: number) {
 
 async function load() {
   loading.value = true
+  ready.value = false
 
   try {
     form.value = await getTransitionSetting()
+    ready.value = true
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '获取过滤页设置失败。')
   } finally {
@@ -42,6 +45,7 @@ async function load() {
 }
 
 async function submit() {
+  if (!ready.value || saving.value) return
   if (!validSeconds(form.value.visitorStaySeconds) || !validSeconds(form.value.adminStaySeconds)) {
     toast.warning('停留时间需为 0 - 86400 之间的整数秒。')
     return
@@ -77,7 +81,11 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       description="过滤页用于在访客点击外部链接时先展示一个停留页，你可以控制访客与管理员的停留时间，并配置两段扩展广告脚本。"
     />
 
-    <form :class="cardClass" @submit.prevent="submit">
+    <UiAlert v-if="!loading && !ready" variant="danger" title="过滤页设置读取失败，请重新加载后再保存。">
+      <template #action><UiButton size="sm" @click="load">重试</UiButton></template>
+    </UiAlert>
+
+    <form :class="cardClass" :inert="!ready" @submit.prevent="submit">
       <UiSpinner v-if="loading" overlay label="正在读取设置…" />
 
       <!-- Toggle header -->
@@ -128,7 +136,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </div>
 
       <div class="flex justify-end rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6">
-        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="loading">
+        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="!ready">
           <Save v-if="!saving" class="size-4" aria-hidden="true" />保存过滤页设置
         </UiButton>
       </div>

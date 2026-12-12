@@ -157,7 +157,7 @@ router.beforeEach((to) => {
   const isAuthenticated = Boolean(localStorage.getItem(AUTH_TOKEN_KEY))
 
   if (to.meta.requiresAuth && !isAuthenticated) {
-    return { name: 'login' }
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
   if (to.name === 'login' && isAuthenticated) {

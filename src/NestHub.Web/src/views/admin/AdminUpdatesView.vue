@@ -119,6 +119,9 @@ async function check(force = false) {
     const result = (await http.get<UpdateStatus>('/system-updates', { params: { force }, timeout: 35000 })).data
     if (disposed) return
     info.value = result
+    localFailure.value = false
+    hint.value = ''
+    disconnected.value = false
     if (!updating.value && activeStates.includes(result.updateState || '')) resume()
   } catch (error: any) {
     if (disposed) return

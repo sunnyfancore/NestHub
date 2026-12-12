@@ -160,6 +160,7 @@ export interface AdminLinkItem {
   description?: string | null
   tags?: string | null
   iconUrl?: string | null
+  fontIcon?: string | null
   isPinned: boolean
   sortOrder: number
   clickCount: number

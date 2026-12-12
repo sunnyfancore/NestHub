@@ -35,7 +35,7 @@ function isBookmarkFile(candidate: File) {
 
 /** 统一处理选择与拖入的文件，只接受 .html / .htm。 */
 function acceptFile(candidate: File | undefined | null) {
-  if (!candidate) return
+  if (!candidate || loading.value) return
   if (!isBookmarkFile(candidate)) {
     toast.warning('仅支持 .html / .htm 格式的书签文件。')
     return
@@ -45,6 +45,7 @@ function acceptFile(candidate: File | undefined | null) {
 }
 
 function openPicker() {
+  if (loading.value) return
   fileInputRef.value?.click()
 }
 
@@ -55,7 +56,7 @@ function handleInputChange(event: Event) {
 }
 
 function handleDragEnter(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes('Files')) return
+  if (loading.value || !event.dataTransfer?.types.includes('Files')) return
   dragDepth.value++
 }
 
@@ -69,7 +70,9 @@ function handleDrop(event: DragEvent) {
 }
 
 function clearFile() {
+  if (loading.value) return
   file.value = null
+  result.value = null
 }
 
 function formatSize(bytes: number) {
@@ -79,6 +82,7 @@ function formatSize(bytes: number) {
 }
 
 async function submit() {
+  if (loading.value) return
   if (!file.value) {
     toast.warning('请选择书签 HTML 文件。')
     return
@@ -87,8 +91,12 @@ async function submit() {
   loading.value = true
 
   try {
-    result.value = await importBookmarks(categoryId.value || undefined, file.value)
-    toast.success('书签导入完成。')
+    const imported = await importBookmarks(categoryId.value || undefined, file.value)
+    result.value = imported
+    if (imported.imported === 0 && imported.failed > 0) toast.error('书签导入失败，没有书签被成功导入。')
+    else if (imported.failed > 0) toast.warning(`已导入 ${imported.imported} 个书签，${imported.failed} 个导入失败。`)
+    else if (imported.imported === 0) toast.warning('未在文件中发现可导入的书签。')
+    else toast.success('书签导入完成。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '书签导入失败。')
   } finally {
@@ -136,6 +144,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
                   : 'border-[var(--ui-border-strong)] bg-[var(--ui-subtle)] hover:border-[var(--ui-accent)] hover:bg-[color-mix(in_srgb,var(--ui-accent-soft)_60%,var(--ui-subtle))]',
             )"
             @dragenter.prevent="handleDragEnter"
+            :aria-busy="loading"
             @dragover.prevent
             @dragleave.prevent="handleDragLeave"
             @drop.prevent="handleDrop"
@@ -189,6 +198,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             v-model="categoryId"
             :options="categoryOptions"
             clearable
+            :disabled="loading"
             placeholder="不选则自动创建分类"
             aria-label="目标分类"
             class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9"
@@ -246,8 +256,8 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </div>
       <UiAlert
         v-if="result.failed > 0"
-        variant="warning"
-        description="部分书签导入失败，请检查书签文件内容后重试。"
+        :variant="result.imported === 0 ? 'danger' : 'warning'"
+        :description="result.imported === 0 ? '所有书签均导入失败，请检查书签文件内容后重试。' : '部分书签导入失败，请检查书签文件内容后重试。'"
       />
     </section>
 

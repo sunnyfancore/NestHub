@@ -3,7 +3,7 @@ import { Copy, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiCheckbox, UiDialog, UiEmpty, UiInput, UiSelect, UiSpinner, UiTextarea } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getAdminCategories } from '@/api/admin'
 import { createShareLink, deleteShareLink, getShareLinks, type ShareLinkItem } from '@/api/share'
 import type { AdminCategoryItem } from '@/types/models'
@@ -31,6 +31,9 @@ function initialForm() {
 }
 
 const form = ref(initialForm())
+/** 访问密码的内联校验提示，修改密码后自动清除。 */
+const passwordError = ref('')
+watch(() => form.value.password, () => { passwordError.value = '' })
 const preset = ref<number | null>(7)
 function selectExpiry(days: number) {
   preset.value = days
@@ -68,7 +71,14 @@ async function submit() {
     return
   }
 
+  // 仅含空格的密码会被服务端视为空值，从而意外创建公开分享，需在提交前拦截。
+  if (form.value.password.length > 0 && !form.value.password.trim()) {
+    passwordError.value = '密码不能仅包含空格'
+    toast.warning('密码不能仅包含空格，留空表示公开分享。')
+    return
+  }
   if (form.value.password.trim() && form.value.password.trim().length < 6) {
+    passwordError.value = '访问密码至少 6 位'
     toast.warning('访问密码至少 6 位。')
     return
   }
@@ -134,6 +144,7 @@ function date(value: string) { return new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value)
 function expired(item: ShareLinkItem) { return item.expireAt ? date(item.expireAt).getTime() <= now.value : false }
 function openCreate() {
   form.value = initialForm()
+  passwordError.value = ''
   preset.value = 7
   dialogVisible.value = true
 }
@@ -239,6 +250,7 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
         <div class="space-y-2">
           <label for="share-password" class="block font-medium">访问密码（可选）</label>
           <UiInput id="share-password" class="h-10 sm:h-9" v-model="form.password" type="password" show-password :disabled="saving" :maxlength="32" autocomplete="new-password" placeholder="6 至 32 位，留空表示公开分享" />
+          <p v-if="passwordError" id="share-password-error" class="text-xs text-[var(--ui-danger)]" role="alert">{{ passwordError }}</p>
         </div>
         <div class="space-y-2">
           <label for="share-note" class="block font-medium">备注</label>

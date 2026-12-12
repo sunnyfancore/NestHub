@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Compass, Lock, Mail } from 'lucide-vue-next'
 import { UiButton, UiInput } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 const loading = ref(false)
 
@@ -14,6 +15,15 @@ const loginForm = ref({
   email: '',
   password: '',
 })
+
+/** 保留站内目标的查询参数和锚点，拒绝外部地址和登录页回环。 */
+function loginDestination() {
+  const target = route.query.redirect
+  if (typeof target !== 'string' || !/^\/(?!\/)/.test(target) || /[\\\x00-\x1f]/.test(target)) return '/'
+  const path = new URL(target, window.location.origin).pathname
+  if (path.startsWith('//') || router.resolve(path).name === 'login') return '/'
+  return target
+}
 
 async function submit() {
   if (loading.value) return
@@ -25,7 +35,7 @@ async function submit() {
   try {
     await authStore.login(loginForm.value)
     toast.success('欢迎回来。')
-    await router.push('/')
+    await router.replace(loginDestination())
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '请求失败，请稍后重试。')
   } finally {

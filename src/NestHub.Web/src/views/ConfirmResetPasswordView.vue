@@ -19,16 +19,16 @@ const form = ref({
 })
 
 onMounted(() => {
-  token.value = (route.query.token as string) || ''
+  token.value = typeof route.query.token === 'string' ? route.query.token.trim() : ''
   if (!token.value) {
     error.value = '无效的重置链接，请重新申请密码重置。'
   }
 })
 
 async function submit() {
-  if (loading.value) return
-  if (form.value.password.length < 6) {
-    toast.warning('密码至少 6 位。')
+  if (loading.value || !token.value || error.value) return
+  if (!form.value.password.trim() || form.value.password.length < 6 || form.value.password.length > 100) {
+    toast.warning('密码需为 6 到 100 个字符，不能全为空格。')
     return
   }
   if (form.value.password !== form.value.confirmPassword) {
@@ -41,7 +41,12 @@ async function submit() {
     done.value = true
     toast.success('密码已重置。')
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '密码重置失败。')
+    const message = err?.response?.data?.message
+    if (err?.response?.status === 400 && message?.includes('重置链接')) {
+      error.value = message
+    } else {
+      toast.error(message || '密码重置失败。')
+    }
   } finally {
     loading.value = false
   }
@@ -74,7 +79,8 @@ async function submit() {
           <div class="flex size-12 items-center justify-center rounded-full bg-[var(--ui-danger-soft)] text-[var(--ui-danger)]">
             <AlertCircle class="size-6" />
           </div>
-          <p class="m-0 text-sm text-[var(--ui-text-muted)]">{{ error }}</p>
+          <p role="alert" class="m-0 text-sm text-[var(--ui-text-muted)]">{{ error }}</p>
+          <RouterLink to="/reset-password" class="text-sm font-medium text-[var(--ui-accent)] hover:underline">重新申请重置链接</RouterLink>
         </div>
 
         <form v-else-if="!done" class="space-y-4" @submit.prevent="submit">
@@ -86,7 +92,8 @@ async function submit() {
               type="password"
               show-password
               autocomplete="new-password"
-              placeholder="至少 6 位"
+              :maxlength="100"
+              placeholder="6 到 100 个字符"
             >
               <template #prefix><Lock class="size-4" /></template>
             </UiInput>
@@ -100,6 +107,7 @@ async function submit() {
               type="password"
               show-password
               autocomplete="new-password"
+              :maxlength="100"
               placeholder="再次输入新密码"
             >
               <template #prefix><Lock class="size-4" /></template>
