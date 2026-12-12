@@ -1,8 +1,8 @@
 /* paper · 纸笺: leather-bound index, serif headings, ruled sheets and warm light. */
 @layer nh.theme {
   :root[data-portal-theme="paper"] {
-    --nh-grid-gap: 10px;
-    --nh-section-pad: 22px 24px 24px;
+    --nh-grid-gap: 12px;
+    --nh-icon-radius: 6px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
@@ -35,13 +35,14 @@
     box-shadow: none;
   }
 
-  :root[data-portal-theme="paper"] .portal-section {
-    box-shadow: 0 1px 0 var(--nh-border), 0 10px 24px -18px rgb(60 40 20 / 0.35);
-  }
-
   :root[data-portal-theme="paper"] .portal-section__head {
     padding-bottom: 10px;
     border-bottom: 3px double var(--nh-border-strong);
+  }
+
+  :root[data-portal-theme="paper"] .portal-section__icon {
+    border-radius: 4px;
+    background: var(--nh-surface-sunken);
   }
 
   :root[data-portal-theme="paper"] .portal-section__title h2 {
@@ -50,24 +51,28 @@
     letter-spacing: 0.02em;
   }
 
+  :root[data-portal-theme="paper"] .portal-child-tabs {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
   :root[data-portal-theme="paper"] .portal-child-tab {
-    border-color: transparent;
-    border-bottom-color: var(--nh-border);
+    border-bottom: 2px solid transparent;
     border-radius: 0;
   }
 
   :root[data-portal-theme="paper"] .portal-child-tab.is-active {
-    border-color: transparent;
     border-bottom-color: var(--nh-accent-ink);
     background: transparent;
   }
 
   :root[data-portal-theme="paper"] .portal-card {
-    box-shadow: none;
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent);
   }
 
   :root[data-portal-theme="paper"] .portal-card__icon {
-    border-radius: 4px;
     background: var(--nh-surface-sunken);
   }
 

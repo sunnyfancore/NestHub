@@ -4,6 +4,7 @@
     --nh-rail-width: 84px;
     --nh-grid-gap: 14px;
     --nh-icon-box: 40px;
+    --nh-icon-radius: 8px;
     --nh-particle-color: var(--nh-accent);
   }
 
@@ -40,19 +41,14 @@
     border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
   }
 
-  :root[data-portal-theme="blackgold"] .portal-section {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 5%, var(--nh-surface)), var(--nh-surface) 120px);
-    box-shadow: var(--nh-shadow-2);
+  :root[data-portal-theme="blackgold"] .portal-searchbar {
+    border-bottom-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-border));
   }
 
-  :root[data-portal-theme="blackgold"] .portal-section::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 24px;
-    left: 24px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--nh-accent) 70%, transparent), transparent);
+  /* Engraved gold hairline under each heading. */
+  :root[data-portal-theme="blackgold"] .portal-section__head {
+    padding-bottom: 12px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--nh-accent) 70%, transparent), color-mix(in srgb, var(--nh-accent) 12%, transparent) 55%, transparent) no-repeat 0 100% / 100% 1px;
   }
 
   :root[data-portal-theme="blackgold"] .portal-section__title h2 {
@@ -61,12 +57,14 @@
     letter-spacing: 0.06em;
   }
 
-  :root[data-portal-theme="blackgold"] .portal-section__title::after {
-    content: "";
-    width: 6px;
-    height: 6px;
-    background: var(--nh-accent);
-    transform: rotate(45deg);
+  :root[data-portal-theme="blackgold"] .portal-section__icon {
+    border: 1px solid color-mix(in srgb, var(--nh-accent) 40%, transparent);
+    border-radius: 6px;
+    background: transparent;
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-card {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 3%, var(--nh-card)), var(--nh-card));
   }
 
   :root[data-portal-theme="blackgold"] .portal-card__icon {
@@ -88,6 +86,7 @@
   :root[data-portal-theme="blackgold"] .portal-view-toggle span.is-active {
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
+    box-shadow: none;
   }
 
   :root[data-portal-theme="blackgold"] .theme-particles__glyph {

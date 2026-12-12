@@ -47,6 +47,7 @@ const saving = ref(false)
 const motionPaused = ref(document.hidden)
 const decorReady = ref(false)
 const logoFailed = ref(false)
+const scrolledDown = ref(false)
 const searchKeyword = ref('')
 const searchEngine = ref<SearchEngine>('google')
 const searchEngineMenuVisible = ref(false)
@@ -57,9 +58,9 @@ const expandedMenu = ref<Record<string, boolean>>({})
 const activeChildTabs = ref<Record<string, string>>({})
 const mobileSidebarOpen = ref(false)
 const railExpanded = ref(false)
-const mobileRailOpen = ref(false)
 const activeSectionId = ref('')
 
+const searchInputRef = ref<HTMLInputElement | null>(null)
 const sidebarRef = ref<HTMLElement | null>(null)
 useSidebarKeyboard(mobileSidebarOpen, sidebarRef, 1160)
 
@@ -248,19 +249,35 @@ const sortedLinksMap = computed(() => {
   return map
 })
 
+const categoryTotalCounts = computed(() => {
+  const map = new Map<string, number>()
+  const categories = portal.value?.categories
+  if (!categories) return map
+  for (const category of categories) {
+    const childSum = category.children.reduce((sum, child) => sum + child.links.length, 0)
+    map.set(category.id, category.children.length ? childSum : category.links.length)
+  }
+  return map
+})
+
 const domainCache = new Map<string, string>()
 function extractDomain(url: string): string {
   const cached = domainCache.get(url)
   if (cached !== undefined) return cached
   let domain = url
   try {
-    domain = new URL(url).hostname
+    domain = new URL(url).hostname.replace(/^www\./i, '')
   } catch {
     domain = url
   }
   if (domainCache.size > 4000) domainCache.clear()
   domainCache.set(url, domain)
   return domain
+}
+
+function cardSubtitle(link: PortalLink): string {
+  const desc = link.description?.trim()
+  return desc || extractDomain(link.url)
 }
 
 function activeChildTab(category: PortalCategory) {
@@ -670,7 +687,7 @@ function qrCodeUrl(link: PortalLink | null) {
 
 function getAnchorOffset() {
   const searchbar = mainScrollRef.value?.querySelector<HTMLElement>('.portal-searchbar')
-  return (searchbar?.offsetHeight || 80) - 2
+  return (searchbar?.offsetHeight || 72) + 8
 }
 
 function scrollToTop() {
@@ -898,12 +915,14 @@ function setActiveSectionIfNotChild(sectionId: string) {
 }
 
 function updateActiveSection() {
+  const container = mainScrollRef.value
+  scrolledDown.value = (container?.scrollTop || 0) > 260
+
   if (!cachedSections.length) {
     activeSectionId.value = ''
     return
   }
 
-  const container = mainScrollRef.value
   if (!container) {
     setActiveSectionIfNotChild(normalizeSectionId(cachedSections[0].id))
     return
@@ -959,15 +978,28 @@ function setupSectionObserver() {
   updateActiveSection()
 }
 
-function handlePortalEscape(event: KeyboardEvent) {
-  if (
-    event.key !== 'Escape' ||
-    Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], dialog[open]')).some(
-      (element) => element.getClientRects().length > 0,
-    )
-  ) {
+function handlePortalKeydown(event: KeyboardEvent) {
+  const hasDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], dialog[open]')).some(
+    (element) => element.getClientRects().length > 0,
+  )
+  if (hasDialog) return
+
+  // `/` or `Ctrl/Cmd + K` focuses the search bar cleanly like Raycast / Linear / iTab
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
     return
   }
+  const tag = (event.target as HTMLElement | null)?.tagName
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || (event.target as HTMLElement | null)?.isContentEditable
+  if (event.key === '/' && !isTyping && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault()
+    searchInputRef.value?.focus()
+    return
+  }
+
+  if (event.key !== 'Escape') return
   if (mobileSidebarOpen.value) {
     mobileSidebarOpen.value = false
     document.querySelector<HTMLButtonElement>('.portal-hamburger')?.focus()
@@ -990,7 +1022,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', handleMotionVisibility)
   handleMotionVisibility()
   window.addEventListener('resize', handleViewportResize)
-  window.addEventListener('keydown', handlePortalEscape)
+  window.addEventListener('keydown', handlePortalKeydown)
   window.addEventListener('click', closeContextMenu)
   window.addEventListener('click', closeCategoryContextMenu)
   window.addEventListener('click', handleGlobalClick)
@@ -1016,7 +1048,7 @@ onBeforeUnmount(() => {
   closeSearchSuggestions()
   document.removeEventListener('visibilitychange', handleMotionVisibility)
   window.removeEventListener('resize', handleViewportResize)
-  window.removeEventListener('keydown', handlePortalEscape)
+  window.removeEventListener('keydown', handlePortalKeydown)
   window.removeEventListener('click', closeContextMenu)
   window.removeEventListener('click', closeCategoryContextMenu)
   window.removeEventListener('click', handleGlobalClick)
@@ -1167,6 +1199,12 @@ onBeforeUnmount(() => {
             >
               {{ category.children.length }}
             </span>
+            <span
+              v-else-if="!category.children.length && (categoryTotalCounts.get(category.id) || 0) > 0"
+              class="portal-sidebar__count"
+            >
+              {{ categoryTotalCounts.get(category.id) }}
+            </span>
             <UiIcon
               v-if="category.children.length"
               :name="expandedMenu[category.id] ? 'angle-down' : 'angle-right'"
@@ -1223,16 +1261,18 @@ onBeforeUnmount(() => {
       </div>
 
       <header class="portal-searchbar">
-        <button
-          class="portal-hamburger"
-          type="button"
-          title="打开导航"
-          aria-label="打开导航"
-          :aria-expanded="mobileSidebarOpen"
-          @click="mobileSidebarOpen = true"
-        >
-          <UiIcon name="bars" :size="18" />
-        </button>
+        <div class="portal-header-left">
+          <button
+            class="portal-hamburger"
+            type="button"
+            title="打开导航"
+            aria-label="打开导航"
+            :aria-expanded="mobileSidebarOpen"
+            @click="mobileSidebarOpen = true"
+          >
+            <UiIcon name="bars" :size="18" />
+          </button>
+        </div>
 
         <div class="portal-searchbar__inner">
           <div class="portal-search-shell">
@@ -1247,17 +1287,19 @@ onBeforeUnmount(() => {
               <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
             </button>
             <input
+              ref="searchInputRef"
               v-model="searchKeyword"
               class="portal-search-field"
               aria-label="搜索收藏或搜索引擎"
               autocomplete="off"
-              :placeholder="portal?.site.searchPlaceholder || '请输入关键词'"
+              :placeholder="portal?.site.searchPlaceholder || '搜索书签或全网关键词…'"
               @input="onSearchInput"
               @compositionstart="closeSearchSuggestions()"
               @compositionend="onSearchInput"
               @keydown="handleSearchKeydown"
               @focus="searchSuggestionsVisible = searchSuggestions.length > 0"
             />
+            <kbd v-if="!searchKeyword" class="portal-search-kbd" aria-hidden="true">/</kbd>
             <button
               class="portal-search-submit"
               type="button"
@@ -1315,16 +1357,93 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="authStore.isAuthenticated" class="portal-viewbar">
-          <button
-            class="portal-view-toggle"
-            type="button"
-            :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
-            @click="setPublicView(!isPublicView)"
-          >
-            <span :class="{ 'is-active': !isPublicView }">我的视图</span>
-            <span :class="{ 'is-active': isPublicView }">公共视图</span>
-          </button>
+        <div class="portal-header-actions">
+          <div v-if="authStore.isAuthenticated" class="portal-viewbar">
+            <button
+              class="portal-view-toggle"
+              type="button"
+              :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
+              @click="setPublicView(!isPublicView)"
+            >
+              <span :class="{ 'is-active': !isPublicView }">我的</span>
+              <span :class="{ 'is-active': isPublicView }">公共</span>
+            </button>
+          </div>
+
+          <div class="portal-header-tools">
+            <button
+              type="button"
+              class="portal-header-btn"
+              :disabled="isDarkLocked"
+              :title="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
+              :aria-label="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
+              @click="toggleDarkMode"
+            >
+              <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
+            </button>
+
+            <button
+              type="button"
+              class="portal-header-btn"
+              title="刷新数据"
+              aria-label="刷新数据"
+              @click="refreshPortal"
+            >
+              <UiIcon name="refresh" :size="15" />
+            </button>
+
+            <template v-if="portal?.canEdit">
+              <span class="portal-header-divider" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="portal-header-btn"
+                title="新增分类"
+                aria-label="新增分类"
+                @click="openCreateCategory()"
+              >
+                <UiIcon name="folder-add" :size="16" />
+              </button>
+              <button
+                type="button"
+                class="portal-header-btn"
+                title="新增链接"
+                aria-label="新增链接"
+                @click="openCreateLink()"
+              >
+                <UiIcon name="plus" :size="16" />
+              </button>
+              <button
+                type="button"
+                class="portal-header-btn"
+                title="后台管理"
+                aria-label="后台管理"
+                @click="openAdmin"
+              >
+                <UiIcon name="setting" :size="16" />
+              </button>
+              <button
+                type="button"
+                class="portal-header-btn portal-header-btn--danger"
+                title="退出登录"
+                aria-label="退出登录"
+                @click="logout"
+              >
+                <UiIcon name="logout" :size="15" />
+              </button>
+            </template>
+
+            <button
+              v-else-if="!authStore.isAuthenticated"
+              type="button"
+              class="portal-login-btn"
+              title="登录管理导航"
+              aria-label="登录"
+              @click="openLoginDialog"
+            >
+              <UiIcon name="login" :size="15" />
+              <span>登录</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1374,29 +1493,35 @@ onBeforeUnmount(() => {
         >
           <div class="portal-section__head" @contextmenu.prevent="openCategoryContextMenu(category, $event)">
             <div class="portal-section__title portal-section__drag">
+              <ConfiguredIcon
+                :icon="category.icon"
+                fallback="folder"
+                icon-class="portal-section__icon"
+              />
               <h2>{{ category.name }}</h2>
+              <span class="portal-section__count">{{ categoryDisplayLinks(category).length }}</span>
             </div>
-          </div>
 
-          <div
-            v-if="category.children.length"
-            class="portal-child-tabs"
-            :ref="(element) => setChildContainerRef(category.id, element)"
-          >
-            <button
-              v-for="child in category.children"
-              :key="child.id"
-              type="button"
-              class="portal-child-tab"
-              :class="{ 'is-active': activeChildTab(category) === child.id }"
-              :data-category-id="child.id"
-              :title="child.name"
-              :aria-pressed="activeChildTab(category) === child.id"
-              @click="setActiveChildTab(category, child.id)"
-              @contextmenu.prevent="openCategoryContextMenu(child, $event)"
+            <div
+              v-if="category.children.length"
+              class="portal-child-tabs"
+              :ref="(element) => setChildContainerRef(category.id, element)"
             >
-              {{ child.name }}
-            </button>
+              <button
+                v-for="child in category.children"
+                :key="child.id"
+                type="button"
+                class="portal-child-tab"
+                :class="{ 'is-active': activeChildTab(category) === child.id }"
+                :data-category-id="child.id"
+                :title="child.name"
+                :aria-pressed="activeChildTab(category) === child.id"
+                @click="setActiveChildTab(category, child.id)"
+                @contextmenu.prevent="openCategoryContextMenu(child, $event)"
+              >
+                {{ child.name }}
+              </button>
+            </div>
           </div>
 
           <div
@@ -1407,6 +1532,7 @@ onBeforeUnmount(() => {
               v-for="link in categoryDisplayLinks(category)"
               :key="link.id"
               class="portal-card"
+              :class="{ 'is-pinned': link.isPinned }"
               :data-link-id="link.id"
               @click="openLink(link)"
               @contextmenu.prevent="openContextMenu(link, $event)"
@@ -1419,8 +1545,13 @@ onBeforeUnmount(() => {
 
                 <div class="portal-card__copy">
                   <strong :title="link.title">{{ link.title }}</strong>
-                  <p>{{ extractDomain(link.url) }}</p>
+                  <p :title="cardSubtitle(link)">{{ cardSubtitle(link) }}</p>
                 </div>
+
+                <span v-if="link.isPinned" class="portal-card__pin" title="置顶" aria-hidden="true"></span>
+                <span class="portal-card__arrow" aria-hidden="true">
+                  <UiIcon name="external" :size="13" />
+                </span>
               </button>
             </article>
           </div>
@@ -1433,102 +1564,10 @@ onBeforeUnmount(() => {
         v-html="portal.site.footerText"
       ></footer>
 
-      <div class="portal-right-rail" :class="{ 'is-mobile-open': mobileRailOpen }">
-        <button
-          type="button"
-          class="portal-icon-btn portal-mobile-tools-toggle"
-          :aria-label="mobileRailOpen ? '收起操作' : '展开操作'"
-          @click="mobileRailOpen = !mobileRailOpen"
-        >
-          <UiIcon :name="mobileRailOpen ? 'times' : 'ellipsis-h'" :size="16" />
-        </button>
-
-        <button
-          type="button"
-          class="portal-icon-btn portal-rail-action"
-          :disabled="isDarkLocked"
-          :title="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
-          :aria-label="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
-          @click="toggleDarkMode"
-        >
-          <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
-        </button>
-
-        <button
-          v-if="authStore.isAuthenticated"
-          type="button"
-          class="portal-icon-btn portal-rail-action portal-mobile-view-switch"
-          :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
-          :aria-label="isPublicView ? '切换到我的视图' : '切换到公共视图'"
-          @click="setPublicView(!isPublicView)"
-        >
-          <UiIcon :name="isPublicView ? 'user' : 'globe'" :size="16" />
-        </button>
-
-        <button
-          type="button"
-          class="portal-icon-btn portal-rail-action"
-          title="刷新数据"
-          aria-label="刷新数据"
-          @click="refreshPortal"
-        >
-          <UiIcon name="refresh" :size="16" />
-        </button>
-
-        <template v-if="portal?.canEdit">
-          <button
-            type="button"
-            class="portal-icon-btn portal-rail-action"
-            title="新增分类"
-            aria-label="新增分类"
-            @click="openCreateCategory()"
-          >
-            <UiIcon name="folder-add" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="portal-icon-btn portal-rail-action"
-            title="新增链接"
-            aria-label="新增链接"
-            @click="openCreateLink()"
-          >
-            <UiIcon name="link" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="portal-icon-btn portal-rail-action portal-rail-settings"
-            title="后台管理"
-            aria-label="后台管理"
-            @click="openAdmin"
-          >
-            <UiIcon name="setting" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="portal-icon-btn portal-rail-action portal-rail-exit"
-            title="退出登录"
-            aria-label="退出登录"
-            @click="logout"
-          >
-            <UiIcon name="logout" :size="16" />
-          </button>
-        </template>
-        <template v-else-if="!authStore.isAuthenticated">
-          <button
-            type="button"
-            class="portal-icon-btn portal-rail-action"
-            title="登录"
-            aria-label="登录"
-            @click="openLoginDialog"
-          >
-            <UiIcon name="login" :size="16" />
-          </button>
-        </template>
-      </div>
-
       <button
         type="button"
         class="portal-icon-btn portal-back-top"
+        :class="{ 'is-visible': scrolledDown }"
         title="返回顶部"
         aria-label="返回顶部"
         @click="scrollToTop"
@@ -1537,46 +1576,6 @@ onBeforeUnmount(() => {
       </button>
 
       <div v-if="portal?.categories?.length && portal?.site.showBottomDock !== false" class="portal-bottom-dock">
-        <template v-if="portal?.canEdit">
-          <button
-            type="button"
-            class="portal-icon-btn"
-            title="新增分类"
-            aria-label="新增分类"
-            @click="openCreateCategory()"
-          >
-            <UiIcon name="folder-add" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="portal-icon-btn"
-            title="新增链接"
-            aria-label="新增链接"
-            @click="openCreateLink()"
-          >
-            <UiIcon name="link" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="portal-icon-btn"
-            title="后台管理"
-            aria-label="后台管理"
-            @click="openAdmin"
-          >
-            <UiIcon name="setting" :size="16" />
-          </button>
-        </template>
-        <template v-else-if="!authStore.isAuthenticated">
-          <button
-            type="button"
-            class="portal-icon-btn"
-            title="登录"
-            aria-label="登录"
-            @click="openLoginDialog"
-          >
-            <UiIcon name="login" :size="16" />
-          </button>
-        </template>
         <button
           type="button"
           class="portal-icon-btn"
@@ -1587,6 +1586,56 @@ onBeforeUnmount(() => {
         >
           <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
         </button>
+        <button
+          v-if="authStore.isAuthenticated"
+          type="button"
+          class="portal-icon-btn"
+          :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
+          :aria-label="isPublicView ? '切换到我的视图' : '切换到公共视图'"
+          @click="setPublicView(!isPublicView)"
+        >
+          <UiIcon :name="isPublicView ? 'user' : 'globe'" :size="16" />
+        </button>
+        <template v-if="portal?.canEdit">
+          <button
+            type="button"
+            class="portal-icon-btn"
+            title="新增分类"
+            aria-label="新增分类"
+            @click="openCreateCategory()"
+          >
+            <UiIcon name="folder-add" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="portal-icon-btn"
+            title="新增链接"
+            aria-label="新增链接"
+            @click="openCreateLink()"
+          >
+            <UiIcon name="plus" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="portal-icon-btn"
+            title="后台管理"
+            aria-label="后台管理"
+            @click="openAdmin"
+          >
+            <UiIcon name="setting" :size="16" />
+          </button>
+        </template>
+        <template v-else-if="!authStore.isAuthenticated">
+          <button
+            type="button"
+            class="portal-icon-btn"
+            title="登录"
+            aria-label="登录"
+            @click="openLoginDialog"
+          >
+            <UiIcon name="login" :size="16" />
+          </button>
+        </template>
       </div>
     </main>
 

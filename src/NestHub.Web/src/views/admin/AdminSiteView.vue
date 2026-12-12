@@ -47,6 +47,13 @@ function takeSnapshot() {
   snapshot.value = JSON.stringify(form.value)
 }
 
+/** 通知后台布局刷新左上角品牌信息，仅在编辑本人站点时触发。 */
+function notifySiteUpdated(site: Pick<SaveSiteSettingsRequest, 'title' | 'logoUrl' | 'logoText'>) {
+  window.dispatchEvent(new CustomEvent('nesthub-site-updated', {
+    detail: { title: site.title, logoUrl: site.logoUrl, logoText: site.logoText },
+  }))
+}
+
 let requestId = 0
 onBeforeUnmount(() => { ++requestId })
 async function load() {
@@ -79,6 +86,7 @@ async function submit() {
     if (currentRequest !== requestId || tenant !== targetTenantId.value) return
     form.value = saved
     takeSnapshot()
+    if (!tenant) notifySiteUpdated(saved)
     toast.success('站点设置已保存。')
   } catch (error: any) {
     if (currentRequest === requestId) toast.error(error?.response?.data?.message || '站点设置保存失败。')
@@ -109,6 +117,11 @@ async function handleLogoChange(event: Event) {
     localStorage.removeItem(CACHE_KEY)
     if (currentRequest !== requestId || tenant !== targetTenantId.value) return
     form.value.logoUrl = url
+    // 上传接口已持久化 Logo，标题与文字仍取最近一次保存的值，避免展示未保存的草稿。
+    if (!tenant) {
+      const persisted = snapshot.value ? JSON.parse(snapshot.value) as SaveSiteSettingsRequest : form.value
+      notifySiteUpdated({ ...persisted, logoUrl: url })
+    }
     toast.success('Logo 上传成功。')
   } catch (error: any) {
     if (currentRequest === requestId) toast.error(error?.response?.data?.message || 'Logo 上传失败。')

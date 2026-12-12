@@ -25,40 +25,36 @@
     --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
   }
 
-  /* ── default2 · 经典 (cohesive indigo) ── */
+  /* ── default2 · 经典 (mist canvas, white elevated cards, crisp indigo) ── */
   :root[data-portal-theme="default2"],
   .theme-preview[data-portal-theme="default2"] {
     color-scheme: light;
-    --nh-bg: #f6f7f9;
-    --nh-bg-image:
-      linear-gradient(rgb(18 25 45 / 0.045) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(18 25 45 / 0.045) 1px, transparent 1px);
-    --nh-bg-size: 24px 24px;
-    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #f1f3f7;
-    --nh-card: #f8f9fb; --nh-card-hover: #ffffff;
+    --nh-bg: #f3f5f9;
+    --nh-bg-image: radial-gradient(1100px 360px at 50% -140px, rgb(67 83 232 / 0.07), transparent 70%);
+    --nh-bg-size: auto;
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef1f6;
+    --nh-card: #ffffff; --nh-card-hover: #ffffff;
     --nh-text: #12192d; --nh-text-secondary: #3d4659; --nh-text-muted: #5b6477;
-    --nh-border: #e3e7ee; --nh-border-strong: #cdd3de;
-    --nh-accent: #2946a6; --nh-accent-2: #5a6fd0; --nh-accent-hover: #213a8c;
-    --nh-accent-soft: #edf1fc; --nh-accent-ink: #2946a6; --nh-text-on-accent: #ffffff; --nh-focus: #2946a6;
+    --nh-border: #e4e9f2; --nh-border-strong: #cfd6e3;
+    --nh-accent: #4353e8; --nh-accent-2: #7c6cf5; --nh-accent-hover: #3644cf;
+    --nh-accent-soft: #eef0ff; --nh-accent-ink: #4353e8; --nh-text-on-accent: #ffffff; --nh-focus: #4353e8;
     --nh-sidebar-bg: #ffffff; --nh-sidebar-text: #3d4659; --nh-sidebar-muted: #5b6477;
-    --nh-sidebar-hover: #f1f3f8; --nh-sidebar-active-bg: #edf1fc; --nh-sidebar-active-text: #2946a6; --nh-sidebar-border: #e3e7ee;
-    --nh-radius-card: 10px; --nh-radius-section: 14px; --nh-radius-control: 12px;
+    --nh-sidebar-hover: #f3f5f9; --nh-sidebar-active-bg: #eef0ff; --nh-sidebar-active-text: #3644cf; --nh-sidebar-border: #e6eaf1;
+    --nh-radius-card: 12px; --nh-radius-section: 16px; --nh-radius-control: 12px;
     --nh-particle-glyph: "✦";
   }
   html.dark:root[data-portal-theme="default2"],
   .theme-preview.is-dark[data-portal-theme="default2"] {
-    --nh-bg: #10141d;
-    --nh-bg-image:
-      linear-gradient(rgb(226 232 244 / 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(226 232 244 / 0.035) 1px, transparent 1px);
-    --nh-surface: #171c27; --nh-surface-raised: #1d2330; --nh-surface-sunken: #131822;
-    --nh-card: #1c2230; --nh-card-hover: #232a3a;
-    --nh-text: #e6ebf5; --nh-text-secondary: #c3cad8; --nh-text-muted: #9aa4b6;
-    --nh-border: #2a3243; --nh-border-strong: #3a4459;
-    --nh-accent: #a4b9ff; --nh-accent-2: #7f95e8; --nh-accent-hover: #bccbff;
-    --nh-accent-soft: #232d4a; --nh-accent-ink: #a4b9ff; --nh-text-on-accent: #10183a; --nh-focus: #a4b9ff;
-    --nh-sidebar-bg: #151a24; --nh-sidebar-text: #c3cad8; --nh-sidebar-muted: #9aa4b6;
-    --nh-sidebar-hover: #1f2633; --nh-sidebar-active-bg: #232d4a; --nh-sidebar-active-text: #bccbff; --nh-sidebar-border: #232a38;
+    --nh-bg: #0d111a;
+    --nh-bg-image: radial-gradient(1100px 360px at 50% -140px, rgb(143 165 255 / 0.08), transparent 70%);
+    --nh-surface: #131926; --nh-surface-raised: #1a2130; --nh-surface-sunken: #10151f;
+    --nh-card: #161c28; --nh-card-hover: #1c2433;
+    --nh-text: #e8ecf5; --nh-text-secondary: #c3cad9; --nh-text-muted: #9aa4b8;
+    --nh-border: #252e40; --nh-border-strong: #344057;
+    --nh-accent: #8fa5ff; --nh-accent-2: #b29dff; --nh-accent-hover: #a9baff;
+    --nh-accent-soft: #1f2846; --nh-accent-ink: #9fb2ff; --nh-text-on-accent: #0b1230; --nh-focus: #8fa5ff;
+    --nh-sidebar-bg: #111622; --nh-sidebar-text: #c9d0de; --nh-sidebar-muted: #9aa4b8;
+    --nh-sidebar-hover: #1a2130; --nh-sidebar-active-bg: #1f2846; --nh-sidebar-active-text: #b6c3ff; --nh-sidebar-border: #1e2635;
   }
 
   /* ── ocean · 海洋 ── */
@@ -68,7 +64,7 @@
     --nh-bg: #eef5fa;
     --nh-bg-image: radial-gradient(120% 60% at 100% 0%, rgb(70 185 223 / 0.14), transparent 60%);
     --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #e8f1f8;
-    --nh-card: #fbfdff; --nh-card-hover: #f1f8fd;
+    --nh-card: #ffffff; --nh-card-hover: #ffffff;
     --nh-text: #16324a; --nh-text-secondary: #36536b; --nh-text-muted: #4f667b;
     --nh-border: #d6e3ee; --nh-border-strong: #b9cddd;
     --nh-accent: #176792; --nh-accent-2: #2aa3c9; --nh-accent-hover: #10557a;
@@ -160,7 +156,7 @@
     --nh-surface: #fffafc; --nh-surface-raised: #ffffff; --nh-surface-sunken: #fdeaf2;
     --nh-card: #ffffff; --nh-card-hover: #fff1f7;
     --nh-text: #4a2840; --nh-text-secondary: #6b4560; --nh-text-muted: #7f5a74;
-    --nh-border: #f3d6e4; --nh-border-strong: #e8b9cf;
+    --nh-border: #f0d0df; --nh-border-strong: #e8b9cf;
     --nh-accent: #b5306f; --nh-accent-2: #a878d4; --nh-accent-hover: #9c2760;
     --nh-accent-soft: #fde3ef; --nh-accent-ink: #a82c67; --nh-text-on-accent: #ffffff; --nh-focus: #b5306f;
     --nh-sidebar-bg: #fff0f6; --nh-sidebar-text: #5e3a53; --nh-sidebar-muted: #7a5670;
@@ -245,7 +241,7 @@
       radial-gradient(55% 45% at 92% 4%, rgb(117 201 233 / 0.32), transparent 65%),
       radial-gradient(50% 45% at 4% 82%, rgb(184 161 236 / 0.26), transparent 65%);
     --nh-surface: rgb(255 255 255 / 0.68); --nh-surface-raised: #fbfdff; --nh-surface-sunken: rgb(230 240 248 / 0.8);
-    --nh-card: rgb(255 255 255 / 0.74); --nh-card-hover: rgb(255 255 255 / 0.92);
+    --nh-card: rgb(255 255 255 / 0.84); --nh-card-hover: rgb(255 255 255 / 0.96);
     --nh-header-bg: rgb(244 249 253 / 0.72);
     --nh-text: #1f3a52; --nh-text-secondary: #3e5a72; --nh-text-muted: #4e6880;
     --nh-border: rgb(150 185 212 / 0.42); --nh-border-strong: #b5cadb;

@@ -1,13 +1,7 @@
-/* Index navigation: ruled, book-index style list with child counts and a fixed 4-column grid. */
+/* Index navigation: ruled, book-index style list with child counts. */
 @layer nh.nav {
   :is(:root[data-portal-nav="index"] .portal-page, .portal-page.navigation-index) {
     --nh-sidebar-width: 228px;
-  }
-
-  @media (min-width: 1161px) {
-    :is(:root[data-portal-nav="index"] .portal-page, .portal-page.navigation-index) {
-      --nh-grid-template: repeat(4, minmax(0, 1fr));
-    }
   }
 
   :is(:root[data-portal-nav="index"] .portal-page, .portal-page.navigation-index) .portal-sidebar__nav {

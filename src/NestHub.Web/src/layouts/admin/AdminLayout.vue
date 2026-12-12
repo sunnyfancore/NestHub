@@ -28,18 +28,24 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next'
+import { getSiteSettings } from '@/api/site'
 import ChangePasswordDialog from '@/components/portal/ChangePasswordDialog.vue'
 import { UiBadge, UiButton, UiDropdown } from '@/components/ui'
 import { ensureFontAwesome } from '@/composables/useFontAwesome'
 import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
+import type { PortalSite } from '@/types/models'
 import '@/styles/admin.css'
 
 interface NavItem { label: string; to: string; icon: Component }
 interface NavSection { title: string; superAdminOnly?: boolean; children: NavItem[] }
+/** 左上角品牌区展示的站点信息（与前台站点设置同源）。 */
+type SiteBrand = Pick<PortalSite, 'title' | 'logoText' | 'logoUrl'>
 
 const COLLAPSE_KEY = 'nesthub.admin.sidebar-collapsed'
+const PORTAL_CACHE_KEY = 'nesthub-portal-cache'
+const SITE_UPDATED_EVENT = 'nesthub-site-updated'
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
 const route = useRoute()
@@ -75,6 +81,55 @@ function toggleCollapsed() {
   }
 }
 
+/** 读取前台缓存中的本人站点信息，作为品牌区首屏占位；公共视图缓存属于公共租户，不使用。 */
+function readCachedBrand(): SiteBrand | null {
+  try {
+    const cached = JSON.parse(localStorage.getItem(PORTAL_CACHE_KEY) || 'null')
+    const site = cached?.publicView === false ? cached.data?.site : null
+    return site ? { title: site.title, logoText: site.logoText, logoUrl: site.logoUrl } : null
+  } catch {
+    return null
+  }
+}
+
+const siteBrand = ref<SiteBrand | null>(readCachedBrand())
+const brandLogoFailed = ref(false)
+const brandTitle = computed(() => siteBrand.value?.title?.trim() || 'NestHub')
+const brandLogoUrl = computed(() => (brandLogoFailed.value ? '' : siteBrand.value?.logoUrl?.trim() || ''))
+/** Logo 文字最多取两个字符，保证在徽标内清晰可读。 */
+const brandLogoText = computed(() => Array.from(siteBrand.value?.logoText?.trim() || '').slice(0, 2).join(''))
+
+function applyBrand(next: Partial<SiteBrand>) {
+  const merged = { ...(siteBrand.value || { title: '', logoText: '' }), ...next } as SiteBrand
+  if (merged.logoUrl !== siteBrand.value?.logoUrl) brandLogoFailed.value = false
+  siteBrand.value = merged
+}
+
+let brandRequest = 0
+async function loadBrand() {
+  const request = ++brandRequest
+  if (!authStore.token) return
+  try {
+    const site = await getSiteSettings()
+    if (request === brandRequest) applyBrand({ title: site.title, logoText: site.logoText, logoUrl: site.logoUrl })
+  } catch {
+    // 品牌信息仅用于展示，失败时保留缓存或默认品牌。
+  }
+}
+
+function handleSiteUpdated(event: Event) {
+  const detail = (event as CustomEvent<Partial<SiteBrand>>).detail
+  if (!detail) return
+  brandRequest++
+  applyBrand(Object.fromEntries(Object.entries(detail).filter(([, value]) => value !== undefined)))
+}
+
+watch(() => authStore.token, (token, previous) => {
+  if (token === previous) return
+  siteBrand.value = null
+  void loadBrand()
+})
+
 function closeSidebar() {
   sidebarOpen.value = false
   menuButtonRef.value?.focus()
@@ -109,6 +164,8 @@ onMounted(() => {
     void authStore.loadProfile().catch(() => {})
   }
   document.documentElement.dataset.adminWorkspace = 'true'
+  void loadBrand()
+  window.addEventListener(SITE_UPDATED_EVENT, handleSiteUpdated)
   window.addEventListener('keydown', handleSidebarEscape)
   desktopMedia = window.matchMedia(DESKTOP_QUERY)
   isDesktop.value = desktopMedia.matches
@@ -117,6 +174,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   delete document.documentElement.dataset.adminWorkspace
+  brandRequest++
+  window.removeEventListener(SITE_UPDATED_EVENT, handleSiteUpdated)
   window.removeEventListener('keydown', handleSidebarEscape)
   desktopMedia?.removeEventListener('change', handleMediaChange)
 })
@@ -176,7 +235,9 @@ const current = computed(() => {
 })
 
 const displayName = computed(() => authStore.user?.displayName || '管理员')
-const tenantName = computed(() => authStore.tenant?.name || '我的空间')
+const tenantName = computed(() => authStore.tenant?.name?.trim() || '')
+/** 租户名为空或与用户名相同时不再重复展示租户胶囊。 */
+const showTenant = computed(() => !!tenantName.value && tenantName.value !== displayName.value)
 const avatarInitial = computed(() => {
   const source = (authStore.user?.displayName || authStore.user?.email || 'N').trim()
   return (Array.from(source)[0] || 'N').toUpperCase()
@@ -213,7 +274,7 @@ const menuItemClass =
       aria-label="后台导航"
       :inert="!isDesktop && !sidebarOpen"
       :class="cn(
-        'fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col bg-[#111c1b] text-[#c3d2cf] shadow-2xl shadow-black/30 transition-[transform,width] duration-200 ease-out',
+        'fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col bg-[#111c1b] text-[#d4e2df] shadow-2xl shadow-black/30 transition-[transform,width] duration-200 ease-out',
         'lg:static lg:z-auto lg:max-w-none lg:translate-x-0 lg:shadow-none',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full',
         isCollapsed ? 'lg:w-[68px]' : 'lg:w-60',
@@ -221,26 +282,49 @@ const menuItemClass =
     >
       <div
         :class="cn(
-          'flex h-15 shrink-0 items-center gap-3 border-b border-white/[0.06]',
-          isCollapsed ? 'justify-center px-0' : 'px-4',
+          'relative flex h-15 shrink-0 items-center gap-2 border-b border-white/[0.07]',
+          isCollapsed ? 'justify-center px-0' : 'px-3',
         )"
       >
         <RouterLink
           to="/admin"
-          class="flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60"
-          :aria-label="isCollapsed ? 'NestHub 工作台' : undefined"
+          :title="brandTitle"
+          :class="cn(
+            'group flex min-w-0 items-center gap-3 rounded-xl outline-none transition-colors hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+            isCollapsed ? 'p-1' : 'flex-1 px-1.5 py-1.5',
+          )"
+          :aria-label="isCollapsed ? `${brandTitle} 管理后台` : undefined"
         >
-          <span class="grid size-8 shrink-0 place-items-center rounded-[9px] bg-gradient-to-br from-[#2dd4bf] to-[#0f766e] text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)_inset,0_6px_16px_-6px_rgba(45,212,191,0.55)]">
-            <Compass class="size-[18px]" :stroke-width="2" aria-hidden="true" />
+          <span
+            v-if="brandLogoUrl"
+            class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white/95 p-1 shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_6px_18px_-8px_rgba(45,212,191,0.6)]"
+          >
+            <img
+              :src="brandLogoUrl"
+              alt=""
+              class="size-full object-contain"
+              decoding="async"
+              @error="brandLogoFailed = true"
+            />
           </span>
-          <span v-if="!isCollapsed" class="min-w-0 leading-tight">
-            <span class="block truncate text-[15px] font-semibold tracking-[-0.01em] text-white">NestHub</span>
-            <span class="block truncate text-[11px] text-[#7d938f]">导航管理工作台</span>
+          <span
+            v-else
+            class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-[#2dd4bf] to-[#0f766e] text-[15px] font-bold tracking-[-0.02em] text-white shadow-[0_0_0_1px_rgba(255,255,255,0.12)_inset,0_6px_18px_-6px_rgba(45,212,191,0.65)]"
+          >
+            <template v-if="brandLogoText">{{ brandLogoText }}</template>
+            <Compass v-else class="size-[19px]" :stroke-width="2" aria-hidden="true" />
+          </span>
+          <span v-if="!isCollapsed" class="min-w-0 flex-1 leading-tight">
+            <span class="block truncate text-[15px] font-semibold tracking-[-0.01em] text-white">{{ brandTitle }}</span>
+            <span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#8fb3ac]">
+              <span class="size-1.5 shrink-0 rounded-full bg-[#2dd4bf] shadow-[0_0_6px_rgba(45,212,191,0.8)]" aria-hidden="true" />
+              管理后台
+            </span>
           </span>
         </RouterLink>
         <button
           type="button"
-          class="ml-auto grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[#8fa5a1] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:hidden"
+          class="ml-auto grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[#a9c0bb] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:hidden"
           aria-label="关闭侧栏菜单"
           @click="closeSidebar"
         >
@@ -252,7 +336,7 @@ const menuItemClass =
         <section v-for="(section, index) in sections" :key="section.title" :aria-label="section.title">
           <div
             v-if="!isCollapsed"
-            class="px-2.5 pb-1.5 pt-4 text-[11px] font-medium tracking-[0.08em] text-[#8ea8a3]"
+            class="px-2.5 pb-1.5 pt-4 text-[11px] font-semibold tracking-[0.08em] text-[#93ada8]"
           >
             {{ section.title }}
           </div>
@@ -271,8 +355,8 @@ const menuItemClass =
                 'group relative flex h-9 items-center gap-3 rounded-lg text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
                 isCollapsed ? 'justify-center px-0' : 'px-2.5',
                 isActive(item.to)
-                  ? 'bg-[#2dd4bf]/[0.09] text-[#ecfdf9]'
-                  : 'text-[#93a8a4] hover:bg-white/[0.045] hover:text-[#e6f0ee]',
+                  ? 'bg-[#2dd4bf]/[0.13] text-white shadow-[inset_0_0_0_1px_rgba(45,212,191,0.18)]'
+                  : 'text-[#d4e2df] hover:bg-white/[0.06] hover:text-white',
               )"
               @click="sidebarOpen = false"
             >
@@ -285,7 +369,7 @@ const menuItemClass =
                 :is="item.icon"
                 :class="cn(
                   'size-[17px] shrink-0 transition-colors',
-                  isActive(item.to) ? 'text-[#2dd4bf]' : 'text-[#6f8783] group-hover:text-[#b9cbc7]',
+                  isActive(item.to) ? 'text-[#2dd4bf] drop-shadow-[0_0_6px_rgba(45,212,191,0.55)]' : 'text-[#9fb9b4] group-hover:text-white',
                 )"
                 :stroke-width="1.85"
                 aria-hidden="true"
@@ -300,7 +384,7 @@ const menuItemClass =
         <button
           type="button"
           :class="cn(
-            'flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg text-[13px] font-medium text-[#7f9692] transition-colors hover:bg-white/[0.045] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+            'flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg text-[13px] font-medium text-[#a9c0bb] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
             isCollapsed ? 'justify-center px-0' : 'px-2.5',
           )"
           :aria-label="isCollapsed ? '展开侧栏' : '收起侧栏'"
@@ -352,15 +436,24 @@ const menuItemClass =
 
         <div class="flex shrink-0 items-center gap-2">
           <div
+            v-if="showTenant"
             class="hidden h-8 max-w-[220px] items-center gap-1.5 rounded-full border border-[var(--ui-border)] bg-[var(--ui-bg)] pl-2.5 pr-1 text-xs text-[var(--ui-text-muted)] shadow-2xs md:inline-flex"
             :title="`当前租户：${tenantName}`"
           >
             <Building2 class="size-3.5 shrink-0 text-[var(--ui-text-subtle)]" aria-hidden="true" />
-            <span class="truncate pr-1.5">{{ tenantName }}</span>
+            <span :class="cn('truncate', authStore.isSuperAdmin ? 'pr-0.5' : 'pr-1.5')">{{ tenantName }}</span>
             <UiBadge v-if="authStore.isSuperAdmin" variant="accent" class="px-2 py-0 text-[11px] leading-5">
               <ShieldCheck class="size-3" aria-hidden="true" />超管
             </UiBadge>
           </div>
+          <UiBadge
+            v-else-if="authStore.isSuperAdmin"
+            variant="accent"
+            class="hidden h-7 px-2.5 py-0 text-[11px] leading-5 md:inline-flex"
+            title="超级管理员"
+          >
+            <ShieldCheck class="size-3" aria-hidden="true" />超管
+          </UiBadge>
 
           <UiButton variant="outline" size="sm" aria-label="前台首页" @click="goPortal">
             <ExternalLink class="size-3.5" aria-hidden="true" />
@@ -386,12 +479,15 @@ const menuItemClass =
               <span class="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#14b8a6] to-[#0f766e] text-sm font-semibold text-white">
                 {{ avatarInitial }}
               </span>
-              <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-[var(--ui-text)]">{{ displayName }}</p>
+              <div class="min-w-0 flex-1">
+                <p class="flex min-w-0 items-center gap-1.5">
+                  <span class="truncate text-sm font-semibold text-[var(--ui-text)]">{{ displayName }}</span>
+                  <UiBadge v-if="authStore.isSuperAdmin && !showTenant" variant="accent" class="shrink-0 px-1.5 py-0 text-[11px] leading-5">超管</UiBadge>
+                </p>
                 <p v-if="authStore.user?.email" class="truncate text-xs text-[var(--ui-text-subtle)]">{{ authStore.user.email }}</p>
               </div>
             </div>
-            <div class="mx-1 mb-1.5 flex items-center gap-1.5 rounded-lg bg-[var(--ui-subtle)] px-2.5 py-2 text-xs text-[var(--ui-text-muted)]">
+            <div v-if="showTenant" class="mx-1 mb-1.5 flex items-center gap-1.5 rounded-lg bg-[var(--ui-subtle)] px-2.5 py-2 text-xs text-[var(--ui-text-muted)]">
               <Building2 class="size-3.5 shrink-0 text-[var(--ui-text-subtle)]" aria-hidden="true" />
               <span class="min-w-0 flex-1 truncate">{{ tenantName }}</span>
               <UiBadge v-if="authStore.isSuperAdmin" variant="accent" class="px-2 py-0 text-[11px] leading-5">超管</UiBadge>

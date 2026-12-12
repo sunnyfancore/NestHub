@@ -11,10 +11,11 @@
     }
 
     :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) .portal-sidebar__logo {
+      justify-content: center;
       padding-inline: 10px;
     }
 
-    :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) :is(.portal-sidebar__logo-title, .portal-sidebar__logo-title-full, .portal-sidebar__link-text, .portal-sidebar__link-arrow, .portal-sidebar__child-count, .portal-rail-toggle span) {
+    :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) :is(.portal-sidebar__logo-title, .portal-sidebar__logo-title-full, .portal-sidebar__link-text, .portal-sidebar__link-arrow, .portal-sidebar__child-count, .portal-sidebar__count, .portal-rail-toggle span) {
       display: none;
     }
 
@@ -36,6 +37,14 @@
       width: 30px;
       height: 30px;
       font-size: 16px;
+    }
+
+    :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) i.portal-sidebar__link-icon {
+      padding-top: 7px;
+    }
+
+    :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) .portal-sidebar__link::before {
+      display: none;
     }
 
     :is(:root[data-portal-nav="rail"] .portal-page, .portal-page.navigation-rail):not(.rail-expanded) .portal-sidebar__children {

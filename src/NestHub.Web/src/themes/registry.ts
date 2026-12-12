@@ -28,7 +28,7 @@ export const THEME_ALIASES: Record<string, ThemeName> = {
 const DEFAULT_THEME: ThemeName = 'default2'
 
 export const themes: readonly ThemeDef[] = Object.freeze([
-  { name: 'default2', title: '经典 · 简洁导航', nav: 'directory', scheme: 'both', bg: { light: '#f6f7f9', dark: '#10141d' }, decor: 'particles', loadSkin: () => import('./skins/default2.css') },
+  { name: 'default2', title: '经典 · 简洁导航', nav: 'directory', scheme: 'both', bg: { light: '#f3f5f9', dark: '#0d111a' }, decor: 'particles', loadSkin: () => import('./skins/default2.css') },
   { name: 'ocean', title: '海洋 · 蔚蓝清爽', nav: 'directory', scheme: 'both', bg: { light: '#eef5fa', dark: '#0d1b27' }, decor: 'particles', loadSkin: () => import('./skins/ocean.css') },
   { name: 'neon', title: '霓虹 · 未来科技', nav: 'rail', scheme: 'dark-only', bg: { light: '#0e0d18', dark: '#0e0d18' }, decor: 'particles', loadSkin: () => import('./skins/neon.css') },
   { name: 'paper', title: '纸笺 · 温润书卷', nav: 'directory', scheme: 'both', bg: { light: '#f4efe6', dark: '#1d1a16' }, decor: 'particles', loadSkin: () => import('./skins/paper.css') },

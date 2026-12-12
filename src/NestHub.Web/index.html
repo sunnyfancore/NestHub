@@ -5,7 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f6f7f9" />
+    <meta name="theme-color" content="#f3f5f9" />
     <title>NestHub</title>
     <script>
       (function () {
@@ -15,7 +15,7 @@
           var p = window.location.pathname
           var A = { coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' }
           var BG = {
-            default2: ['#f6f7f9', '#10141d'],
+            default2: ['#f3f5f9', '#0d111a'],
             ocean: ['#eef5fa', '#0d1b27'],
             neon: ['#0e0d18', '#0e0d18'],
             paper: ['#f4efe6', '#1d1a16'],
@@ -44,7 +44,7 @@
                   : 'auth'
           d.dataset.surface = surface
           var dark = ls.getItem('nesthub.dark') === 'true'
-          var bg = surface === 'admin' ? '#f3f6f5' : dark ? '#10141d' : '#f6f7f9'
+          var bg = surface === 'admin' ? '#f3f6f5' : dark ? '#0d111a' : '#f3f5f9'
           if (surface === 'portal') {
             var snap = JSON.parse(ls.getItem('nesthub.theme') || 'null') || {}
             var preview = new URLSearchParams(window.location.search).get('preview')
@@ -70,7 +70,7 @@
         body {
           margin: 0;
           min-height: 100%;
-          background-color: var(--nh-boot-bg, #f6f7f9);
+          background-color: var(--nh-boot-bg, #f3f5f9);
         }
         .nh-boot-shell {
           display: grid;

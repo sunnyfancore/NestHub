@@ -20,24 +20,30 @@
   }
 
   /* ── Brand ── */
+  /* Brand row shares the header height and hairline so both bars read as one top edge. */
   .portal-sidebar__logo {
     position: relative;
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 10px;
     height: var(--nh-header-height);
-    padding: 12px 20px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--nh-sidebar-border);
+  }
+
+  .portal-sidebar__logo.is-full {
+    justify-content: center;
   }
 
   .portal-sidebar__logo-img,
   .portal-sidebar__logo-letter,
   .portal-sidebar__logo-letter-full {
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--nh-radius-sm);
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
   }
 
   .portal-sidebar__logo-img,
@@ -50,11 +56,12 @@
   .portal-sidebar__logo-letter-full {
     display: inline-grid;
     place-items: center;
-    background: var(--nh-accent);
+    background: linear-gradient(135deg, var(--nh-accent), color-mix(in srgb, var(--nh-accent) 55%, var(--nh-accent-2)));
     color: var(--nh-text-on-accent);
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 800;
     letter-spacing: -0.02em;
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--nh-accent) 60%, transparent);
   }
 
   .portal-sidebar__logo-title,
@@ -63,8 +70,9 @@
     overflow: hidden;
     color: var(--nh-sidebar-text);
     font-family: var(--nh-font-display);
-    font-size: 16px;
+    font-size: 15.5px;
     font-weight: 700;
+    letter-spacing: -0.01em;
     line-height: 1.3;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -110,7 +118,7 @@
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    padding: 12px 10px calc(32px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px));
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -136,15 +144,16 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 11px;
-    min-height: 44px;
-    margin-bottom: 3px;
-    padding: 9px 12px;
+    gap: 10px;
+    min-height: 40px;
+    margin-bottom: 2px;
+    padding: 7px 10px;
     border: 1px solid transparent;
     border-radius: var(--nh-radius-md);
     color: var(--nh-sidebar-text);
     font-size: 13.5px;
     font-weight: 550;
+    text-decoration: none;
     line-height: 1.4;
     cursor: pointer;
     transition:
@@ -153,21 +162,23 @@
       border-color var(--nh-dur-fast) var(--nh-ease);
   }
 
+  /* Active accent bar on the pill's left edge. */
   .portal-sidebar__link::before {
     content: "";
     position: absolute;
     top: 50%;
-    left: 2px;
+    left: -1px;
     width: 3px;
     height: 0;
-    border-radius: 3px;
-    background: currentColor;
+    border-radius: 0 3px 3px 0;
+    background: var(--nh-sidebar-active-text);
     transform: translateY(-50%);
     transition: height var(--nh-dur-base) var(--nh-ease-out);
   }
 
   .portal-sidebar__link:hover {
     background: var(--nh-sidebar-hover);
+    color: color-mix(in srgb, var(--nh-sidebar-text) 85%, var(--nh-sidebar-active-text));
   }
 
   .portal-sidebar__link.is-active {
@@ -177,7 +188,7 @@
   }
 
   .portal-sidebar__link.is-active::before {
-    height: 16px;
+    height: 18px;
   }
 
   .portal-sidebar__link:focus-visible,
@@ -199,6 +210,16 @@
     opacity: 0.85;
   }
 
+  /* UiIcon fallback is an <svg>: pad it so the glyph matches the 14px Font Awesome size. */
+  svg.portal-sidebar__link-icon {
+    padding: 5px;
+  }
+
+  /* Font Awesome forces inline-block with line-height 1; centre the glyph with padding. */
+  i.portal-sidebar__link-icon {
+    padding-top: calc((26px - 1em) / 2);
+  }
+
   .portal-sidebar__link.is-active .portal-sidebar__link-icon {
     opacity: 1;
   }
@@ -211,17 +232,27 @@
     white-space: nowrap;
   }
 
-  .portal-sidebar__child-count {
+  .portal-sidebar__child-count,
+  .portal-sidebar__count {
     flex-shrink: 0;
-    min-width: 20px;
-    padding: 0 6px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--nh-sidebar-text) 9%, transparent);
-    color: inherit;
+    min-width: 22px;
+    padding: 0 7px;
+    border-radius: var(--nh-radius-pill);
+    background: color-mix(in srgb, var(--nh-sidebar-text) 8%, transparent);
+    color: var(--nh-sidebar-muted);
     font-size: 11px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     line-height: 20px;
     text-align: center;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-sidebar__link.is-active :is(.portal-sidebar__child-count, .portal-sidebar__count) {
+    background: color-mix(in srgb, var(--nh-sidebar-active-text) 14%, transparent);
+    color: var(--nh-sidebar-active-text);
   }
 
   .portal-sidebar__link-arrow {
@@ -291,6 +322,7 @@
     border-radius: var(--nh-radius-sm);
     color: var(--nh-sidebar-text);
     font-size: 12.5px;
+    text-decoration: none;
     line-height: 1.4;
     cursor: pointer;
     transition:
@@ -322,6 +354,11 @@
     font-size: 12px;
     text-align: center;
     opacity: 0.8;
+  }
+
+  svg.portal-sidebar__child-icon {
+    height: 18px;
+    padding: 3px;
   }
 
   /* ── Rail toggle (rendered only for the rail layout) ── */

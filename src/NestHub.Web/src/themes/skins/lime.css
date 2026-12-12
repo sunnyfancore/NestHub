@@ -1,22 +1,16 @@
 /* lime · 青柠: graphite sidebar, airy open sections and lime highlights (dark ink only). */
 @layer nh.theme {
   :root[data-portal-theme="lime"] {
-    --nh-header-height: 80px;
-    --nh-content-max: 1240px;
-    --nh-content-pad: 32px;
+    --nh-header-height: 68px;
     --nh-grid-gap: 14px;
-    --nh-card-pad: 14px 16px;
-    --nh-card-min-height: 72px;
+    --nh-card-pad: 13px 15px;
+    --nh-card-min-height: 70px;
     --nh-icon-box: 42px;
     --nh-icon-img: 26px;
+    --nh-icon-radius: 13px;
+    --nh-shadow-1: 0 1px 2px rgb(32 37 30 / 0.04), 0 2px 4px rgb(32 37 30 / 0.03);
     --nh-font-sans: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     --nh-particle-color: #8fbf3a;
-  }
-
-  @media (min-width: 1161px) {
-    :root[data-portal-theme="lime"] .portal-page {
-      --nh-grid-template: repeat(4, minmax(0, 1fr));
-    }
   }
 
   :root[data-portal-theme="lime"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
@@ -47,10 +41,8 @@
     color: var(--nh-text);
   }
 
+  /* Lime fill always carries dark ink (--nh-text-on-accent). */
   :root[data-portal-theme="lime"] .portal-search-submit {
-    width: 40px;
-    height: 40px;
-    margin-right: 4px;
     border-radius: 10px;
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
@@ -60,42 +52,22 @@
     background: var(--nh-accent-hover);
   }
 
-  /* Transparent sections keep an invisible gutter so paint containment never clips shadows or focus rings. */
-  :root[data-portal-theme="lime"] .portal-section {
-    margin: -8px -10px -22px;
-    padding: 8px 10px 22px;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
   :root[data-portal-theme="lime"] .portal-section__title h2 {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 750;
     letter-spacing: -0.02em;
   }
 
-  :root[data-portal-theme="lime"] .portal-section__title::before {
-    content: "";
-    width: 10px;
-    height: 10px;
+  :root[data-portal-theme="lime"] .portal-section__icon {
     border-radius: 50%;
     background: var(--nh-accent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--nh-accent) 30%, transparent);
+    color: var(--nh-text-on-accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--nh-accent) 28%, transparent);
   }
 
   :root[data-portal-theme="lime"] :is(.portal-child-tab.is-active, .portal-view-toggle span.is-active) {
-    border-color: var(--nh-accent);
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
-  }
-
-  :root[data-portal-theme="lime"] .portal-card {
-    box-shadow: 0 2px 3px rgb(32 37 30 / 0.03);
-  }
-
-  :root[data-portal-theme="lime"] .portal-card__icon {
-    border-radius: 13px;
   }
 
   @media (hover: hover) and (pointer: fine) {

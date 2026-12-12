@@ -1,11 +1,12 @@
 /* launchpad · 起始页: calm start page, hero search and app-style icon tiles. */
 @layer nh.theme {
   :root[data-portal-theme="launchpad"] {
-    --nh-content-max: 1160px;
+    --nh-content-max: 1180px;
     --nh-icon-box: 52px;
     --nh-icon-img: 30px;
+    --nh-icon-radius: 16px;
     --nh-card-pad: 18px 10px 14px;
-    --nh-grid-gap: 16px;
+    --nh-grid-gap: 14px;
   }
 
   @media (min-width: 1161px) {
@@ -14,8 +15,15 @@
     }
 
     :root[data-portal-theme="launchpad"] .portal-searchbar {
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 720px) minmax(max-content, 1fr);
       height: auto;
-      padding-block: 40px 28px;
+      padding-block: 22px 18px;
+    }
+  }
+
+  @media (max-width: 1160px) {
+    :root[data-portal-theme="launchpad"] .portal-page {
+      --nh-grid-template: repeat(auto-fill, minmax(112px, 1fr));
     }
   }
 
@@ -24,6 +32,7 @@
       --nh-grid-template: repeat(3, minmax(0, 1fr));
       --nh-card-pad: 14px 6px 12px;
       --nh-icon-box: 46px;
+      --nh-icon-radius: 14px;
     }
   }
 
@@ -31,6 +40,11 @@
     :root[data-portal-theme="launchpad"] .portal-page {
       --nh-grid-template: repeat(2, minmax(0, 1fr));
     }
+  }
+
+  /* The hero header is taller than the brand row, so drop the shared hairline. */
+  :root[data-portal-theme="launchpad"] .portal-sidebar__logo {
+    border-bottom-color: transparent;
   }
 
   :root[data-portal-theme="launchpad"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
@@ -49,41 +63,49 @@
     border-radius: 50%;
   }
 
-  :root[data-portal-theme="launchpad"] .portal-searchbar__inner {
-    width: min(720px, 100%);
-  }
-
   :root[data-portal-theme="launchpad"] .portal-search-shell {
-    height: 56px;
+    height: 52px;
     border-color: transparent;
     background: var(--nh-surface-raised);
     box-shadow: 0 10px 32px color-mix(in srgb, var(--nh-accent) 12%, transparent), var(--nh-shadow-1);
   }
 
+  :root[data-portal-theme="launchpad"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-child-tabs, .portal-child-tab) {
+    border-radius: var(--nh-radius-pill);
+  }
+
   :root[data-portal-theme="launchpad"] .portal-search-engine-btn {
-    padding-left: 22px;
-    border-right-color: transparent;
+    margin-left: 7px;
+    padding-inline: 14px;
   }
 
   :root[data-portal-theme="launchpad"] .portal-search-submit {
-    width: 56px;
+    width: 40px;
+    height: 40px;
+    margin-right: 6px;
   }
 
   :root[data-portal-theme="launchpad"] .portal-content {
-    gap: 30px;
-  }
-
-  /* Transparent sections keep an invisible gutter so paint containment never clips shadows or focus rings. */
-  :root[data-portal-theme="launchpad"] .portal-section {
-    margin: -8px -10px -22px;
-    padding: 8px 10px 22px;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
+    gap: 34px;
   }
 
   :root[data-portal-theme="launchpad"] .portal-section__head {
     justify-content: center;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-section__icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    font-size: 12px;
+  }
+
+  :root[data-portal-theme="launchpad"] i.portal-section__icon {
+    padding: 6px 0;
+  }
+
+  :root[data-portal-theme="launchpad"] svg.portal-section__icon {
+    padding: 5px;
   }
 
   :root[data-portal-theme="launchpad"] .portal-section__title h2 {
@@ -93,17 +115,11 @@
     letter-spacing: 0.12em;
   }
 
-  :root[data-portal-theme="launchpad"] .portal-child-tabs {
-    justify-content: center;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-child-tab {
-    border-radius: var(--nh-radius-pill);
-  }
-
+  /* App-style tiles: no card chrome until hover. */
   :root[data-portal-theme="launchpad"] .portal-card {
     border-color: transparent;
-    background: color-mix(in srgb, var(--nh-card) 70%, transparent);
+    background: transparent;
+    box-shadow: none;
   }
 
   :root[data-portal-theme="launchpad"] .portal-card__main {
@@ -114,10 +130,21 @@
   }
 
   :root[data-portal-theme="launchpad"] .portal-card__icon {
-    border-radius: 16px;
     background: var(--nh-surface-raised);
     box-shadow: var(--nh-shadow-2);
     font-size: 22px;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__fallback {
+    font-size: 21px;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__pin {
+    left: calc(50% + var(--nh-icon-box) / 2 - 8px);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__arrow {
+    display: none;
   }
 
   :root[data-portal-theme="launchpad"] .portal-card__copy {
@@ -135,8 +162,9 @@
 
   @media (hover: hover) and (pointer: fine) {
     :root[data-portal-theme="launchpad"] .portal-card:hover {
-      border-color: transparent;
+      border-color: var(--nh-border);
       background: var(--nh-card);
+      box-shadow: var(--nh-shadow-1);
       transform: translateY(-3px);
     }
 

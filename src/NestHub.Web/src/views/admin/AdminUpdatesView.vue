@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Check, Clock3, Copy, Download, ExternalLink, Loader2, RefreshCw, Save, Wifi } from 'lucide-vue-next'
+import { AlertTriangle, Check, ChevronRight, Clock3, Copy, Download, ExternalLink, Loader2, RefreshCw, Save, Wifi } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiInput } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
@@ -323,8 +323,13 @@ function stepStyle(index: number) {
       <UiAlert v-if="networkMessage" :variant="networkError ? 'danger' : 'success'" :title="networkMessage" />
     </section>
 
-    <details class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-4 sm:p-6" :open="!!info && !info.updateEnabled">
-      <summary class="cursor-pointer text-base font-semibold">部署配置与更新说明</summary>
+    <details class="group rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-4 sm:p-6" :open="!!info && !info.updateEnabled">
+      <summary class="-m-1.5 flex cursor-pointer list-none select-none items-center gap-2.5 rounded-lg p-1.5 text-base font-semibold outline-none transition-colors hover:text-[var(--ui-accent)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] [&::-webkit-details-marker]:hidden">
+        <span class="grid size-6 shrink-0 place-items-center rounded-md bg-[var(--ui-subtle)] text-[var(--ui-text-subtle)] transition-colors group-hover:text-[var(--ui-accent)]">
+          <ChevronRight class="size-4 transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />
+        </span>
+        部署配置与更新说明
+      </summary>
       <div class="mt-4 space-y-3 leading-relaxed text-[var(--ui-text-muted)] [overflow-wrap:anywhere]">
         <h3 class="font-semibold text-[var(--ui-text)]">首次启用后台更新</h3>
         <p>后台下载应用包、校验并重启应用。数据库、上传文件和配置保持在挂载目录中，新版本启动失败会自动恢复旧版本。</p>

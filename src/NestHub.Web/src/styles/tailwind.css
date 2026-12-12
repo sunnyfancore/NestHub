@@ -3,7 +3,7 @@
 @layer nh.tokens {
   /* Default UI primitive tokens inherit from active portal/share/auth --nh-* theme tokens */
   :root {
-    --ui-canvas: var(--nh-bg, #f6f7f9);
+    --ui-canvas: var(--nh-bg, #f3f5f9);
     --ui-bg: var(--nh-surface-raised, #ffffff);
     --ui-surface: var(--nh-surface, #ffffff);
     --ui-subtle: var(--nh-surface-sunken, #f1f4f8);

@@ -6,7 +6,7 @@
 @layer nh.nav {
   @media (max-width: 1160px) {
     .portal-page {
-      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-grid-template: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
       --nh-content-pad: 20px;
     }
   }
@@ -15,14 +15,18 @@
     .portal-page {
       --nh-grid-template: repeat(2, minmax(0, 1fr));
       --nh-grid-gap: 10px;
-      --nh-content-pad: 12px;
-      --nh-section-pad: 14px 14px 16px;
-      --nh-card-pad: 10px 12px;
-      --nh-header-height: 68px;
+      --nh-content-pad: 14px;
+      --nh-section-pad: 6px 10px 20px;
+      --nh-section-margin: -6px -10px -20px;
+      --nh-card-pad: 10px 11px;
+      --nh-card-min-height: 58px;
+      --nh-icon-box: 36px;
+      --nh-icon-img: 22px;
+      --nh-header-height: 56px;
     }
   }
 
-  @media (max-width: 480px) {
+  @media (max-width: 359px) {
     .portal-page {
       --nh-grid-template: minmax(0, 1fr);
     }
@@ -40,52 +44,9 @@
       width: 100%;
     }
 
-    .portal-bottom-dock {
-      left: 50%;
-    }
-  }
-
-  @media (max-width: 760px) {
+    /* Leave room for the floating bottom dock. */
     .portal-content {
-      padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-    }
-
-    .portal-bottom-dock {
-      display: none;
-    }
-
-    /* Collapsed: a single "more" button. Open: a 4-column labelled action sheet. */
-    .portal-right-rail {
-      right: max(12px, env(safe-area-inset-right, 0px));
-      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-      flex-direction: row;
-      align-items: center;
-      max-width: calc(100vw - 24px);
-      max-height: none;
-      padding: 5px;
-      overflow: visible;
-      border-radius: var(--nh-radius-xl);
-    }
-
-    .portal-right-rail.is-mobile-open {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      width: min(344px, calc(100vw - 24px));
-      padding: 8px;
-      box-shadow: var(--nh-shadow-3);
-    }
-
-    .portal-right-rail .portal-rail-exit {
-      margin-top: 0;
-    }
-
-    .portal-back-top {
-      right: max(17px, env(safe-area-inset-right, 0px));
-      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-    }
-
-    .portal-page:has(.portal-right-rail.is-mobile-open) .portal-back-top {
-      bottom: calc(166px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
     }
   }
 }
@@ -124,7 +85,7 @@
     }
 
     .portal-sidebar__logo {
-      padding-inline: 44px;
+      padding-right: 52px;
     }
 
     .portal-sidebar__close {
@@ -135,12 +96,9 @@
       display: none;
     }
 
-    /* Header: hamburger | search | view toggle */
+    /* Header: hamburger | search | actions */
     .portal-searchbar {
-      justify-content: flex-start;
-      height: auto;
-      min-height: var(--nh-header-height);
-      padding: 12px 16px;
+      grid-template-columns: auto minmax(0, 1fr) auto;
       gap: 12px;
     }
 
@@ -148,38 +106,103 @@
       display: inline-grid;
     }
 
-    .portal-searchbar__inner {
-      flex: 1;
-      width: auto;
+    /* Bottom dock: compact floating pill, centred. */
+    .portal-bottom-dock {
+      position: fixed;
+      left: 50%;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      max-width: calc(100vw - 24px);
+      padding: 5px;
+      border: 1px solid var(--nh-border);
+      border-radius: var(--nh-radius-pill);
+      background: color-mix(in srgb, var(--nh-surface-raised) 88%, transparent);
+      box-shadow: var(--nh-shadow-3);
+      transform: translateX(-50%);
+      -webkit-backdrop-filter: blur(14px) saturate(1.4);
+      backdrop-filter: blur(14px) saturate(1.4);
     }
 
-    .portal-search-shell {
-      height: 48px;
+    .portal-bottom-dock .portal-icon-btn {
+      width: 40px;
+      height: 40px;
+      color: var(--nh-text-secondary);
     }
 
-    .portal-search-engine-btn {
-      padding-inline: 12px;
-      font-size: 13px;
-    }
-
-    .portal-search-field {
-      padding-inline: 10px;
+    .portal-back-top {
+      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
     }
   }
 
   @media (max-width: 760px) {
+    /* Phone header: [hamburger ... tools] on top, full-width search below. */
     .portal-searchbar {
-      padding: 10px 12px;
-      gap: 8px;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        "left actions"
+        "search search";
+      gap: 8px 10px;
+      height: auto;
+      min-height: var(--nh-header-height);
+      padding: 8px 12px 10px;
     }
 
-    .portal-viewbar {
+    .portal-header-left {
+      grid-area: left;
+    }
+
+    .portal-searchbar__inner {
+      grid-area: search;
+    }
+
+    .portal-header-actions {
+      grid-area: actions;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+    }
+
+    /* The bottom dock already carries the view switch; keep the top row on one line. */
+    .portal-page:has(.portal-bottom-dock) .portal-viewbar {
+      display: none;
+    }
+
+    .portal-hamburger {
+      width: 38px;
+      height: 38px;
+    }
+
+    .portal-search-shell {
+      height: 44px;
+    }
+
+    .portal-search-kbd {
       display: none;
     }
 
     /* 16px prevents iOS zoom-on-focus. */
     .portal-search-field {
+      padding-inline: 10px;
       font-size: 16px;
+    }
+
+    .portal-header-btn {
+      min-width: 36px;
+      height: 36px;
+    }
+
+    .portal-header-divider {
+      margin-inline: 2px;
+    }
+
+    .portal-view-toggle {
+      height: 32px;
+    }
+
+    .portal-view-toggle span {
+      padding-inline: 9px;
     }
 
     .portal-section__head {
@@ -187,7 +210,7 @@
     }
 
     .portal-child-tab {
-      max-width: min(240px, 65vw);
+      max-width: min(200px, 60vw);
     }
 
     .portal-child-tab,
@@ -198,8 +221,12 @@
       min-height: 44px;
     }
 
+    .portal-child-tab {
+      min-height: 34px;
+    }
+
     .portal-sidebar__link {
-      min-height: 48px;
+      min-height: 46px;
     }
 
     .portal-suggest__item {
@@ -211,65 +238,24 @@
       font-size: 11px;
     }
 
-    .portal-card__copy strong {
-      font-size: 14px;
+    .portal-card__main {
+      gap: 10px;
     }
 
-    /* Mobile action sheet */
-    .portal-right-rail .portal-icon-btn {
-      width: 44px;
-      height: 44px;
-    }
-
-    .portal-right-rail :is(.portal-mobile-tools-toggle, .portal-mobile-view-switch) {
-      display: inline-grid;
-    }
-
-    .portal-right-rail .portal-mobile-tools-toggle {
-      order: 8;
-      color: var(--nh-accent-ink);
-    }
-
-    .portal-right-rail:not(.is-mobile-open) .portal-rail-action {
+    .portal-card__arrow {
       display: none;
     }
 
-    .portal-right-rail.is-mobile-open .portal-icon-btn {
-      display: inline-flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      width: 100%;
-      height: 58px;
-      padding: 5px 2px;
-      border-radius: var(--nh-radius-md);
-    }
-
-    .portal-right-rail.is-mobile-open .portal-icon-btn::after {
-      content: attr(aria-label);
-      max-width: 100%;
-      overflow: hidden;
-      font-size: 10px;
-      line-height: 1.2;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .portal-right-rail .portal-mobile-view-switch { order: 2; }
-    .portal-right-rail [aria-label="刷新数据"] { order: 3; }
-    .portal-right-rail [aria-label="新增链接"] { order: 4; }
-    .portal-right-rail [aria-label="新增分类"] { order: 5; }
-    .portal-right-rail .portal-rail-settings { order: 6; }
-
-    .portal-right-rail .portal-rail-exit {
-      order: 7;
-      color: var(--nh-danger);
-    }
-
     .portal-back-top {
-      width: 44px;
-      height: 44px;
+      right: max(14px, env(safe-area-inset-right, 0px));
+      bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+      width: 40px;
+      height: 40px;
+    }
+
+    .portal-bottom-dock .portal-icon-btn {
+      width: 42px;
+      height: 42px;
     }
   }
 

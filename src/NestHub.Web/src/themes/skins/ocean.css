@@ -1,9 +1,9 @@
 /* ocean · 海洋: deep-navy navigation, pill controls, tide light and rising bubbles. */
 @layer nh.theme {
   :root[data-portal-theme="ocean"] {
-    --nh-grid-min: 220px;
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
+    --nh-icon-radius: 12px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
@@ -38,12 +38,12 @@
     border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="ocean"] .portal-search-engine-btn {
-    border-radius: var(--nh-radius-pill) 0 0 var(--nh-radius-pill);
+  :root[data-portal-theme="ocean"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-header-btn) {
+    border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="ocean"] .portal-search-submit {
-    border-radius: 0 var(--nh-radius-pill) var(--nh-radius-pill) 0;
+  :root[data-portal-theme="ocean"] .portal-search-engine-btn {
+    margin-left: 6px;
   }
 
   :root[data-portal-theme="ocean"] .portal-section__title h2 {
@@ -51,11 +51,11 @@
     background: linear-gradient(90deg, var(--nh-accent-2), var(--nh-accent)) no-repeat 0 100% / 28px 3px;
   }
 
-  :root[data-portal-theme="ocean"] .portal-child-tab {
+  :root[data-portal-theme="ocean"] :is(.portal-child-tabs, .portal-child-tab) {
     border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="ocean"] .portal-card__icon {
+  :root[data-portal-theme="ocean"] .portal-section__icon {
     border-radius: 50%;
   }
 

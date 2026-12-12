@@ -1,23 +1,19 @@
-/* workspace · 效率台: command-panel sidebar, toolbar-style section headers, crisp cards. */
+/* workspace · 效率台: command-panel sidebar, solid toolbar header, left-aligned search, crisp cards. */
 @layer nh.theme {
   :root[data-portal-theme="workspace"] {
-    --nh-sidebar-width: 232px;
-    --nh-grid-min: 240px;
-    --nh-grid-gap: 14px;
+    --nh-sidebar-width: 236px;
+    --nh-header-height: 60px;
+    --nh-grid-gap: 12px;
     --nh-card-min-height: 64px;
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
+    --nh-icon-radius: 9px;
   }
 
   :root[data-portal-theme="workspace"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
     border-radius: 9px;
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
-  }
-
-  :root[data-portal-theme="workspace"] .portal-sidebar__logo {
-    justify-content: flex-start;
-    border-bottom: 1px solid var(--nh-sidebar-border);
   }
 
   :root[data-portal-theme="workspace"] .portal-sidebar__link {
@@ -37,24 +33,36 @@
     background: rgb(255 255 255 / 0.06);
   }
 
+  /* Solid toolbar header with the search pinned left. */
   :root[data-portal-theme="workspace"] .portal-searchbar {
-    justify-content: flex-start;
-    border-bottom: 1px solid var(--nh-border);
     background: var(--nh-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
-  :root[data-portal-theme="workspace"] .portal-searchbar__inner {
-    width: min(560px, 100%);
-  }
-
-  :root[data-portal-theme="workspace"] .portal-viewbar {
-    margin-left: auto;
+  @media (min-width: 1161px) {
+    :root[data-portal-theme="workspace"] .portal-searchbar {
+      grid-template-columns: 0 minmax(260px, 560px) minmax(max-content, 1fr);
+    }
   }
 
   :root[data-portal-theme="workspace"] .portal-search-shell {
-    height: 40px;
+    height: 38px;
     background: var(--nh-surface-sunken);
     box-shadow: none;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-search-shell:focus-within {
+    background: var(--nh-surface);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-search-engine-btn {
+    background: var(--nh-surface);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-search-submit {
+    width: 30px;
+    height: 30px;
   }
 
   :root[data-portal-theme="workspace"] .portal-section__head {
@@ -67,21 +75,15 @@
     font-weight: 650;
   }
 
-  :root[data-portal-theme="workspace"] .portal-section__title::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
+  :root[data-portal-theme="workspace"] .portal-section__icon {
+    border-radius: 7px;
     background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
   }
 
-  :root[data-portal-theme="workspace"] .portal-card {
-    background: var(--nh-card);
-    box-shadow: var(--nh-shadow-1);
-  }
-
-  :root[data-portal-theme="workspace"] .portal-card__icon {
-    border-radius: 9px;
+  :root[data-portal-theme="workspace"] .portal-child-tab.is-active {
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-1), 0 0 0 1px var(--nh-border);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -92,12 +94,6 @@
 
     :root[data-portal-theme="workspace"] .portal-card:hover .portal-card__icon {
       transform: scale(1.08);
-    }
-  }
-
-  @media (max-width: 1160px) {
-    :root[data-portal-theme="workspace"] .portal-sidebar__logo {
-      justify-content: center;
     }
   }
 }

@@ -13,14 +13,16 @@
     color-scheme: light;
 
     /* Canvas & surfaces */
-    --nh-bg: #f6f7f9;
+    --nh-bg: #f3f5f9;
     --nh-bg-image: none;
     --nh-bg-size: auto;
-    --nh-header-bg: var(--nh-bg);
+    /* Frosted sticky header: translucent canvas + backdrop blur (see search.css). */
+    --nh-header-bg: color-mix(in srgb, var(--nh-bg) 80%, transparent);
+    --nh-header-border: color-mix(in srgb, var(--nh-border) 80%, transparent);
     --nh-surface: #ffffff;
     --nh-surface-raised: #ffffff;
-    --nh-surface-sunken: #f1f3f7;
-    --nh-card: #f8f9fb;
+    --nh-surface-sunken: #eef1f6;
+    --nh-card: #ffffff;
     --nh-card-hover: #ffffff;
     --nh-overlay: rgb(12 17 31 / 0.45);
 
@@ -30,17 +32,17 @@
     --nh-text-muted: #5b6477;
 
     /* Lines */
-    --nh-border: #e3e7ee;
-    --nh-border-strong: #cdd3de;
+    --nh-border: #e4e9f2;
+    --nh-border-strong: #cfd6e3;
 
     /* Accent (fill) / accent-ink (text) / text-on-accent */
-    --nh-accent: #2946a6;
-    --nh-accent-2: #5a6fd0;
-    --nh-accent-hover: #213a8c;
-    --nh-accent-soft: #edf1fc;
-    --nh-accent-ink: #2946a6;
+    --nh-accent: #4353e8;
+    --nh-accent-2: #7c6cf5;
+    --nh-accent-hover: #3644cf;
+    --nh-accent-soft: #eef0ff;
+    --nh-accent-ink: #4353e8;
     --nh-text-on-accent: #ffffff;
-    --nh-focus: #2946a6;
+    --nh-focus: #4353e8;
 
     /* Status */
     --nh-danger: #c0303d;
@@ -52,15 +54,15 @@
     --nh-sidebar-bg: #ffffff;
     --nh-sidebar-text: #3d4659;
     --nh-sidebar-muted: #5b6477;
-    --nh-sidebar-hover: #f1f3f8;
-    --nh-sidebar-active-bg: #edf1fc;
-    --nh-sidebar-active-text: #2946a6;
-    --nh-sidebar-border: #e3e7ee;
+    --nh-sidebar-hover: #f3f5f9;
+    --nh-sidebar-active-bg: #eef0ff;
+    --nh-sidebar-active-text: #3644cf;
+    --nh-sidebar-border: #e6eaf1;
 
     /* Elevation */
-    --nh-shadow-1: 0 1px 2px rgb(18 25 45 / 0.05);
-    --nh-shadow-2: 0 4px 14px rgb(18 25 45 / 0.07);
-    --nh-shadow-3: 0 14px 36px rgb(18 25 45 / 0.14), 0 2px 6px rgb(18 25 45 / 0.06);
+    --nh-shadow-1: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03);
+    --nh-shadow-2: 0 10px 24px -8px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.05);
+    --nh-shadow-3: 0 16px 40px rgb(16 24 40 / 0.16), 0 2px 8px rgb(16 24 40 / 0.06);
 
     /* Shape */
     --nh-radius-xs: 4px;
@@ -69,8 +71,8 @@
     --nh-radius-lg: 14px;
     --nh-radius-xl: 20px;
     --nh-radius-pill: 999px;
-    --nh-radius-card: 10px;
-    --nh-radius-section: 14px;
+    --nh-radius-card: 12px;
+    --nh-radius-section: 16px;
     --nh-radius-control: 12px;
 
     /* Typography */
@@ -90,18 +92,32 @@
     --nh-particle-color: var(--nh-accent);
 
     /* Layout */
-    --nh-sidebar-width: 220px;
+    --nh-sidebar-width: 232px;
     --nh-rail-width: 84px;
-    --nh-header-height: 72px;
-    --nh-content-max: 1320px;
-    --nh-content-pad: 28px;
-    --nh-section-pad: 20px 22px 22px;
+    --nh-header-height: 64px;
+    --nh-content-max: 1520px;
+    --nh-content-pad: 32px;
     --nh-grid-min: 210px;
-    --nh-grid-gap: 12px;
-    --nh-card-pad: 10px 14px;
-    --nh-card-min-height: 60px;
-    --nh-icon-box: 38px;
-    --nh-icon-img: 22px;
+    --nh-grid-gap: 14px;
+    --nh-card-pad: 12px 14px;
+    --nh-card-min-height: 64px;
+    --nh-icon-box: 40px;
+    --nh-icon-img: 24px;
+    --nh-icon-radius: 10px;
+    /* Neutral tile behind favicons; font icons use --nh-accent-soft. */
+    --nh-icon-tile: color-mix(in srgb, var(--nh-text) 4%, var(--nh-surface));
+
+    /*
+     * Sections are frameless by default: cards sit directly on the canvas. The padding and the
+     * equal negative margin form an invisible gutter, so paint containment (content-visibility)
+     * never clips card hover shadows or focus rings. Framed skins set bg/border/shadow and a
+     * zero margin with real padding.
+     */
+    --nh-section-bg: transparent;
+    --nh-section-border: transparent;
+    --nh-section-shadow: none;
+    --nh-section-pad: 8px 14px 24px;
+    --nh-section-margin: -8px -14px -24px;
 
     /* Legacy aliases (--p-*) for components not yet migrated. */
     --p-bg: var(--nh-bg);
@@ -127,31 +143,31 @@
   /* Unthemed surfaces (share, auth) in dark mode: default2 dark. Admin always stays light. */
   html.dark:root:where(:not([data-surface="admin"]):not([data-admin-workspace])) {
     color-scheme: dark;
-    --nh-bg: #10141d;
-    --nh-surface: #171c27;
-    --nh-surface-raised: #1d2330;
-    --nh-surface-sunken: #131822;
-    --nh-card: #1c2230;
-    --nh-card-hover: #232a3a;
-    --nh-text: #e6ebf5;
-    --nh-text-secondary: #c3cad8;
-    --nh-text-muted: #9aa4b6;
-    --nh-border: #2a3243;
-    --nh-border-strong: #3a4459;
-    --nh-accent: #a4b9ff;
-    --nh-accent-2: #7f95e8;
-    --nh-accent-hover: #bccbff;
-    --nh-accent-soft: #232d4a;
-    --nh-accent-ink: #a4b9ff;
-    --nh-text-on-accent: #10183a;
-    --nh-focus: #a4b9ff;
-    --nh-sidebar-bg: #151a24;
-    --nh-sidebar-text: #c3cad8;
-    --nh-sidebar-muted: #9aa4b6;
-    --nh-sidebar-hover: #1f2633;
-    --nh-sidebar-active-bg: #232d4a;
-    --nh-sidebar-active-text: #bccbff;
-    --nh-sidebar-border: #232a38;
+    --nh-bg: #0d111a;
+    --nh-surface: #131926;
+    --nh-surface-raised: #1a2130;
+    --nh-surface-sunken: #10151f;
+    --nh-card: #161c28;
+    --nh-card-hover: #1c2433;
+    --nh-text: #e8ecf5;
+    --nh-text-secondary: #c3cad9;
+    --nh-text-muted: #9aa4b8;
+    --nh-border: #252e40;
+    --nh-border-strong: #344057;
+    --nh-accent: #8fa5ff;
+    --nh-accent-2: #b29dff;
+    --nh-accent-hover: #a9baff;
+    --nh-accent-soft: #1f2846;
+    --nh-accent-ink: #9fb2ff;
+    --nh-text-on-accent: #0b1230;
+    --nh-focus: #8fa5ff;
+    --nh-sidebar-bg: #111622;
+    --nh-sidebar-text: #c9d0de;
+    --nh-sidebar-muted: #9aa4b8;
+    --nh-sidebar-hover: #1a2130;
+    --nh-sidebar-active-bg: #1f2846;
+    --nh-sidebar-active-text: #b6c3ff;
+    --nh-sidebar-border: #1e2635;
   }
 
   @media (prefers-reduced-motion: reduce) {

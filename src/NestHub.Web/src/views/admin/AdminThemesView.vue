@@ -411,6 +411,10 @@ const segmentClass = (active: boolean) => cn(
 
 .theme-preview__section {
   display: block;
+  padding: 2px 0;
+}
+
+.theme-preview[data-portal-theme="directory"] .theme-preview__section {
   padding: 6px;
   border: 1px solid var(--nh-border);
   border-radius: calc(var(--nh-radius-section) / 2);

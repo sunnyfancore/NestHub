@@ -1,10 +1,12 @@
-/* Link cards: icon tile (also the drag handle), title/domain copy and interaction states. */
+/*
+ * Link cards: crisp elevated card on the canvas, squircle icon tile (also the drag handle),
+ * title/description copy, pinned dot and a hover-revealed external arrow.
+ */
 @layer nh.components {
   .portal-card {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 12px;
     min-width: 0;
     min-height: var(--nh-card-min-height);
     padding: var(--nh-card-pad);
@@ -12,6 +14,7 @@
     border-radius: var(--nh-radius-card);
     background: var(--nh-card);
     color: var(--nh-text);
+    box-shadow: var(--nh-shadow-1);
     cursor: pointer;
     transition:
       transform var(--nh-dur-base) var(--nh-ease),
@@ -22,14 +25,23 @@
 
   @media (hover: hover) and (pointer: fine) {
     .portal-card:hover {
-      border-color: color-mix(in srgb, var(--nh-accent-ink) 40%, var(--nh-border));
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 32%, var(--nh-border));
       background: var(--nh-card-hover);
       box-shadow: var(--nh-shadow-2);
       transform: translateY(-2px);
     }
 
     .portal-card:hover .portal-card__icon {
-      transform: scale(1.04);
+      transform: scale(1.05);
+    }
+
+    .portal-card:hover .portal-card__copy strong {
+      color: var(--nh-accent-ink);
+    }
+
+    .portal-card:hover .portal-card__arrow {
+      opacity: 1;
+      transform: none;
     }
   }
 
@@ -38,6 +50,7 @@
   }
 
   .portal-card__main {
+    position: relative;
     display: flex;
     flex: 1;
     align-items: center;
@@ -47,6 +60,7 @@
     border: 0;
     background: transparent;
     color: inherit;
+    font: inherit;
     text-align: left;
     cursor: inherit;
   }
@@ -66,8 +80,14 @@
       outline: 2px solid var(--nh-focus);
       outline-offset: 2px;
     }
+
+    .portal-card:has(.portal-card__main:focus-visible) .portal-card__arrow {
+      opacity: 1;
+      transform: none;
+    }
   }
 
+  /* Squircle tile: neutral behind favicons, accent-soft behind font icons. */
   .portal-card__icon {
     display: inline-grid;
     place-items: center;
@@ -76,33 +96,50 @@
     width: var(--nh-icon-box);
     height: var(--nh-icon-box);
     overflow: hidden;
-    border-radius: calc(var(--nh-radius-card) - 2px);
+    border-radius: var(--nh-icon-radius);
     background: var(--nh-accent-soft);
     color: var(--nh-accent-ink);
-    font-size: 16px;
+    font-size: 17px;
     text-align: center;
     cursor: grab;
     touch-action: none;
-    transition: transform var(--nh-dur-base) var(--nh-ease-out);
+    transition:
+      transform var(--nh-dur-base) var(--nh-ease-out),
+      background-color var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-card__icon:has(> img) {
+    background: var(--nh-icon-tile);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 70%, transparent);
   }
 
   .portal-card__icon img {
     width: var(--nh-icon-img);
     height: var(--nh-icon-img);
+    border-radius: 4px;
     object-fit: contain;
   }
 
+  /* Monogram fallback fills the whole tile with a per-site gradient (--mono-bg inline). */
   .portal-card__fallback {
-    color: var(--nh-accent-ink);
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--mono-bg, linear-gradient(135deg, var(--nh-accent), var(--nh-accent-2)));
+    color: #ffffff;
     font-size: 16px;
     font-weight: 700;
+    line-height: 1;
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.18);
     user-select: none;
   }
 
   .portal-card__copy {
     display: grid;
     flex: 1;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
 
@@ -110,11 +147,12 @@
     display: block;
     overflow: hidden;
     color: var(--nh-text);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 1.45;
+    line-height: 1.4;
     text-overflow: ellipsis;
     white-space: nowrap;
+    transition: color var(--nh-dur-fast) var(--nh-ease);
   }
 
   .portal-card__copy p {
@@ -122,9 +160,41 @@
     overflow: hidden;
     color: var(--nh-text-muted);
     font-size: 12px;
-    line-height: 1.45;
+    line-height: 1.4;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Pinned: a small accent dot on the tile corner. */
+  .portal-card__pin {
+    position: absolute;
+    top: -3px;
+    left: calc(var(--nh-icon-box) - 7px);
+    z-index: 1;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--nh-card);
+    border-radius: 50%;
+    background: var(--nh-accent);
+    pointer-events: none;
+  }
+
+  .portal-card__arrow {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    align-self: flex-start;
+    width: 18px;
+    height: 18px;
+    margin: -2px -4px 0 -6px;
+    color: var(--nh-accent-ink);
+    font-size: 13px;
+    opacity: 0;
+    transform: translate(-2px, 2px);
+    transition:
+      opacity var(--nh-dur-base) var(--nh-ease),
+      transform var(--nh-dur-base) var(--nh-ease-out);
+    pointer-events: none;
   }
 
   /* SortableJS states (also applied to sections while reordering). */

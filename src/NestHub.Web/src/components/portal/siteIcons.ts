@@ -90,14 +90,29 @@ export function safeIconSource(source: string): string {
   } catch { return '' }
 }
 
+function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.internal') ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  )
+}
+
 export function serviceSiteIcons(url: string): string[] {
   try {
     const site = new URL(url)
     if (!['http:', 'https:'].includes(site.protocol) || site.username || site.password) return []
+    if (isPrivateHost(site.hostname)) return []
     return [
-      `https://favicon.png.pub/v1/${btoa(site.host)}`,
-      `https://t0.gstatic.cn/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=32&url=${encodeURIComponent(site.origin)}`,
       `https://favicon.im/${encodeURIComponent(site.hostname)}?larger=true`,
+      `https://t0.gstatic.cn/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=64&url=${encodeURIComponent(site.origin)}`,
+      `https://favicon.png.pub/v1/${btoa(site.host)}`,
       `https://icons.duckduckgo.com/ip3/${site.hostname}.ico`,
     ]
   } catch { return [] }

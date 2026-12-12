@@ -1,20 +1,15 @@
 /* sakura · 樱糖: candy-soft capsules, sparkle accents and a falling-star sky. */
 @layer nh.theme {
   :root[data-portal-theme="sakura"] {
-    --nh-content-max: 1240px;
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
+    --nh-icon-radius: 14px;
+    --nh-shadow-1: 0 1px 2px rgb(181 48 111 / 0.05), 0 2px 6px rgb(181 48 111 / 0.04);
     --nh-particle-color: #d0609a;
   }
 
   html.dark:root[data-portal-theme="sakura"] {
     --nh-particle-color: #f6acd5;
-  }
-
-  @media (min-width: 1161px) {
-    :root[data-portal-theme="sakura"] .portal-page {
-      --nh-grid-template: repeat(4, minmax(0, 1fr));
-    }
   }
 
   :root[data-portal-theme="sakura"] .portal-sidebar__logo::after {
@@ -54,24 +49,28 @@
     font-size: 8px;
   }
 
-  :root[data-portal-theme="sakura"] .portal-section {
-    border-color: transparent;
-    box-shadow: 0 10px 28px color-mix(in srgb, var(--nh-accent) 8%, transparent);
-  }
-
   :root[data-portal-theme="sakura"] .portal-section__title::after {
     content: "✧";
     color: var(--nh-accent-ink);
-    font-size: 20px;
+    font-size: 18px;
     line-height: 1;
   }
 
-  :root[data-portal-theme="sakura"] .portal-child-tab {
+  :root[data-portal-theme="sakura"] .portal-section__icon {
+    border-radius: 10px;
+    background: linear-gradient(135deg, #fde3ef, #efe0fb);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-section__icon {
+    background: var(--nh-accent-soft);
+  }
+
+  :root[data-portal-theme="sakura"] :is(.portal-child-tabs, .portal-child-tab, .portal-search-engine-btn, .portal-header-btn, .portal-search-submit) {
     border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="sakura"] .portal-card__icon {
-    border-radius: 14px;
+  html.dark:root[data-portal-theme="sakura"] .portal-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -89,5 +88,6 @@
   :root[data-portal-theme="sakura"] .portal-view-toggle span.is-active {
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
+    box-shadow: none;
   }
 }
