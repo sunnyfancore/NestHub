@@ -36,6 +36,19 @@ function persistAuth(state: AuthState): void {
   } else {
     localStorage.removeItem(SUPER_ADMIN_KEY)
   }
+
+  // Notify same-origin listeners (including the opt-in NestHub browser extension) without exposing any secret token.
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('nesthub-auth-changed', {
+        detail: {
+          authenticated: Boolean(state.token),
+          expiresAtUtc: state.expiresAtUtc,
+          sessionVersion: state.sessionVersion,
+        },
+      }),
+    )
+  }
 }
 
 let renewPromise: Promise<boolean> | null = null

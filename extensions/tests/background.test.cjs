@@ -8,6 +8,8 @@ const source = fs.readFileSync(path.join(__dirname, '../nesthub/background.js'),
  * Loads background.js against a mocked chrome API.
  * options.windows: browser windows ({ id, type, incognito, focused }); defaults to one normal window per tab windowId.
  * options.settings: initial storage values; app.hooks.* can delay or mutate state inside mocked async calls.
+ * options.pages: tabId -> { origin, storage } page model read by injected functions (missing tab = not injectable).
+ * options.fetch(url, init): returns { status, body } or an Error to throw; without it every request fails like a network error.
  */
 function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegistration = false, options = {}) {
   const listeners = {};
@@ -27,10 +29,19 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   const hooks = {};
   const clock = { now: 1_000_000 };
   const registered = [], windows = [], injected = [], removed = [];
-  const openedTabs = [], updatedTabs = [];
+  const openedTabs = [], updatedTabs = [], fetches = [], broadcasts = [];
+  const pages = options.pages || {};
   let listener, nextTabId = 1000;
   vm.runInNewContext(source, {
-    console, URL, Date: { now: () => clock.now },
+    console, URL, AbortSignal, crypto,
+    Date: class extends Date { static now() { return clock.now; } },
+    fetch: async (url, init) => {
+      fetches.push({ url, init });
+      if (hooks.fetch) await hooks.fetch(url, init);
+      const reply = options.fetch ? await options.fetch(url, init) : new TypeError('Failed to fetch');
+      if (reply instanceof Error) throw reply;
+      return { ok: reply.status >= 200 && reply.status < 300, status: reply.status, json: async () => reply.body };
+    },
     chrome: {
       storage: {
         local: {
@@ -44,18 +55,29 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
       runtime: {
         getURL: file => `chrome-extension://test/${file}`,
         onInstalled: on('runtime.onInstalled'), onStartup: on('runtime.onStartup'),
-        onMessage: { addListener: handler => { listener = handler; } }
+        onMessage: { addListener: handler => { listener = handler; } },
+        sendMessage: async message => { broadcasts.push(message); }
       },
       permissions: {
         contains: async query => { calls.permissionsContains++; if (hooks.permissionsContains) await hooks.permissionsContains(); return query.permissions ? perms.tabs : perms.origins; },
         onAdded: on('permissions.onAdded'), onRemoved: on('permissions.onRemoved')
       },
       scripting: {
-        getRegisteredContentScripts: async () => registered,
+        getRegisteredContentScripts: async (filter = {}) => registered.filter(script => !filter.ids || filter.ids.includes(script.id)),
         registerContentScripts: async scripts => { if (failRegistration) { failRegistration = false; throw new Error('Registration failed'); } registered.push(...scripts); },
-        updateContentScripts: async scripts => { registered.splice(0, registered.length, ...scripts); },
-        unregisterContentScripts: async () => { registered.length = 0; },
-        executeScript: async target => injected.push(target)
+        updateContentScripts: async scripts => { for (const script of scripts) registered.splice(registered.findIndex(item => item.id === script.id), 1, script); },
+        unregisterContentScripts: async (filter = {}) => { for (let i = registered.length - 1; i >= 0; i--) if (!filter.ids || filter.ids.includes(registered[i].id)) registered.splice(i, 1); },
+        executeScript: async details => {
+          injected.push(details);
+          const page = pages[details.target.tabId];
+          if (!page || !details.func) return [];
+          // Runs the injected function against the page model, as Chrome would inside that tab.
+          const result = vm.runInNewContext('(' + details.func.toString() + ')(...args)', {
+            args: details.args || [], location: { origin: page.origin },
+            localStorage: { getItem: key => page.storage?.[key] ?? null }
+          });
+          return [{ result }];
+        }
       },
       tabs: {
         create: async options => {
@@ -103,6 +125,7 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   });
   const app = {
     storage, registered, windows, injected, removed, send, openedTabs, updatedTabs, tabs, browserWindows, perms, calls, hooks, clock,
+    fetches, broadcasts, pages,
     startup: () => emit('runtime.onStartup'),
     createdTab: tab => emit('tabs.onCreated', tab),
     updatedTab: (id, change, tab) => emit('tabs.onUpdated', id, change, tab),
@@ -151,7 +174,7 @@ test('opt-in registers floating button, opens original tab collection window and
   assert.equal(app.registered[0].runAt, 'document_start');
   assert.equal(app.injected[0].target.tabId, 7);
   assert.equal((await app.send({ type: 'floating-open' }, webpage)).ok, true);
-  assert.equal((await app.send({ type: 'floating-open' }, webpage)).url, 'chrome-extension://test/popup.html?embedded=1&sourceTab=7');
+  assert.match((await app.send({ type: 'floating-open' }, webpage)).url, /^chrome-extension:\/\/test\/popup\.html\?embedded=1&sourceTab=7&floatingNonce=[\w-]{36}$/);
   assert.equal(app.windows.length, 0);
   await app.send({ type: 'floating-toggle', enabled: false }, popup);
   assert.equal(app.registered.length, 0);
@@ -513,4 +536,305 @@ test('hot path: a cached config and window skip storage, permission and window I
   cold.startup();
   assert.equal(cold.calls.windowsGetAll, 1, 'windows are queried without waiting for settings');
   assert.deepEqual(order, ['storage', 'permissions']);
+});
+
+// ---- Round 2: login-state acquisition, renewal and real-time website sync ----
+const site = 'https://nest.example';
+const future = '2030-01-01T00:00:00.000Z';
+const portalFor = tenantId => ({ isAuthenticated: true, canEdit: true, tenant: { id: tenantId, name: '空间' }, editor: { categoryOptions: [{ id: `${tenantId}-c`, name: '工具', level: 0 }] } });
+const loggedIn = (token, expiresAt = future) => ({ origin: site, storage: { 'nesthub.token': token, 'nesthub.expiresAt': expiresAt } });
+const bearer = init => init.headers.Authorization.replace('Bearer ', '');
+/** Fake NestHub API: tokens maps a bearer token to its tenant; renew maps a token to { status?, body } or an Error. */
+function nestApi({ tokens = {}, renew = {} } = {}) {
+  return (url, init) => {
+    const token = bearer(init);
+    if (url === `${site}/api/portal?publicView=false`) {
+      return tokens[token] ? { status: 200, body: portalFor(tokens[token]) } : { status: 200, body: { isAuthenticated: false, canEdit: false, tenant: { id: 'public', name: '公开' } } };
+    }
+    if (url === `${site}/api/auth/renew` && init.method === 'POST') {
+      const reply = renew[token];
+      if (reply instanceof Error) return reply;
+      return reply || { status: 401, body: {} };
+    }
+    return { status: 404, body: null };
+  };
+}
+function sessionApp({ tabs = [{ id: 9, url: `${site}/home`, active: true }], settings = {}, pages = {}, api = {} } = {}) {
+  return setup(tabs, false, { settings: { connection: undefined, ...settings }, pages, fetch: nestApi(api) });
+}
+const websiteConnection = (extra = {}) => ({ site, token: 'old-token', authMode: 'session', source: 'website', expiresAtUtc: future, tenantId: 't1', sessionVersion: 3, ...extra });
+const oldCache = { site, tenantId: 't1', sessionVersion: 3, tenant: { id: 't1', name: '空间' }, editor: { categoryOptions: [] } };
+const siteTab = { tab: { id: 9, url: `${site}/home` }, frameId: 0, url: `${site}/home`, origin: site };
+const hasToken = value => JSON.stringify(value ?? null).includes('token');
+
+test('popup open auto-connects from an authorized bound site tab with zero clicks', async () => {
+  const app = sessionApp({ tabs: [{ id: 8, url: 'https://other.example/' }, { id: 9, url: `${site}/home` }], settings: { site }, pages: { 8: loggedIn('foreign'), 9: loggedIn('web-token') }, api: { tokens: { 'web-token': 't1' } } });
+  const result = await app.send({ type: 'session-sync' }, popup);
+  assert.equal(result.ok, true);
+  assert.deepEqual({ ...app.storage.connection }, { site, token: 'web-token', authMode: 'session', source: 'website', expiresAtUtc: future, tenantId: 't1', sessionVersion: 1 });
+  assert.equal(result.portal.tenant.id, 't1');
+  assert.deepEqual(app.injected.map(details => details.target.tabId), [9], 'unrelated tabs are never read');
+  assert.equal(app.injected[0].world, undefined, 'tokens are read in the isolated world');
+  assert.ok(app.fetches.every(({ init }) => init.credentials === 'omit' && init.redirect === 'error'));
+  assert.equal(hasToken(app.storage.categoryCache), false, 'categoryCache never stores a token');
+  assert.deepEqual({ ...app.storage.categoryCache, tenant: undefined, editor: undefined }, { site, tenantId: 't1', sessionVersion: 1, tenant: undefined, editor: undefined });
+  await settle();
+  const script = app.registered.find(item => item.id === 'nesthub-site-sync');
+  assert.deepEqual([...script.matches], [`${site}/*`]);
+});
+
+test('a page whose real origin differs from the bound site is never trusted', async () => {
+  const app = sessionApp({ settings: { site }, pages: { 9: { origin: 'https://evil.example', storage: { 'nesthub.token': 'planted' } } }, api: { tokens: { planted: 't1' } } });
+  const result = await app.send({ type: 'session-sync' }, popup);
+  assert.equal(result.status, 'signed-out');
+  assert.equal(app.storage.connection, undefined);
+  assert.equal(app.fetches.length, 0);
+});
+
+test('without a configured site the activeTab probe binds an editable NestHub page', async () => {
+  const found = 'https://found.example';
+  const app = setup([{ id: 5, url: `${found}/dash` }], false, {
+    settings: { connection: undefined },
+    pages: { 5: { origin: found, storage: { 'nesthub.token': 'tab-token' } } },
+    fetch: (url, init) => url === `${found}/api/portal?publicView=false` && bearer(init) === 'tab-token' ? { status: 200, body: portalFor('t9') } : { status: 404, body: null }
+  });
+  const result = await app.send({ type: 'session-sync', tabId: 5 }, popup);
+  assert.equal(result.ok, true);
+  assert.equal(app.storage.site, found);
+  assert.equal(app.storage.startupUrl, `${found}/`);
+  assert.equal(app.storage.connection.source, 'website');
+  assert.equal(app.storage.connection.tenantId, 't9');
+});
+
+test('the activeTab probe fails silently on non-NestHub pages', async () => {
+  const pages = {
+    6: { origin: 'https://news.example', storage: {} },
+    7: { origin: 'https://blog.example', storage: { 'nesthub.token': 'look-alike' } },
+    8: { origin: 'http://plain.example', storage: { 'nesthub.token': 'clear-text' } }
+  };
+  const tabs = [{ id: 6, url: 'https://news.example/' }, { id: 7, url: 'https://blog.example/' }, { id: 8, url: 'http://plain.example/' }, { id: 10, url: 'chrome://settings/' }];
+  const app = setup(tabs, false, { settings: { connection: undefined }, pages, fetch: () => ({ status: 404, body: null }) });
+  for (const tabId of [6, 7, 8, 10, 99]) assert.deepEqual({ ...await app.send({ type: 'session-sync', tabId }, popup) }, { ok: false, status: 'not-nesthub' });
+  assert.deepEqual(app.fetches.map(item => item.url), ['https://blog.example/api/portal?publicView=false'], 'only a page holding a token is validated, never over plain HTTP');
+  assert.equal(app.storage.site, undefined);
+  assert.equal(app.storage.connection, undefined);
+  const offline = setup([{ id: 5, url: `${site}/` }], false, { settings: { connection: undefined }, pages: { 5: loggedIn('tab-token') } });
+  const detected = await offline.send({ type: 'session-sync', tabId: 5 }, popup);
+  assert.deepEqual({ ...detected }, { ok: false, status: 'detected', site });
+  assert.equal(offline.storage.connection, undefined);
+});
+
+test('manual disconnect pause prevents automatic reconnection from tabs and website events', async () => {
+  const app = sessionApp({ settings: { site, autoConnectPaused: true }, pages: { 9: loggedIn('web-token') }, api: { tokens: { 'web-token': 't1' } } });
+  assert.equal((await app.send({ type: 'session-sync' }, popup)).status, 'paused');
+  assert.equal((await app.send({ type: 'site-auth-changed', authenticated: true }, siteTab)).ok, true);
+  assert.equal(app.storage.connection, undefined);
+  assert.equal(app.fetches.length, 0);
+});
+
+test('401 recovery prefers a fresher token from an open bound tab', async () => {
+  const app = sessionApp({ settings: { site, connection: websiteConnection(), categoryCache: oldCache }, pages: { 9: loggedIn('fresh-token') }, api: { tokens: { 'fresh-token': 't1' } } });
+  const result = await app.send({ type: 'session-recover', token: 'old-token' }, popup);
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, false);
+  assert.equal(app.storage.connection.token, 'fresh-token');
+  assert.equal(app.storage.connection.sessionVersion, 3, 'same account and tenant keep the session version');
+  assert.equal(app.fetches.some(item => item.url.endsWith('/auth/renew')), false);
+  assert.equal(hasToken(app.storage.categoryCache), false);
+  assert.ok(app.broadcasts.some(message => message.type === 'session-updated'));
+});
+
+test('anonymous website token falls back to a single renew shared by concurrent recoveries', async () => {
+  const gate = deferred();
+  const app = sessionApp({
+    settings: { site, connection: websiteConnection(), categoryCache: oldCache, lastCategory: 'x' },
+    pages: { 9: loggedIn('stale-tab-token') },
+    api: { renew: { 'old-token': { status: 200, body: { token: 'renewed-token', expiresAtUtc: '2031-01-01T00:00:00Z', user: { id: 'u1' }, tenant: { id: 't1' } } } } }
+  });
+  app.hooks.fetch = url => url.endsWith('/auth/renew') ? gate.promise : null;
+  const pending = [app.send({ type: 'session-recover', token: 'old-token' }, popup), app.send({ type: 'session-recover', token: 'old-token' }, popup)];
+  await settle();
+  gate.resolve();
+  const results = await Promise.all(pending);
+  assert.ok(results.every(result => result.ok && result.connection.token === 'renewed-token'));
+  assert.equal(app.fetches.filter(item => item.url === `${site}/api/auth/renew`).length, 1);
+  assert.equal(app.fetches.find(item => item.url.endsWith('/auth/renew')).init.method, 'POST');
+  assert.equal(app.storage.connection.expiresAtUtc, '2031-01-01T00:00:00Z');
+  assert.equal(app.storage.connection.sessionVersion, 3);
+  assert.equal(app.storage.categoryCache, oldCache, 'same tenant keeps its categories');
+  assert.equal(app.storage.lastCategory, 'x');
+  const late = await app.send({ type: 'session-recover', token: 'old-token' }, popup);
+  assert.equal(late.connection.token, 'renewed-token', 'late callers reuse the completed recovery');
+  assert.equal(app.fetches.filter(item => item.url.endsWith('/auth/renew')).length, 1);
+});
+
+test('an account or tenant switch during recovery bumps the session and clears categories', async () => {
+  const app = sessionApp({
+    tabs: [], settings: { site, connection: websiteConnection(), categoryCache: oldCache, lastCategory: 't1-c' },
+    api: { renew: { 'old-token': { status: 200, body: { token: 'switched-token', expiresAtUtc: future, tenant: { id: 't2' } } } } }
+  });
+  const result = await app.send({ type: 'session-recover', token: 'old-token' }, popup);
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(app.storage.connection.tenantId, 't2');
+  assert.equal(app.storage.connection.sessionVersion, 4);
+  assert.equal(app.storage.categoryCache, undefined);
+  assert.equal(app.storage.lastCategory, undefined);
+});
+
+test('explicit rejection clears the token and categories but keeps the bound site', async () => {
+  for (const expiresAtUtc of [future, '1970-01-01T00:00:00Z']) {
+    const app = sessionApp({ tabs: [], settings: { site, startupUrl: `${site}/`, connection: websiteConnection({ expiresAtUtc }), categoryCache: oldCache }, api: { renew: { 'old-token': { status: 403, body: {} } } } });
+    const result = await app.send({ type: 'session-recover', token: 'old-token' }, popup);
+    assert.deepEqual({ ...result }, { ok: false, status: 'rejected' });
+    assert.equal(app.storage.connection, undefined);
+    assert.equal(app.storage.categoryCache, undefined);
+    assert.equal(app.storage.site, site);
+    assert.equal(app.storage.startupUrl, `${site}/`);
+    assert.equal(app.fetches.length, expiresAtUtc === future ? 1 : 0, 'an expired token is not sent to renew');
+  }
+});
+
+test('network errors, timeouts and 5xx keep the saved connection', async () => {
+  const timeout = Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+  for (const reply of [new TypeError('Failed to fetch'), timeout, { status: 503, body: {} }, { status: 500, body: null }]) {
+    const app = sessionApp({ tabs: [], settings: { site, connection: websiteConnection(), categoryCache: oldCache }, api: { renew: { 'old-token': reply } } });
+    const result = await app.send({ type: 'session-recover', token: 'old-token' }, popup);
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'unavailable');
+    assert.ok(result.error);
+    assert.equal(app.storage.connection.token, 'old-token');
+    assert.equal(app.storage.categoryCache, oldCache);
+  }
+});
+
+test('API keys are never renewed, replaced or cleared by session recovery', async () => {
+  const apiKey = { site, token: 'nh_key', authMode: 'apiKey', source: 'manual', tenantId: 't1', sessionVersion: 1 };
+  const app = sessionApp({ settings: { site, connection: apiKey }, pages: { 9: loggedIn('web-token') }, api: { tokens: { 'web-token': 't1' } } });
+  const result = await app.send({ type: 'session-recover', token: 'nh_key' }, popup);
+  assert.equal(result.status, 'invalid-key');
+  assert.equal(app.storage.connection.token, 'nh_key');
+  assert.equal(app.fetches.length, 0);
+});
+
+test('legacy { site, token } connections are recovered as manual sessions', async () => {
+  const app = sessionApp({ tabs: [], settings: { connection: { site, token: 'legacy' } }, api: { renew: { legacy: { status: 200, body: { token: 'renewed', expiresAtUtc: future, tenant: { id: 't1' } } } } } });
+  const result = await app.send({ type: 'session-recover', token: 'legacy' }, popup);
+  assert.equal(result.ok, true);
+  assert.deepEqual({ ...app.storage.connection }, { site, token: 'renewed', authMode: 'session', source: 'manual', expiresAtUtc: future, tenantId: 't1', sessionVersion: 1 });
+});
+
+test('popup open proactively renews a session expiring within 7 days', async () => {
+  const soon = new Date(1_000_000 + 86400000).toISOString();
+  const app = sessionApp({ tabs: [], settings: { site, connection: websiteConnection({ expiresAtUtc: soon }) }, api: { renew: { 'old-token': { status: 200, body: { token: 'renewed', expiresAtUtc: future, tenant: { id: 't1' } } } } } });
+  const result = await app.send({ type: 'session-sync' }, popup);
+  assert.equal(result.status, 'renewed');
+  assert.equal(app.storage.connection.token, 'renewed');
+  const fresh = sessionApp({ tabs: [], settings: { site, connection: websiteConnection() } });
+  assert.equal((await fresh.send({ type: 'session-sync' }, popup)).status, 'connected');
+  assert.equal(fresh.fetches.length, 0);
+});
+
+test('explicit website logout clears only a website session and notifies open popups', async () => {
+  const app = sessionApp({ settings: { site, connection: websiteConnection(), categoryCache: oldCache }, pages: { 9: { origin: site, storage: {} } } });
+  const reply = await app.send({ type: 'site-auth-changed', authenticated: false }, siteTab);
+  assert.deepEqual({ ...reply }, { ok: true }, 'webpages never receive connection details');
+  assert.equal(app.storage.connection, undefined);
+  assert.equal(app.storage.categoryCache, undefined);
+  assert.equal(app.storage.site, site);
+  assert.ok(app.broadcasts.some(message => message.type === 'session-updated'));
+  for (const connection of [{ site, token: 'nh_key', authMode: 'apiKey', source: 'manual' }, websiteConnection({ source: 'manual' })]) {
+    const kept = sessionApp({ settings: { site, connection }, pages: { 9: { origin: site, storage: {} } } });
+    await kept.send({ type: 'site-auth-changed', authenticated: false }, siteTab);
+    assert.equal(kept.storage.connection.token, connection.token);
+    assert.equal(kept.broadcasts.length, 0);
+  }
+});
+
+test('website login connects or switches the session after verifying the token itself', async () => {
+  const app = sessionApp({ settings: { site }, pages: { 9: loggedIn('web-token') }, api: { tokens: { 'web-token': 't1', 'other-account': 't2' } } });
+  await app.send({ type: 'site-auth-changed', authenticated: true }, siteTab);
+  assert.equal(app.storage.connection.token, 'web-token');
+  assert.equal(app.storage.connection.source, 'website');
+  app.storage.categoryCache = { ...oldCache, sessionVersion: 1 };
+  app.pages[9] = loggedIn('other-account');
+  await app.send({ type: 'site-auth-changed', authenticated: true }, siteTab);
+  assert.equal(app.storage.connection.tenantId, 't2');
+  assert.equal(app.storage.connection.sessionVersion, 2);
+  assert.equal(app.storage.categoryCache, undefined, 'a switched account never reuses old categories');
+  const anonymous = sessionApp({ settings: { site }, pages: { 9: loggedIn('not-accepted') }, api: { tokens: {} } });
+  await anonymous.send({ type: 'site-auth-changed', authenticated: true }, siteTab);
+  assert.equal(anonymous.storage.connection, undefined, 'a token the server treats as anonymous is ignored');
+});
+
+test('forged site-auth-changed from other origins, subframes or webpages is rejected', async () => {
+  const forged = [
+    { tab: { id: 4, url: 'https://evil.example/' }, frameId: 0, url: 'https://evil.example/', origin: 'https://evil.example' },
+    { ...siteTab, frameId: 2 },
+    { ...siteTab, origin: 'https://evil.example' },
+    { frameId: 0, url: `${site}/` }
+  ];
+  const app = sessionApp({ tabs: [{ id: 4, url: 'https://evil.example/' }, { id: 9, url: `${site}/` }], settings: { site, connection: websiteConnection() }, pages: { 4: { origin: 'https://evil.example', storage: {} }, 9: { origin: site, storage: {} } } });
+  for (const sender of forged) assert.equal((await app.send({ type: 'site-auth-changed', authenticated: false }, sender))?.ok ?? false, false);
+  assert.equal(app.injected.length, 0);
+  assert.equal(app.storage.connection.token, 'old-token');
+  for (const type of ['session-recover', 'session-sync', 'floating-claim']) assert.equal(await app.send({ type }, siteTab), null, `${type} is popup-only`);
+  assert.equal(await app.send({ type: 'site-auth-changed', authenticated: false }, popup), null, 'popups cannot fake website events');
+});
+
+test('site-sync.js is registered only for the bound site while its permission is granted', async () => {
+  const app = sessionApp({ tabs: [{ id: 9, url: `${site}/home` }, { id: 4, url: 'https://evil.example/' }], settings: { site, connection: websiteConnection() } });
+  app.emit('runtime.onInstalled');
+  await settle();
+  let script = app.registered.find(item => item.id === 'nesthub-site-sync');
+  assert.deepEqual([...script.matches], [`${site}/*`]);
+  assert.equal(script.allFrames, false);
+  assert.deepEqual(app.injected.filter(details => details.files).map(details => [details.target.tabId, ...details.files]), [[9, 'site-sync.js']]);
+  app.storage.connection = websiteConnection({ site: 'https://moved.example' });
+  await settle();
+  script = app.registered.find(item => item.id === 'nesthub-site-sync');
+  assert.deepEqual([...script.matches], ['https://moved.example/*']);
+  assert.equal(app.registered.filter(item => item.id === 'nesthub-site-sync').length, 1);
+  app.perms.origins = false;
+  app.emit('permissions.onRemoved', { origins: ['https://moved.example/*'] });
+  await settle();
+  assert.equal(app.registered.some(item => item.id === 'nesthub-site-sync'), false);
+});
+
+test('site-sync.js forwards only a token-free hint on auth events', async () => {
+  const code = fs.readFileSync(path.join(__dirname, '../nesthub/site-sync.js'), 'utf8');
+  const listeners = {}, sent = [];
+  const timers = [];
+  const context = {
+    localStorage: { getItem: key => key === 'nesthub.token' ? 'super-secret' : null },
+    window: { addEventListener: (name, handler) => { listeners[name] = handler; } },
+    chrome: { runtime: { sendMessage: async message => { sent.push(message); } } },
+    setTimeout: handler => { timers.push(handler); return timers.length; }, clearTimeout: () => {}
+  };
+  context.globalThis = context;
+  vm.runInNewContext(code, context);
+  vm.runInNewContext(code, context);
+  listeners['nesthub-auth-changed']({});
+  listeners.storage({ key: 'unrelated' });
+  listeners.storage({ key: 'nesthub.token' });
+  timers.at(-1)();
+  assert.equal(timers.length, 2, 'unrelated storage keys are ignored and reinjection adds no listeners');
+  assert.equal(JSON.stringify(sent), JSON.stringify([{ type: 'site-auth-changed', authenticated: true }]));
+  assert.equal(JSON.stringify(sent).includes('super-secret'), false);
+});
+
+test('embedded panels get a one-time nonce bound to their source tab', async () => {
+  const app = setup([{ id: 7, url: 'https://example.com/' }], false, { settings: { floatingEnabled: true } });
+  const { url } = await app.send({ type: 'floating-open' }, webpage);
+  const nonce = new URL(url).searchParams.get('floatingNonce');
+  const panel = { url, tab: { id: 7 }, frameId: 3 };
+  assert.equal((await app.send({ type: 'floating-claim', sourceTab: 8, nonce }, panel)).ok, false, 'another tab cannot be claimed');
+  const second = new URL((await app.send({ type: 'floating-open' }, webpage)).url).searchParams.get('floatingNonce');
+  assert.equal((await app.send({ type: 'floating-claim', sourceTab: 7, nonce: second }, { ...panel, tab: { id: 4 } })).ok, false, 'a panel hosted in another tab is rejected');
+  const third = new URL((await app.send({ type: 'floating-open' }, webpage)).url).searchParams.get('floatingNonce');
+  assert.equal((await app.send({ type: 'floating-claim', sourceTab: 7, nonce: third }, panel)).ok, true);
+  assert.equal((await app.send({ type: 'floating-claim', sourceTab: 7, nonce: third }, panel)).ok, false, 'nonces are single use');
+  const expired = new URL((await app.send({ type: 'floating-open' }, webpage)).url).searchParams.get('floatingNonce');
+  app.clock.now += 60001;
+  assert.equal((await app.send({ type: 'floating-claim', sourceTab: 7, nonce: expired }, panel)).ok, false, 'nonces expire');
 });

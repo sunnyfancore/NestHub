@@ -31,6 +31,8 @@ let savedUrl = null;
 let connecting = false;
 let saving = false;
 let categoryRequest = 0;
+let sessionNotice = '';
+const sessionChangedMessage = '登录账号或空间已变化，未保存到新空间，请确认分类后再收藏。';
 function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error', error);
@@ -42,33 +44,102 @@ function showConnection() {
   $('disconnect').hidden = true;
   $('space').hidden = true;
 }
-async function disconnect() {
+const validToken = value => typeof value === 'string' && value.length > 0 && value.length <= 8192 && !/\s/.test(value);
+/**
+ * Upgrades a stored connection to { site, token, authMode, source, expiresAtUtc, tenantId, sessionVersion }.
+ * Legacy `{ site, token }` records become manual sessions; `nh_` tokens are API keys.
+ */
+function normalizeConnection(value) {
+  if (!value || typeof value.site !== 'string' || !validToken(value.token)) return null;
+  const authMode = ['session', 'apiKey'].includes(value.authMode) ? value.authMode : value.token.startsWith('nh_') ? 'apiKey' : 'session';
+  return {
+    site: value.site, token: value.token, authMode,
+    source: authMode === 'session' && value.source === 'website' ? 'website' : 'manual',
+    expiresAtUtc: typeof value.expiresAtUtc === 'string' ? value.expiresAtUtc : null,
+    tenantId: typeof value.tenantId === 'string' ? value.tenantId : null,
+    sessionVersion: Number.isInteger(value.sessionVersion) && value.sessionVersion > 0 ? value.sessionVersion : 1
+  };
+}
+const sameSession = (a, b) => a?.site === b?.site && a?.tenantId === b?.tenantId && a?.sessionVersion === b?.sessionVersion;
+/** Category cache entries are keyed by session identity and never hold the token. */
+const categoryCacheFor = (selected, portal) => ({
+  site: selected.site, tenantId: selected.tenantId, sessionVersion: selected.sessionVersion,
+  tenant: portal.tenant, editor: { categoryOptions: portal.editor.categoryOptions }
+});
+const cacheMatches = (cache, selected) => Boolean(cache) && !('token' in cache) && cache.site === selected.site
+  && cache.tenantId === selected.tenantId && cache.sessionVersion === selected.sessionVersion
+  && cache.tenant?.id === selected.tenantId && validCategories(cache.editor?.categoryOptions);
+/** Resets the popup to the connection form without touching storage. */
+function resetConnectionView() {
   ++categoryRequest;
   connection = null;
   targetTenantId = null;
-  $('save').disabled = true;
-  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken']);
-  connection = null;
-  targetTenantId = null;
   savedUrl = null;
+  $('save').disabled = true;
   $('token').value = '';
   showConnection();
 }
-async function api(path, body, method = body === undefined ? 'GET' : 'POST', selectedConnection = connection) {
-  if (!selectedConnection?.site) throw new Error('请先连接导航站点。');
-  const response = await fetch(`${selectedConnection.site}/api/${path}`, {
+async function disconnect() {
+  resetConnectionView();
+  // An explicit disconnect pauses automatic reconnection until the user connects again.
+  await chrome.storage.local.set({ autoConnectPaused: true });
+  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken']);
+  resetConnectionView();
+}
+async function request(path, body, method, selected) {
+  const response = await fetch(`${selected.site}/api/${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(selectedConnection.token ? { Authorization: `Bearer ${selectedConnection.token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(selected.token ? { Authorization: `Bearer ${selected.token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(15000),
     credentials: 'omit',
     redirect: 'error'
   });
-  const data = await response.json().catch(() => null);
-  if (response.status === 401) {
-    if (selectedConnection === connection) await disconnect();
-    throw new Error('API 令牌无效或已过期，请更换令牌。');
+  return { response, data: await response.json().catch(() => null) };
+}
+/** `/portal?publicView=false` answers an invalid token with 200 { isAuthenticated: false }; treat it like 401. */
+const lostSession = (path, { response, data }) => response.status === 401
+  || (response.ok && path.startsWith('portal?') && data?.isAuthenticated === false);
+/**
+ * Asks the background to recover the saved session (fresher website token, then /api/auth/renew).
+ * Returns the recovered connection; throws when it was rejected (connection cleared) or the site is unreachable (kept).
+ */
+async function recoverSession(selected) {
+  const result = await chrome.runtime.sendMessage({ type: 'session-recover', token: selected.token }).catch(() => null);
+  const next = result?.ok ? normalizeConnection(result.connection) : null;
+  if (!next) {
+    if (result?.status === 'rejected') {
+      if (connection) resetConnectionView();
+      throw new Error('登录状态或 API 令牌无效或已过期，请在 NestHub 网站重新登录，或重新填写令牌。');
+    }
+    throw Object.assign(new Error(result?.error || '暂时无法验证登录状态，已保留当前连接，请稍后重试。'), { retryable: true });
   }
+  if (!connection) throw new Error('连接已断开。');
+  if (!sameSession(connection, next)) {
+    targetTenantId = null;
+    $('category').replaceChildren();
+    $('space').hidden = true;
+    $('save').disabled = true;
+    sessionNotice = sessionChangedMessage;
+  }
+  connection = next;
+  return next;
+}
+/**
+ * Calls the NestHub API. For the saved connection a lost session triggers one recovery and at most one retry;
+ * writes are not replayed when the recovered session belongs to another account or space.
+ */
+async function api(path, body, method = body === undefined ? 'GET' : 'POST', selected = connection) {
+  if (!selected?.site) throw new Error('请先连接导航站点。');
+  let result = await request(path, body, method, selected);
+  if (lostSession(path, result)) {
+    if (selected.candidate) throw new Error('令牌无效或已过期，请确认站点与令牌是否匹配。');
+    const recovered = await recoverSession(selected);
+    if (!sameSession(selected, recovered) && method !== 'GET') throw Object.assign(new Error(sessionChangedMessage), { sessionChanged: true });
+    result = await request(path, body, method, recovered);
+    if (lostSession(path, result)) throw new Error('登录状态已失效，请重新连接 NestHub。');
+  }
+  const { response, data } = result;
   if (response.status === 404 && path === 'site/theme') throw new Error('当前网站版本尚不支持主题同步，请更新网站后重试。');
   if (!response.ok) throw new Error(data?.message || Object.values(data?.errors || {}).flat().join('；') || `请求失败（${response.status}）`);
   return data;
@@ -93,29 +164,39 @@ function renderCategories(portal, previous) {
   $('saveForm').hidden = false;
   $('disconnect').hidden = false;
   $('save').disabled = !$('category').options.length;
-  status($('category').options.length ? '确认标题和分类后即可收藏。' : '此空间暂无分类，请先在 NestHub 中创建分类，再刷新。');
+  const notice = sessionNotice;
+  sessionNotice = '';
+  status($('category').options.length ? notice || '确认标题和分类后即可收藏。' : '此空间暂无分类，请先在 NestHub 中创建分类，再刷新。', Boolean(notice));
+}
+/** Stores the tenant learned from the portal; a different tenant than recorded starts a new session version. */
+async function rememberTenant(selected, tenantId) {
+  if (selected.tenantId === tenantId) return selected;
+  const next = { ...selected, tenantId, sessionVersion: selected.sessionVersion + (selected.tenantId ? 1 : 0) };
+  const { connection: stored } = await chrome.storage.local.get('connection');
+  // Never overwrite a token the background renewed meanwhile.
+  if (stored?.token === selected.token) await chrome.storage.local.set({ connection: next });
+  if (selected.tenantId) await chrome.storage.local.remove(['lastCategory']);
+  return next;
 }
 async function loadCategories() {
-  const selected = connection;
   const request = ++categoryRequest;
   $('save').disabled = true;
   try {
-    const portal = await api('portal?publicView=false', undefined, 'GET', selected);
-    if (request !== categoryRequest || selected !== connection) return;
-    if (!portal?.tenant?.id || !validCategories(portal.editor?.categoryOptions)) throw new Error('站点返回的分类数据不完整，请更新网站后重试。');
-    if (!portal.isAuthenticated || !portal.canEdit || !portal.editor) {
+    const portal = await api('portal?publicView=false');
+    if (request !== categoryRequest || !connection) return;
+    if (!portal?.isAuthenticated || !portal.canEdit || !portal.editor) {
       await chrome.storage.local.remove(['categoryCache']);
       targetTenantId = null;
       showConnection();
-      throw new Error('当前账号无法编辑此空间。');
+      throw Object.assign(new Error('当前账号无法编辑此空间。'), { cannotEdit: true });
     }
+    if (!portal.tenant?.id || !validCategories(portal.editor.categoryOptions)) throw new Error('站点返回的分类数据不完整，请更新网站后重试。');
+    const selected = await rememberTenant(connection, portal.tenant.id);
     const { lastCategory } = await chrome.storage.local.get('lastCategory');
-    if (request !== categoryRequest || selected !== connection) return;
+    if (request !== categoryRequest || !connection) return;
+    connection = selected;
     renderCategories(portal, $('category').value || lastCategory);
-    await chrome.storage.local.set({ categoryCache: {
-      site: selected.site, token: selected.token,
-      tenant: portal.tenant, editor: { categoryOptions: portal.editor.categoryOptions }
-    } });
+    await chrome.storage.local.set({ categoryCache: categoryCacheFor(selected, portal) });
   } finally {
     if (request === categoryRequest) $('save').disabled = saving || !connection || !targetTenantId || !$('category').options.length;
   }
@@ -131,14 +212,23 @@ function normalizeSite(raw) {
   if (site.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(site.hostname)) throw new Error('远程站点请使用 HTTPS，避免令牌明文传输。');
   return site;
 }
-async function connectWithToken(site, token) {
-  const candidate = { site: site.origin, token };
-  const portal = await api('portal?publicView=false', undefined, 'GET', candidate);
+/**
+ * Validates `token` against `site` and saves it as the active connection.
+ * source: 'website' for a token imported from a logged-in page, 'manual' for a pasted token; expiresAtUtc is optional.
+ */
+async function connectWithToken(site, token, source = 'manual', expiresAtUtc = null) {
+  const portal = await api('portal?publicView=false', undefined, 'GET', { site: site.origin, token, candidate: true });
   if (!portal?.isAuthenticated || !portal.canEdit || !validCategories(portal.editor?.categoryOptions) || !portal.tenant?.id) throw new Error('当前账号无法编辑此空间，请确认站点与令牌是否匹配。');
-  const cache = { site: candidate.site, token, tenant: portal.tenant, editor: { categoryOptions: portal.editor.categoryOptions } };
+  const { connection: stored } = await chrome.storage.local.get('connection');
+  const authMode = token.startsWith('nh_') ? 'apiKey' : 'session';
+  const candidate = {
+    site: site.origin, token, authMode, source: authMode === 'session' ? source : 'manual',
+    expiresAtUtc: authMode === 'session' ? expiresAtUtc : null, tenantId: portal.tenant.id,
+    sessionVersion: (normalizeConnection(stored)?.sessionVersion || 0) + 1
+  };
   // Persist the validated connection before displaying success. Popup closure cannot lose it.
-  await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: cache });
-  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
+  await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal) });
+  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
   ++categoryRequest;
   connection = candidate;
   renderCategories(portal);
@@ -147,47 +237,54 @@ async function connectWithToken(site, token) {
   $('token').value = '';
   status('连接成功，可以直接收藏当前网页。');
 }
-$('connectFromSite').addEventListener('click', async () => {
+async function connectFromSite() {
   if (connecting) return;
   connecting = true;
   $('connectFromSite').disabled = true;
   try {
     const site = normalizeSite($('site').value);
     const permission = chrome.permissions.request({ origins: [`${site.origin}/*`] });
+    // Choosing website sync again resumes automatic reconnection after an earlier manual disconnect.
     await chrome.storage.local.set({ site: site.origin });
+    await chrome.storage.local.remove(['autoConnectPaused']);
     if (!await permission) throw new Error('需要允许访问此 NestHub 站点才能连接。');
     const tabs = await chrome.tabs.query({ url: `${site.origin}/*` });
-    let token = null;
+    let session = null;
     for (const tab of tabs.filter(tab => tab.id != null).sort((a, b) => Number(b.active) - Number(a.active))) {
       try {
         const results = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          func: origin => location.origin === origin ? localStorage.getItem('nesthub.token') : null,
+          func: origin => location.origin === origin
+            ? { token: localStorage.getItem('nesthub.token'), expiresAt: localStorage.getItem('nesthub.expiresAt') } : null,
           args: [site.origin]
         });
         const value = results[0]?.result;
-        if (typeof value === 'string' && value && !/\s/.test(value)) { token = value; break; }
+        if (validToken(value?.token)) { session = { token: value.token, expiresAtUtc: typeof value.expiresAt === 'string' ? value.expiresAt : null }; break; }
       } catch { /* A tab may close or navigate while checking its login state. */ }
     }
-    if (!token) {
+    if (!session) {
       if (!tabs.length) await chrome.tabs.create({ url: site.href });
-      throw new Error('请先在打开的 NestHub 网站登录，再回来点击此按钮。');
+      throw new Error('请先在打开的 NestHub 网站登录，登录后插件会自动连接。');
     }
-    await connectWithToken(site, token);
+    await connectWithToken(site, session.token, 'website', session.expiresAtUtc);
   } catch (error) { fail(error); } finally { connecting = false; $('connectFromSite').disabled = false; }
-});
+}
+$('connectFromSite').addEventListener('click', connectFromSite);
 $('connectionForm').addEventListener('submit', async event => {
   event.preventDefault();
+  const token = $('token').value.trim().replace(/^Bearer\s+/i, '');
+  // Pressing Enter in the site field while manual entry is folded means "use the website login".
+  if (!token && !$('manualConnect').open) return connectFromSite();
   if (connecting) return;
   connecting = true;
   const button = event.submitter || $('connectionForm').querySelector('button[type=submit]');
   button.disabled = true;
   try {
     const site = normalizeSite($('site').value);
-    const token = $('token').value.trim().replace(/^Bearer\s+/i, '');
-    if (!token || /\s/.test(token)) throw new Error('请填写有效的 API 令牌。');
+    if (!validToken(token)) throw new Error('请填写有效的 API 令牌。');
     const permission = chrome.permissions.request({ origins: [`${site.origin}/*`] });
-    await chrome.storage.local.set({ site: site.origin, draftToken: token });
+    // The unvalidated token is kept in memory only, never in storage.
+    await chrome.storage.local.set({ site: site.origin });
     const granted = await permission;
     if (!granted) throw new Error('需要允许访问此 NestHub 站点才能连接。');
     await connectWithToken(site, token);
@@ -215,13 +312,17 @@ $('saveForm').addEventListener('submit', async event => {
     chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
     try { await chrome.storage.local.set({ lastCategory: $('category').value }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
     status('收藏成功，已添加到 NestHub。');
-  } catch (error) { fail(error); } finally { saving = false; $('save').disabled = !connection || !targetTenantId || !$('category').options.length; }
+  } catch (error) {
+    // The bookmark was not saved: show the categories of the new space and let the user confirm again.
+    if (error.sessionChanged) { saving = false; await loadCategories().catch(() => {}); }
+    fail(error);
+  } finally { saving = false; $('save').disabled = !connection || !targetTenantId || !$('category').options.length; }
 });
 $('refresh').addEventListener('click', async () => {
   $('refresh').disabled = true;
   try { await loadCategories(); } catch (error) { fail(error); } finally { $('refresh').disabled = false; }
 });
-$('disconnect').addEventListener('click', async () => { try { await disconnect(); status('已断开连接并清除令牌。'); } catch (error) { fail(error); } });
+$('disconnect').addEventListener('click', async () => { try { await disconnect(); status('已断开连接并清除令牌，不会再自动连接。'); } catch (error) { fail(error); } });
 async function changeTheme() {
   const theme = $('theme').value;
   if (!themeNames.includes(theme)) return;
@@ -237,6 +338,7 @@ async function changeTheme() {
     const { theme: previous } = await chrome.storage.local.get('theme');
     const restored = themeNames.includes(previous) ? previous : 'default2';
     applyTheme(restored); $('theme').value = restored;
+    if (error.sessionChanged) await loadCategories().catch(() => {});
     fail(error);
   } finally { $('theme').disabled = false; }
 }
@@ -294,10 +396,80 @@ for (const panel of ['collect', 'theme', 'settings']) {
     for (const name of ['collect', 'theme', 'settings']) $('panel-' + name).setAttribute('aria-pressed', String(name === panel));
   });
 }
+/** Keeps the saved connection but offers "刷新分类" to retry after a temporary failure. */
+function showRetry() {
+  $('connectionForm').hidden = true;
+  $('saveForm').hidden = false;
+  $('disconnect').hidden = false;
+  $('save').disabled = true;
+}
+async function openConnection(next, cache, lastCategory) {
+  connection = next;
+  $('site').value = next.site;
+  $('startupAddress').textContent = `导航地址：${next.site}`;
+  if (cacheMatches(cache, next)) { renderCategories(cache, lastCategory); return; }
+  try { await loadCategories(); } catch (error) {
+    if (!connection || error.cannotEdit) showConnection(); else showRetry();
+    throw error;
+  }
+}
+/** The toolbar popup reads the active tab; an embedded panel only reads its source tab after the background confirms its one-time nonce. */
+async function collectedTab() {
+  const params = new URL(location.href).searchParams;
+  const sourceTab = params.get('sourceTab');
+  if (sourceTab && /^\d+$/.test(sourceTab)) {
+    const claim = await chrome.runtime.sendMessage({ type: 'floating-claim', sourceTab: Number(sourceTab), nonce: params.get('floatingNonce') }).catch(() => null);
+    if (claim?.ok) return chrome.tabs.get(Number(sourceTab)).catch(() => null);
+  }
+  return (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0];
+}
+const autoConnectHints = {
+  paused: '已断开自动连接。点击「使用网站登录状态连接」可重新连接。',
+  'signed-out': '未检测到 NestHub 网站登录状态，点击下方按钮打开网站登录，登录后自动连接。',
+  'needs-permission': '点击「使用网站登录状态连接」并允许访问站点，即可自动同步登录状态。',
+  detected: '检测到当前网页是 NestHub，点击「使用网站登录状态连接」完成授权。'
+};
+/** Flow A: lets the background import the website login state; unrelated pages fail silently. */
+async function autoConnect(tab) {
+  const result = await chrome.runtime.sendMessage({ type: 'session-sync', ...(Number.isInteger(tab?.id) ? { tabId: tab.id } : {}) }).catch(() => null);
+  if (connection || connecting) return;
+  const next = result?.ok ? normalizeConnection(result.connection) : null;
+  if (next) {
+    const portal = result.portal;
+    const { lastCategory } = await chrome.storage.local.get('lastCategory');
+    if (connection || connecting) return;
+    const fresh = portal?.tenant?.id === next.tenantId && validCategories(portal.editor?.categoryOptions);
+    await openConnection(next, fresh ? categoryCacheFor(next, portal) : null, lastCategory);
+    status('已使用网站登录状态自动连接，可以直接收藏当前网页。');
+    return;
+  }
+  if (result?.site && !$('site').value) $('site').value = result.site;
+  if (autoConnectHints[result?.status]) status(autoConnectHints[result.status]);
+}
+/** Applies a session change broadcast by the background (website login/logout, renewal, recovery). */
+async function syncFromStorage() {
+  const settings = await chrome.storage.local.get(['connection', 'categoryCache', 'lastCategory']);
+  const next = normalizeConnection(settings.connection);
+  if (!next) {
+    if (connection) { resetConnectionView(); status('NestHub 网站已退出登录，连接已断开；重新登录后会自动连接。'); }
+    return;
+  }
+  if (connecting) return;
+  const previous = connection;
+  if (previous && sameSession(previous, next)) { connection = next; return; }
+  if (previous) sessionNotice = sessionChangedMessage;
+  await openConnection(next, settings.categoryCache, settings.lastCategory);
+  if (!previous) status('已同步网站登录状态，可以直接收藏当前网页。');
+}
+chrome.runtime.onMessage?.addListener(message => {
+  if (message?.type === 'session-updated') syncFromStorage().catch(fail);
+});
 async function init() {
   // Keep the access token unavailable to content scripts.
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   const settings = await chrome.storage.local.get(['connection', 'site', 'floatingEnabled', 'categoryCache', 'lastCategory', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
+  // Unvalidated tokens are no longer persisted; drop the value older versions saved.
+  if (settings.draftToken !== undefined) chrome.storage.local.remove(['draftToken']).catch(() => {});
   const savedTheme = ({ coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' })[settings.theme] || settings.theme;
   const theme = themeNames.includes(savedTheme) ? savedTheme : 'default2';
   applyTheme(theme);
@@ -307,11 +479,7 @@ async function init() {
   $('startupAddress').textContent = settings.connection?.site ? `导航地址：${settings.connection.site}` : '连接导航站点后自动使用该地址。';
   $('floating').checked = settings.floatingEnabled === true;
   $('site').value = settings.connection?.site || settings.site || '';
-  $('token').value = settings.draftToken || '';
-  const sourceTab = new URL(location.href).searchParams.get('sourceTab');
-  const tab = sourceTab && /^\d+$/.test(sourceTab)
-    ? await chrome.tabs.get(Number(sourceTab)).catch(() => null)
-    : (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0];
+  const tab = await collectedTab();
   if (tab?.url && /^https?:\/\//i.test(tab.url)) {
     sourcePageUrl = new URL(tab.url).href;
     sourcePageIcon = tab.favIconUrl && /^https?:\/\//i.test(tab.favIconUrl) && tab.favIconUrl.length <= 1024
@@ -319,16 +487,18 @@ async function init() {
     $('url').value = tab.url;
     $('title').value = (tab.title || tab.url).slice(0, 120);
   }
-  connection = settings.connection;
-  if (connection?.token) {
-    const cache = settings.categoryCache;
-    if (cache?.site === connection.site && cache.token === connection.token && cache.tenant?.id
-      && validCategories(cache.editor?.categoryOptions)) {
-      renderCategories(cache, settings.lastCategory);
-    } else {
-      try { await loadCategories(); } catch (error) { showConnection(); fail(error); }
-    }
-  } else { showConnection(); status('连接你的 NestHub，即可收藏当前网页。'); }
+  const saved = normalizeConnection(settings.connection);
+  if (saved) {
+    await openConnection(saved, settings.categoryCache, settings.lastCategory);
+    const expires = Date.parse(saved.expiresAtUtc ?? '');
+    // Proactive renewal runs in the background; the popup follows through the session-updated broadcast.
+    if (saved.authMode === 'session' && Number.isFinite(expires) && expires - Date.now() < 7 * 86400000)
+      chrome.runtime.sendMessage({ type: 'session-sync' }).catch(() => {});
+  } else {
+    showConnection();
+    status('连接你的 NestHub，即可收藏当前网页。');
+    await autoConnect(tab);
+  }
 }
 init().catch(fail);
 

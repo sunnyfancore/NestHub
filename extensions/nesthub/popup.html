@@ -12,13 +12,16 @@
   <p id="status" role="status" aria-live="polite">正在读取当前网页…</p>
   <form id="connectionForm" hidden>
     <p class="connection-heading">连接你的导航空间</p>
-    <p class="connection-description">填写站点地址与 API 令牌，开始收藏。</p>
+    <p id="connectionHint" class="connection-description">已登录 NestHub 网站时自动同步登录状态，无需复制令牌。</p>
     <label for="site">导航站点地址</label><input id="site" type="text" inputmode="url" placeholder="https://nav.example.com" required>
-    <button id="connectFromSite" type="button" class="settings-save login-connect">使用网站登录状态连接</button>
-    <small>读取此地址下已登录的 NestHub 页面，无需复制令牌。</small>
-    <label for="token">API 令牌</label><input id="token" type="password" placeholder="粘贴从 NestHub 后台复制的令牌" autocomplete="off" spellcheck="false" required>
-    <small>在 NestHub 后台「API 调用说明」中复制令牌，无需填写账号密码。</small>
-    <div class="save-actions"><button class="primary-button" type="submit">验证并连接 <span aria-hidden="true">→</span></button></div>
+    <button id="connectFromSite" type="button" class="settings-save login-connect">使用网站登录状态连接 / 打开网站登录</button>
+    <small>未登录时会打开网站，登录后插件自动完成连接；网站退出登录时同步断开。</small>
+    <details id="manualConnect" class="extra-options">
+      <summary>改用 API 令牌手动连接</summary>
+      <label for="token">API 令牌</label><input id="token" type="password" placeholder="粘贴从 NestHub 后台复制的令牌" autocomplete="off" spellcheck="false">
+      <small>在 NestHub 后台「API 调用说明」中复制令牌；手动令牌不会因网站退出登录而断开。</small>
+      <div class="save-actions"><button class="primary-button" type="submit">验证并连接 <span aria-hidden="true">→</span></button></div>
+    </details>
   </form>
   <form id="saveForm" hidden>
     <div class="collection-fields">
