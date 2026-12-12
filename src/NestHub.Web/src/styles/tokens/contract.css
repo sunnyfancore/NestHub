@@ -16,6 +16,8 @@
     --nh-bg: #f3f5f9;
     --nh-bg-image: none;
     --nh-bg-size: auto;
+    /* Per-layer repeat list; tiled grid canvases (default2, neon) set "repeat" on their grid layers. */
+    --nh-bg-repeat: no-repeat;
     /* Frosted sticky header: translucent canvas + backdrop blur (see search.css). */
     --nh-header-bg: color-mix(in srgb, var(--nh-bg) 80%, transparent);
     --nh-header-border: color-mix(in srgb, var(--nh-border) 80%, transparent);
@@ -95,29 +97,35 @@
     --nh-sidebar-width: 232px;
     --nh-rail-width: 84px;
     --nh-header-height: 64px;
-    --nh-content-max: 1520px;
+    /* Scroll offset for anchors; grows to clear the sticky top bar on tablet/phone (responsive.css). */
+    --nh-scroll-offset: 20px;
+    --nh-content-max: 1420px;
     --nh-content-pad: 32px;
-    --nh-grid-min: 210px;
+    --nh-grid-min: 228px;
     --nh-grid-gap: 14px;
     --nh-card-pad: 12px 14px;
-    --nh-card-min-height: 64px;
-    --nh-icon-box: 40px;
+    --nh-card-min-height: 70px;
+    --nh-icon-box: 42px;
     --nh-icon-img: 24px;
-    --nh-icon-radius: 10px;
+    --nh-icon-radius: 11px;
+    /* Hero search */
+    --nh-hero-max: 760px;
+    --nh-search-height: 54px;
+    --nh-search-radius: 16px;
     /* Neutral tile behind favicons; font icons use --nh-accent-soft. */
     --nh-icon-tile: color-mix(in srgb, var(--nh-text) 4%, var(--nh-surface));
 
     /*
-     * Sections are frameless by default: cards sit directly on the canvas. The padding and the
-     * equal negative margin form an invisible gutter, so paint containment (content-visibility)
-     * never clips card hover shadows or focus rings. Framed skins set bg/border/shadow and a
-     * zero margin with real padding.
+     * Sections are elevated panels on the canvas (classic NestHub). The real padding doubles as
+     * the gutter that keeps paint containment (content-visibility) from clipping card hover
+     * shadows or focus rings. A skin may go frameless with a transparent bg/border and an equal
+     * negative margin.
      */
-    --nh-section-bg: transparent;
-    --nh-section-border: transparent;
-    --nh-section-shadow: none;
-    --nh-section-pad: 8px 14px 24px;
-    --nh-section-margin: -8px -14px -24px;
+    --nh-section-bg: var(--nh-surface);
+    --nh-section-border: var(--nh-border);
+    --nh-section-shadow: var(--nh-shadow-1);
+    --nh-section-pad: 22px 24px 24px;
+    --nh-section-margin: 0;
 
     /* Legacy aliases (--p-*) for components not yet migrated. */
     --p-bg: var(--nh-bg);

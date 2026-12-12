@@ -91,7 +91,7 @@ async function submit() {
 onMounted(load)
 
 const segmentClass = (active: boolean) => cn(
-  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+  'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 sm:h-7 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
   active
     ? 'bg-[var(--ui-bg)] text-[var(--ui-text)] shadow-[0_1px_2px_rgba(17,32,30,0.08),0_0_0_1px_var(--ui-border)]'
     : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
@@ -117,13 +117,13 @@ const segmentClass = (active: boolean) => cn(
             <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
               <Monitor class="size-3.5" aria-hidden="true" />PC 主题
             </span>
-            <UiSelect v-model="form.themeName" :options="themeOptions" aria-label="PC 主题" placeholder="选择 PC 主题" />
+            <UiSelect v-model="form.themeName" :options="themeOptions" aria-label="PC 主题" placeholder="选择 PC 主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
           </label>
           <label class="grid min-w-0 gap-1.5">
             <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
               <Smartphone class="size-3.5" aria-hidden="true" />手机主题
             </span>
-            <UiSelect v-model="form.mobileThemeName" :options="themeOptions" aria-label="手机主题" placeholder="选择手机主题" />
+            <UiSelect v-model="form.mobileThemeName" :options="themeOptions" aria-label="手机主题" placeholder="选择手机主题" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
           </label>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
@@ -131,19 +131,19 @@ const segmentClass = (active: boolean) => cn(
           <UiBadge v-else variant="success">
             <Check class="size-3" aria-hidden="true" />已同步
           </UiBadge>
-          <UiButton variant="primary" :loading="saving" @click="submit">
+          <UiButton variant="primary" class="h-10 sm:h-9" :loading="saving" @click="submit">
             <Save v-if="!saving" class="size-4" aria-hidden="true" />保存设置
           </UiButton>
         </div>
       </section>
 
       <!-- Gallery header -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
           <h2 class="text-base font-semibold text-[var(--ui-text)]">主题库</h2>
           <p class="mt-0.5 text-[13px] text-[var(--ui-text-subtle)]">共 {{ themes.length }} 款主题，缩略图实时使用主题配色渲染，点击可在新窗口预览。</p>
         </div>
-        <div class="inline-flex items-center gap-0.5 rounded-lg bg-[var(--ui-subtle)] p-0.5 ring-1 ring-inset ring-[var(--ui-border)]" role="group" aria-label="预览配色">
+        <div class="grid shrink-0 grid-cols-2 items-center gap-0.5 rounded-lg bg-[var(--ui-subtle)] p-0.5 ring-1 ring-inset ring-[var(--ui-border)] sm:inline-flex" role="group" aria-label="预览配色">
           <button type="button" :class="segmentClass(previewScheme === 'light')" :aria-pressed="previewScheme === 'light'" @click="previewScheme = 'light'">
             <Sun class="size-3.5" aria-hidden="true" />浅色
           </button>
@@ -231,13 +231,14 @@ const segmentClass = (active: boolean) => cn(
               </UiBadge>
             </div>
             <p class="line-clamp-2 text-[13px] leading-relaxed text-[var(--ui-text-muted)]">{{ theme.description }}</p>
-            <div class="mt-auto flex flex-wrap gap-2 border-t border-[var(--ui-border)] pt-3">
-              <UiButton size="xs" variant="ghost" @click="previewTheme(theme.name)">
+            <div class="mt-auto grid grid-cols-3 gap-2 border-t border-[var(--ui-border)] pt-3 sm:flex sm:flex-wrap">
+              <UiButton size="xs" variant="ghost" class="h-10 sm:h-7" @click="previewTheme(theme.name)">
                 <Eye class="size-3.5" aria-hidden="true" />预览
               </UiButton>
-              <div class="ml-auto flex flex-wrap gap-2">
+              <div class="contents sm:ml-auto sm:flex sm:flex-wrap sm:gap-2">
                 <UiButton
                   size="xs"
+                  class="h-10 sm:h-7"
                   :variant="form.themeName === theme.name ? 'secondary' : 'outline'"
                   :disabled="form.themeName === theme.name"
                   @click="form.themeName = theme.name"
@@ -247,6 +248,7 @@ const segmentClass = (active: boolean) => cn(
                 </UiButton>
                 <UiButton
                   size="xs"
+                  class="h-10 sm:h-7"
                   :variant="form.mobileThemeName === theme.name ? 'secondary' : 'outline'"
                   :disabled="form.mobileThemeName === theme.name"
                   @click="form.mobileThemeName = theme.name"
@@ -278,6 +280,7 @@ const segmentClass = (active: boolean) => cn(
   background-color: var(--nh-bg);
   background-image: var(--nh-bg-image);
   background-size: var(--nh-bg-size, auto);
+  background-repeat: var(--nh-bg-repeat, no-repeat);
   color: var(--nh-text);
   text-align: left;
 }
@@ -296,6 +299,14 @@ const segmentClass = (active: boolean) => cn(
   padding: 10px 8px;
   border-right: 1px solid var(--nh-sidebar-border);
   background: var(--nh-sidebar-bg);
+}
+
+/* default2: classic floating sidebar panel. */
+.theme-preview[data-portal-theme="default2"] .theme-preview__sidebar {
+  margin: 6px 0 6px 6px;
+  border: 1px solid var(--nh-border);
+  border-radius: 8px;
+  box-shadow: var(--nh-shadow-2);
 }
 
 .theme-preview__brand {
@@ -381,25 +392,28 @@ const segmentClass = (active: boolean) => cn(
 .theme-preview__top {
   display: flex;
   justify-content: center;
+  padding: 4px 0 2px;
 }
 
+/* Hero search: raised bar with the solid accent "搜索" button. */
 .theme-preview__search {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  width: 68%;
-  height: 16px;
-  padding: 0 4px;
+  width: 72%;
+  height: 18px;
+  padding: 0 2px;
   border: 1px solid var(--nh-border);
-  border-radius: calc(var(--nh-radius-control) / 2);
-  background: var(--nh-surface);
+  border-radius: calc(var(--nh-search-radius, 16px) / 2.6);
+  background: var(--nh-surface-raised);
+  box-shadow: var(--nh-shadow-2);
 }
 
 .theme-preview__search i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--nh-accent-ink);
+  width: 16px;
+  height: 12px;
+  border-radius: calc(var(--nh-search-radius, 16px) / 3.4);
+  background: var(--nh-accent);
 }
 
 .theme-preview__content {
@@ -409,16 +423,14 @@ const segmentClass = (active: boolean) => cn(
   min-width: 0;
 }
 
+/* Boxed category panel with a ruled heading, matching the portal sections. */
 .theme-preview__section {
   display: block;
-  padding: 2px 0;
-}
-
-.theme-preview[data-portal-theme="directory"] .theme-preview__section {
-  padding: 6px;
-  border: 1px solid var(--nh-border);
-  border-radius: calc(var(--nh-radius-section) / 2);
-  background: var(--nh-surface);
+  padding: 5px 6px 6px;
+  border: 1px solid var(--nh-section-border);
+  border-radius: calc(var(--nh-radius-section) / 2.5);
+  background: var(--nh-section-bg);
+  box-shadow: var(--nh-section-shadow);
 }
 
 .theme-preview__heading {
@@ -426,9 +438,10 @@ const segmentClass = (active: boolean) => cn(
   width: 30%;
   height: 5px;
   margin-bottom: 5px;
-  border-radius: 3px;
-  background: var(--nh-text);
-  opacity: 0.75;
+  border-left: 2px solid var(--nh-accent);
+  border-radius: 1px 3px 3px 1px;
+  background: color-mix(in srgb, var(--nh-text) 75%, transparent);
+  box-shadow: 0 4px 0 -3px var(--nh-border);
 }
 
 .theme-preview__grid {
@@ -504,12 +517,6 @@ const segmentClass = (active: boolean) => cn(
   display: block;
 }
 
-.theme-preview[data-portal-nav="groups"] .theme-preview__section {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
 .theme-preview[data-portal-nav="groups"] .theme-preview__link {
   height: 18px;
 }
@@ -530,18 +537,11 @@ const segmentClass = (active: boolean) => cn(
 
 .theme-preview[data-portal-nav="index"] .theme-preview__search {
   height: 20px;
-  border-radius: 999px;
-  box-shadow: var(--nh-shadow-2);
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__section {
-  padding: 0;
-  border: 0;
-  background: transparent;
 }
 
 .theme-preview[data-portal-nav="index"] .theme-preview__heading {
   margin-inline: auto;
+  border-left: 0;
 }
 
 .theme-preview[data-portal-nav="index"] .theme-preview__grid {

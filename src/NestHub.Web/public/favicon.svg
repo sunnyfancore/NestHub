@@ -1,14 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NestHub navigation">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="NestHub">
   <defs>
-    <linearGradient id="bg" x1="12" y1="8" x2="52" y2="58" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ff6269"/>
-      <stop offset="1" stop-color="#ef3f4b"/>
+    <linearGradient id="nh-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="52%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#1e3a5f"/>
+    </linearGradient>
+    <radialGradient id="nh-glow" cx="20" cy="14" r="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nh-star" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ccfbf1"/>
+    </linearGradient>
+    <linearGradient id="nh-rim" x1="32" y1="1" x2="32" y2="63" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
-  <circle cx="32" cy="32" r="19" fill="none" stroke="#fff" stroke-width="5"/>
-  <path fill="#fff" d="M41.6 18.9 35 39.5a3.2 3.2 0 0 1-2 2l-10.6 3.6a2.1 2.1 0 0 1-2.7-2.7L23.3 32a3.2 3.2 0 0 1 2-2l20.6-6.7a1.8 1.8 0 0 1 2.3 2.3z"/>
-  <path fill="#ff4d55" d="m31.1 33.1 6.5-8.7-8.7 6.5a3 3 0 0 0-.6 4.2 3 3 0 0 0 4.2.6z"/>
-  <circle cx="32" cy="32" r="3.8" fill="#fff"/>
-  <circle cx="48" cy="16" r="3.2" fill="#fff" opacity=".9"/>
+  <!-- Squircle canvas with subtle top glow and hairline inner rim -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#nh-bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#nh-glow)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#nh-rim)" stroke-width="1.5"/>
+  <!-- Outer hub orbit ring (subtle open arc for modern motion) -->
+  <path
+    d="M46.8 21.8A18.2 18.2 0 1 1 42.2 17.2"
+    stroke="#ffffff"
+    stroke-opacity="0.32"
+    stroke-width="2.6"
+    stroke-linecap="round"
+  />
+  <!-- Luminous beacon dot on orbit -->
+  <circle cx="46.2" cy="17.8" r="3.1" fill="#99f6e4"/>
+  <!-- Centered 4-point navigation star / compass hub -->
+  <path
+    d="M32 14.5L36.2 27.8L49.5 32L36.2 36.2L32 49.5L27.8 36.2L14.5 32L27.8 27.8L32 14.5Z"
+    fill="url(#nh-star)"
+  />
+  <!-- Precision inner core -->
+  <circle cx="32" cy="32" r="3.4" fill="#0f766e"/>
 </svg>

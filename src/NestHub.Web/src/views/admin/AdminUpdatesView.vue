@@ -233,7 +233,7 @@ function stepStyle(index: number) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-5 text-sm text-[var(--ui-text)]">
+  <div class="mx-auto w-full min-w-0 max-w-5xl wrap-anywhere space-y-5 text-sm text-[var(--ui-text)]">
     <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">应用更新</h1>
     <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs space-y-4 p-4 sm:p-6">
       <header class="flex flex-wrap items-center justify-between gap-2">
@@ -254,7 +254,7 @@ function stepStyle(index: number) {
       <p v-if="info?.publishedAt" class="text-xs text-[var(--ui-text-muted)]">最近发布于 {{ new Date(info.publishedAt).toLocaleString('zh-CN') }}</p>
       <UiAlert v-if="info && !info.updateEnabled" title="后台更新尚未启用" variant="warning"
         :description="info.disabledReason || '当前运行容器缺少更新配置。请按下方说明补齐 Compose 并重新创建容器，单独下载应用包不会启用此功能。'" />
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap max-md:[&>button]:min-h-10">
         <UiButton :loading="checking" :disabled="updating" @click="check(true)"><RefreshCw v-if="!checking" class="size-4" />检查更新</UiButton>
         <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking || networkBusy" @click="apply">
           <Download v-if="!updating" class="size-4" />{{ info && !info.updateEnabled ? '需先配置更新服务' : updating ? '更新中' : '更新到最新版' }}
@@ -300,22 +300,22 @@ function stepStyle(index: number) {
       </header>
       <fieldset :disabled="networkDisabled" class="min-w-0 space-y-4">
         <legend class="mb-2 font-medium">应用包加速</legend>
-        <div class="flex flex-wrap gap-2">
-          <UiButton v-for="preset in networkPresets" :key="preset.label" size="sm" class="rounded-full"
+        <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <UiButton v-for="preset in networkPresets" :key="preset.label" size="sm" class="min-w-0 rounded-full max-md:min-h-10"
             :variant="network.mirrorUrl === preset.url ? 'primary' : 'outline'" :aria-pressed="network.mirrorUrl === preset.url"
             @click="network.mirrorUrl = preset.url">{{ preset.label }}</UiButton>
         </div>
         <div class="space-y-2">
           <label for="update-mirror" class="block font-medium">自定义加速地址</label>
-          <UiInput id="update-mirror" v-model="network.mirrorUrl" placeholder="https://加速服务地址，留空为直连" autocomplete="off" />
+          <UiInput class="min-w-0 max-sm:h-11 max-sm:text-base" id="update-mirror" v-model="network.mirrorUrl" placeholder="https://加速服务地址，留空为直连" autocomplete="off" />
           <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">第三方服务仅加速清单和 ZIP，不代理 GitHub API。请先测试可用性，所有应用包仍校验 SHA-256。</p>
         </div>
         <div class="space-y-2">
           <label for="update-proxy" class="block font-medium">服务器网络代理（可选）</label>
-          <UiInput id="update-proxy" v-model="network.proxyUrl" placeholder="http://192.168.1.10:7890 或 socks5://192.168.1.10:1080" autocomplete="off" />
+          <UiInput class="min-w-0 max-sm:h-11 max-sm:text-base" id="update-proxy" v-model="network.proxyUrl" placeholder="http://192.168.1.10:7890 或 socks5://192.168.1.10:1080" autocomplete="off" />
           <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">Clash / Mihomo 常用 HTTP 7890、SOCKS5 7891，V2Ray 常用 SOCKS5 1080。请填写服务器能访问的代理 IP，容器内 127.0.0.1 指向容器自身。留空使用服务器默认网络。</p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap max-md:[&>button]:min-h-10">
           <UiButton :loading="networkBusy" @click="configureNetwork(true)"><Wifi v-if="!networkBusy" class="size-4" />测试连接</UiButton>
           <UiButton variant="primary" :loading="networkBusy" @click="configureNetwork(false)"><Save v-if="!networkBusy" class="size-4" />保存下载设置</UiButton>
         </div>
@@ -324,7 +324,7 @@ function stepStyle(index: number) {
     </section>
 
     <details class="group rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-4 sm:p-6" :open="!!info && !info.updateEnabled">
-      <summary class="-m-1.5 flex cursor-pointer list-none select-none items-center gap-2.5 rounded-lg p-1.5 text-base font-semibold outline-none transition-colors hover:text-[var(--ui-accent)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] [&::-webkit-details-marker]:hidden">
+      <summary class="-m-1.5 flex max-sm:min-h-10 cursor-pointer list-none select-none items-center gap-2.5 rounded-lg p-1.5 text-base font-semibold outline-none transition-colors hover:text-[var(--ui-accent)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] [&::-webkit-details-marker]:hidden">
         <span class="grid size-6 shrink-0 place-items-center rounded-md bg-[var(--ui-subtle)] text-[var(--ui-text-subtle)] transition-colors group-hover:text-[var(--ui-accent)]">
           <ChevronRight class="size-4 transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />
         </span>
@@ -334,16 +334,16 @@ function stepStyle(index: number) {
         <h3 class="font-semibold text-[var(--ui-text)]">首次启用后台更新</h3>
         <p>后台下载应用包、校验并重启应用。数据库、上传文件和配置保持在挂载目录中，新版本启动失败会自动恢复旧版本。</p>
         <div class="rounded-xl bg-[var(--ui-subtle)] p-4">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span class="font-medium">Docker Compose</span>
-            <UiButton size="sm" @click="copyConfig"><Copy class="size-4" />复制配置</UiButton>
+            <UiButton class="max-md:min-h-10" size="sm" @click="copyConfig"><Copy class="size-4" />复制配置</UiButton>
           </div>
           <pre class="overflow-x-auto text-xs leading-6 text-[var(--ui-text)]"><code>{{ composeConfig }}</code></pre>
         </div>
         <p>旧版首次需要更新一次基础镜像，安装应用启动器。之后日常更新无需 Docker socket、Watchtower 或额外更新容器。</p>
         <p>上方下载网络设置保存在 AppData/updates/network.json，优先于环境变量，随数据挂载保留。</p>
         <p>挂载目录需要允许容器用户（UID 1654）写入。应用版本保存在 AppData/updates，重建容器后仍会使用已更新版本。运行环境大版本升级时仍需更新基础镜像。</p>
-        <a class="inline-flex items-center gap-1 text-[var(--ui-accent)] hover:underline" href="https://github.com/sunnyfancore/NestHub/blob/main/docs/docker-deployment.md" target="_blank" rel="noopener noreferrer">查看完整部署说明<ExternalLink class="size-4" /></a>
+        <a class="inline-flex max-sm:min-h-10 items-center gap-1 text-[var(--ui-accent)] hover:underline" href="https://github.com/sunnyfancore/NestHub/blob/main/docs/docker-deployment.md" target="_blank" rel="noopener noreferrer">查看完整部署说明<ExternalLink class="size-4" /></a>
       </div>
     </details>
   </div>

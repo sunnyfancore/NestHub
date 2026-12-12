@@ -81,17 +81,17 @@ function isLoading(key: 'html' | 'json') {
 </script>
 
 <template>
-  <div class="mx-auto grid w-full max-w-4xl gap-5">
+  <div class="mx-auto grid w-full min-w-0 max-w-4xl grid-cols-1 gap-4 sm:gap-5">
     <header>
       <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">数据备份</h1>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">将导航数据导出到本地，用于浏览器书签同步、备份归档或迁移。</p>
     </header>
 
-    <div class="grid gap-4 md:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <section
         v-for="item in exports"
         :key="item.key"
-        class="flex flex-col rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-5 shadow-[0_1px_2px_rgba(17,32,30,0.04)] transition-[border-color,box-shadow] duration-200 hover:border-[var(--ui-border-strong)] hover:shadow-[0_10px_28px_-18px_rgba(17,32,30,0.3)] sm:p-6"
+        class="flex min-w-0 flex-col rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 shadow-[0_1px_2px_rgba(17,32,30,0.04)] transition-[border-color,box-shadow] duration-200 hover:border-[var(--ui-border-strong)] hover:shadow-[0_10px_28px_-18px_rgba(17,32,30,0.3)] sm:p-6"
         :aria-labelledby="`backup-${item.key}-title`"
       >
         <span
@@ -104,16 +104,17 @@ function isLoading(key: 'html' | 'json') {
         </span>
         <h2 :id="`backup-${item.key}-title`" class="mt-4 text-[15px] font-semibold text-[var(--ui-text)]">{{ item.title }}</h2>
         <p class="mt-1.5 text-[13px] leading-relaxed text-[var(--ui-text-muted)]">{{ item.description }}</p>
-        <ul class="mt-4 grid gap-1.5">
+        <ul class="my-4 grid gap-1.5">
           <li v-for="feature in item.features" :key="feature" class="flex items-center gap-2 text-xs text-[var(--ui-text-muted)]">
             <Check class="size-3.5 shrink-0 text-[var(--ui-success)]" aria-hidden="true" />{{ feature }}
           </li>
         </ul>
-        <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ui-border)] pt-4 md:mt-auto">
-          <code class="min-w-0 truncate rounded-md bg-[var(--ui-subtle)] px-2 py-1 font-mono text-[11px] text-[var(--ui-text-subtle)]">{{ item.file }}</code>
+        <div class="mt-auto flex flex-col gap-3 border-t border-[var(--ui-border)] pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <code class="min-w-0 self-start break-all sm:self-auto rounded-md bg-[var(--ui-subtle)] px-2 py-1 font-mono text-[11px] text-[var(--ui-text-subtle)]">{{ item.file }}</code>
           <UiButton
             :variant="item.key === 'html' ? 'primary' : 'outline'"
             size="sm"
+            class="max-md:min-h-10"
             :loading="isLoading(item.key)"
             @click="runExport(item.key)"
           >

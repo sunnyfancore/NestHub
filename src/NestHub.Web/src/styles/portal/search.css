@@ -1,34 +1,9 @@
 /*
- * Sticky frosted header: [hamburger] | [search] | [view toggle + tools].
- * Desktop is a 3-column grid that keeps the search optically centred; <= 1160px collapses
- * to hamburger + search + tools, <= 760px stacks the search on its own row (responsive.css).
+ * Hero search: quick engine tabs above a tall, raised search bar with a solid "搜索" button,
+ * centred in the content column. Also the hamburger and the 我的 / 公共 view toggle that live
+ * in the top bar (layout.css). Phone sizing lives in responsive.css.
  */
 @layer nh.components {
-  .portal-searchbar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 620px) minmax(max-content, 1fr);
-    flex-shrink: 0;
-    align-items: center;
-    gap: 16px;
-    height: var(--nh-header-height);
-    padding: 0 var(--nh-content-pad);
-    border-bottom: 1px solid var(--nh-header-border);
-    background: var(--nh-header-bg);
-    -webkit-backdrop-filter: blur(14px) saturate(1.5);
-    backdrop-filter: blur(14px) saturate(1.5);
-  }
-
-  .portal-header-left {
-    display: flex;
-    align-items: center;
-    justify-self: start;
-    gap: 10px;
-    min-width: 0;
-  }
-
   .portal-hamburger {
     display: none;
     place-items: center;
@@ -52,7 +27,100 @@
     color: var(--nh-accent-ink);
   }
 
+  /* ── Hero ── */
+  .portal-hero {
+    position: relative;
+    /* Above the sections so the suggest / engine menus overlay them. */
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: 100%;
+    max-width: var(--nh-hero-max);
+    margin: 4px auto 8px;
+  }
+
+  /* ── Quick engine tabs ── */
+  .portal-engine-tabs {
+    position: relative;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .portal-engine-scroll {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .portal-engine-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-shrink: 0;
+    height: 32px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: var(--nh-radius-pill);
+    background: transparent;
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 550;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-engine-tab :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    font-size: 12px;
+    opacity: 0.75;
+  }
+
+  /* Anchor for the "更多" dropdown (.portal-engine-menu, menus.css). */
+  .portal-engine-more {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .portal-engine-tab:hover,
+  .portal-engine-tab[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--nh-text) 6%, transparent);
+    color: var(--nh-text);
+  }
+
+  .portal-engine-tab.is-active {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 22%, transparent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-weight: 650;
+  }
+
+  .portal-engine-tab:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+
+  /* ── Search bar ── */
   .portal-searchbar__inner {
+    position: relative;
     width: 100%;
     min-width: 0;
   }
@@ -62,11 +130,14 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    height: 42px;
+    height: var(--nh-search-height);
     border: 1px solid var(--nh-border);
-    border-radius: var(--nh-radius-control);
-    background: var(--nh-surface);
-    box-shadow: var(--nh-shadow-1);
+    border-radius: var(--nh-search-radius);
+    background: var(--nh-surface-raised);
+    box-shadow:
+      0 1px 2px rgb(16 24 40 / 0.04),
+      0 8px 24px -10px color-mix(in srgb, var(--nh-accent) 22%, rgb(16 24 40 / 0.2)),
+      0 18px 40px -24px rgb(16 24 40 / 0.18);
     transition:
       border-color var(--nh-dur-base) var(--nh-ease),
       box-shadow var(--nh-dur-base) var(--nh-ease),
@@ -79,41 +150,25 @@
 
   .portal-search-shell:focus-within {
     border-color: var(--nh-accent-ink);
-    background: var(--nh-surface-raised);
     box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent),
-      var(--nh-shadow-2);
+      0 0 0 4px color-mix(in srgb, var(--nh-accent-ink) 14%, transparent),
+      0 12px 32px -12px color-mix(in srgb, var(--nh-accent) 34%, transparent);
   }
 
-  .portal-search-engine-btn {
-    display: flex;
+  .portal-search-leading {
+    display: inline-grid;
+    place-items: center;
     flex-shrink: 0;
-    align-items: center;
-    gap: 5px;
-    height: calc(100% - 10px);
-    margin-left: 5px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: calc(var(--nh-radius-control) - 4px);
-    background: var(--nh-surface-sunken);
-    color: var(--nh-text-secondary);
-    font-size: 13px;
-    font-weight: 650;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      background-color var(--nh-dur-fast) var(--nh-ease),
-      color var(--nh-dur-fast) var(--nh-ease);
+    width: 22px;
+    margin-left: 18px;
+    color: var(--nh-text-muted);
+    font-size: 18px;
+    pointer-events: none;
+    transition: color var(--nh-dur-fast) var(--nh-ease);
   }
 
-  .portal-search-engine-btn:hover,
-  .portal-search-engine-btn[aria-expanded="true"] {
-    background: var(--nh-accent-soft);
+  .portal-search-shell:focus-within .portal-search-leading {
     color: var(--nh-accent-ink);
-  }
-
-  .portal-search-engine-btn .ui-icon {
-    opacity: 0.7;
   }
 
   .portal-search-field {
@@ -126,7 +181,7 @@
     background: transparent;
     color: var(--nh-text);
     font: inherit;
-    font-size: 14.5px;
+    font-size: 15.5px;
   }
 
   .portal-search-field::placeholder {
@@ -138,85 +193,81 @@
     outline: none;
   }
 
-  /* "/" shortcut hint; hidden while typing/focused and on phones. */
+  /* "/" shortcut hint; hidden while focused and on phones. */
   .portal-search-kbd {
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    min-width: 22px;
-    height: 22px;
-    margin-right: 2px;
-    padding: 0 6px;
+    min-width: 24px;
+    height: 24px;
+    margin-right: 4px;
+    padding: 0 7px;
     border: 1px solid var(--nh-border-strong);
     border-bottom-width: 2px;
     border-radius: 6px;
     background: var(--nh-surface-sunken);
     color: var(--nh-text-muted);
     font-family: var(--nh-font-mono);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1;
     pointer-events: none;
     user-select: none;
-    transition: opacity var(--nh-dur-fast) var(--nh-ease);
   }
 
   .portal-search-shell:focus-within .portal-search-kbd {
     display: none;
   }
 
+  /* Solid accent submit, inset 6px inside the bar. */
   .portal-search-submit {
-    display: grid;
+    display: inline-flex;
     flex-shrink: 0;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    margin-right: 4px;
-    padding: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 84px;
+    height: calc(var(--nh-search-height) - 14px);
+    margin: 6px;
+    padding: 0 18px;
     border: 0;
-    border-radius: calc(var(--nh-radius-control) - 4px);
-    background: transparent;
-    color: var(--nh-text-muted);
-    font-size: 16px;
-    cursor: pointer;
-    transition:
-      background-color var(--nh-dur-fast) var(--nh-ease),
-      color var(--nh-dur-fast) var(--nh-ease);
-  }
-
-  .portal-search-submit:hover,
-  .portal-search-shell:focus-within .portal-search-submit {
+    border-radius: calc(var(--nh-search-radius) - 5px);
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--nh-accent) 60%, transparent);
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-search-submit :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    font-size: 16px;
   }
 
   .portal-search-submit:hover {
     background: var(--nh-accent-hover);
+    box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--nh-accent) 70%, transparent);
   }
 
-  :is(.portal-hamburger, .portal-search-engine-btn, .portal-search-submit):focus-visible {
+  .portal-search-submit:active {
+    transform: translateY(1px);
+  }
+
+  :is(.portal-hamburger, .portal-search-submit):focus-visible {
     outline: 2px solid var(--nh-focus);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 
-  /* ── Right slot: view toggle + tool cluster ── */
-  .portal-header-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    justify-self: end;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .portal-header-tools {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  /* ── 我的 / 公共 segmented toggle ── */
+  /* ── 我的视图 / 公共视图 segmented toggle ── */
   .portal-viewbar {
     display: flex;
     flex-shrink: 0;
@@ -224,16 +275,18 @@
 
   .portal-view-toggle {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 2px;
-    height: 34px;
+    height: 38px;
+    margin: 0;
     padding: 3px;
     border: 1px solid var(--nh-border);
     border-radius: var(--nh-radius-pill);
     background: var(--nh-surface-sunken);
     color: var(--nh-text-muted);
     font: inherit;
-    font-size: 12.5px;
+    font-size: 13px;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -242,7 +295,7 @@
     display: inline-flex;
     align-items: center;
     height: 100%;
-    padding: 0 11px;
+    padding: 0 13px;
     border-radius: var(--nh-radius-pill);
     font-weight: 550;
     line-height: 1;

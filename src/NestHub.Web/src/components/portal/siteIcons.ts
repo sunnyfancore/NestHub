@@ -3,7 +3,7 @@ import axios from 'axios'
 const discoveries = new Map<string, Promise<string[]>>()
 const waiting: Array<() => void> = []
 let active = 0
-const SUCCESS_KEY = 'nesthub.icon-success.v3'
+const SUCCESS_KEY = 'nesthub.icon-success.v4'
 const successes = new Map<string, { source: string; expires: number }>()
 const failures = new Map<string, number>()
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -90,13 +90,17 @@ export function safeIconSource(source: string): string {
   } catch { return '' }
 }
 
-function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase()
+export function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
   return (
+    !host ||
+    !host.includes('.') ||
     host === 'localhost' ||
+    host === '::1' ||
     host.endsWith('.local') ||
     host.endsWith('.lan') ||
     host.endsWith('.internal') ||
+    /^(?:fc|fd|fe80:)/i.test(host) ||
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
@@ -109,11 +113,10 @@ export function serviceSiteIcons(url: string): string[] {
     const site = new URL(url)
     if (!['http:', 'https:'].includes(site.protocol) || site.username || site.password) return []
     if (isPrivateHost(site.hostname)) return []
+    // Google faviconV2 returns a detectable 16x16 default globe when requesting size=64 for unknown/intranet domains,
+    // unlike favicon.im / favicon.png.pub / duckduckgo which return indistinguishable 64x64 generic globes.
     return [
-      `https://favicon.im/${encodeURIComponent(site.hostname)}?larger=true`,
       `https://t0.gstatic.cn/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=64&url=${encodeURIComponent(site.origin)}`,
-      `https://favicon.png.pub/v1/${btoa(site.host)}`,
-      `https://icons.duckduckgo.com/ip3/${site.hostname}.ico`,
     ]
   } catch { return [] }
 }

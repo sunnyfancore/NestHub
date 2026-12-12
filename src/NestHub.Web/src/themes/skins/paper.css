@@ -31,13 +31,41 @@
     box-shadow: inset 3px 0 0 var(--nh-sidebar-active-text);
   }
 
+  :root[data-portal-theme="paper"] .portal-page {
+    --nh-search-radius: 8px;
+  }
+
   :root[data-portal-theme="paper"] .portal-search-shell {
-    box-shadow: none;
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent), 0 10px 24px -16px rgb(60 40 20 / 0.35);
+  }
+
+  :root[data-portal-theme="paper"] .portal-section {
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent);
   }
 
   :root[data-portal-theme="paper"] .portal-section__head {
-    padding-bottom: 10px;
+    padding-bottom: 12px;
     border-bottom: 3px double var(--nh-border-strong);
+  }
+
+  /* Ledger rule replaces the accent bar. */
+  :root[data-portal-theme="paper"] .portal-section__title::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="paper"] :is(.portal-tool-btn, .portal-search-submit) {
+    border-radius: 4px;
+  }
+
+  :root[data-portal-theme="paper"] .portal-engine-tab {
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+
+  :root[data-portal-theme="paper"] .portal-engine-tab.is-active {
+    border-color: transparent;
+    border-bottom-color: var(--nh-accent-ink);
+    background: transparent;
   }
 
   :root[data-portal-theme="paper"] .portal-section__icon {
@@ -66,10 +94,6 @@
   :root[data-portal-theme="paper"] .portal-child-tab.is-active {
     border-bottom-color: var(--nh-accent-ink);
     background: transparent;
-  }
-
-  :root[data-portal-theme="paper"] .portal-card {
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent);
   }
 
   :root[data-portal-theme="paper"] .portal-card__icon {

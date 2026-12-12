@@ -222,6 +222,17 @@ const sections = computed(() => allSections.filter(section => !section.superAdmi
 
 const normalizedPath = computed(() => route.path.replace(/\/+$/, '') || '/')
 
+const mobileBottomTabs: NavItem[] = [
+  { label: '概览', to: '/admin', icon: LayoutDashboard },
+  { label: '分类', to: '/admin/categories', icon: FolderTree },
+  { label: '链接', to: '/admin/links', icon: Link2 },
+  { label: '主题', to: '/admin/themes', icon: Palette },
+]
+
+const isOtherMobileRoute = computed(() =>
+  !mobileBottomTabs.some(tab => tab.to === normalizedPath.value),
+)
+
 function isActive(to: string) {
   return normalizedPath.value === to
 }
@@ -352,7 +363,7 @@ const menuItemClass =
               :aria-label="isCollapsed ? item.label : undefined"
               :aria-current="isActive(item.to) ? 'page' : undefined"
               :class="cn(
-                'group relative flex h-9 items-center gap-3 rounded-lg text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+                'group relative flex h-11 items-center gap-3 rounded-lg text-[13.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:h-9 lg:text-[13px]',
                 isCollapsed ? 'justify-center px-0' : 'px-2.5',
                 isActive(item.to)
                   ? 'bg-[#2dd4bf]/[0.13] text-white shadow-[inset_0_0_0_1px_rgba(45,212,191,0.18)]'
@@ -403,7 +414,7 @@ const menuItemClass =
     <!-- Main column: one scroll container so the translucent topbar floats over content. -->
     <div ref="adminContentRef" class="admin-scroll relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
       <header
-        class="sticky top-0 z-30 flex h-15 shrink-0 items-center gap-3 border-b border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-canvas)_82%,transparent)] px-4 backdrop-blur-md backdrop-saturate-150 sm:px-6 lg:px-8"
+        class="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-canvas)_84%,transparent)] px-3.5 backdrop-blur-md backdrop-saturate-150 sm:px-6 lg:h-15 lg:px-8"
       >
         <button
           ref="menuButtonRef"
@@ -508,12 +519,63 @@ const menuItemClass =
         </div>
       </header>
 
-      <main class="admin-content flex flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+      <main class="admin-content flex flex-1 flex-col px-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:py-8">
         <div class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col">
           <RouterView />
         </div>
       </main>
     </div>
+
+    <!-- Mobile & Tablet bottom tab bar -->
+    <nav
+      aria-label="后台快捷导航"
+      class="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-bg)_92%,transparent)] pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.08)] backdrop-blur-lg backdrop-saturate-150 lg:hidden"
+    >
+      <div class="grid h-15 grid-cols-5 items-stretch px-1">
+        <RouterLink
+          v-for="tab in mobileBottomTabs"
+          :key="tab.to"
+          :to="tab.to"
+          :aria-current="isActive(tab.to) ? 'page' : undefined"
+          :class="cn(
+            'flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+            isActive(tab.to) ? 'text-[var(--ui-accent)] font-semibold' : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
+          )"
+        >
+          <span
+            :class="cn(
+              'grid h-7 w-11 place-items-center rounded-full transition-colors',
+              isActive(tab.to) ? 'bg-[var(--ui-accent-soft)]' : 'bg-transparent',
+            )"
+          >
+            <component :is="tab.icon" class="size-[18px]" :stroke-width="isActive(tab.to) ? 2.2 : 1.85" aria-hidden="true" />
+          </span>
+          <span class="leading-none">{{ tab.label }}</span>
+        </RouterLink>
+
+        <button
+          type="button"
+          aria-label="更多菜单"
+          aria-controls="admin-navigation"
+          :aria-expanded="sidebarOpen"
+          :class="cn(
+            'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+            sidebarOpen || isOtherMobileRoute ? 'text-[var(--ui-accent)] font-semibold' : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
+          )"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          <span
+            :class="cn(
+              'grid h-7 w-11 place-items-center rounded-full transition-colors',
+              sidebarOpen || isOtherMobileRoute ? 'bg-[var(--ui-accent-soft)]' : 'bg-transparent',
+            )"
+          >
+            <Menu class="size-[18px]" :stroke-width="sidebarOpen || isOtherMobileRoute ? 2.2 : 1.85" aria-hidden="true" />
+          </span>
+          <span class="leading-none">更多</span>
+        </button>
+      </div>
+    </nav>
 
     <ChangePasswordDialog v-model="changePasswordVisible" />
   </div>

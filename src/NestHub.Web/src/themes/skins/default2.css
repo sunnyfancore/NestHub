@@ -1,24 +1,82 @@
 /*
- * default2 · 经典: docked white sidebar, frosted header, mist canvas and crisp elevated cards
- * (frameless sections), indigo accents. Most of the look is the shared token contract; this
- * skin only adds the flagship finishing touches.
+ * default2 · 经典: floating rounded white sidebar panel, hairline engineering-grid canvas,
+ * elevated white category panels with crisp bordered cards and indigo accents. Shared shape
+ * comes from the token contract; this skin adds the classic finishing touches.
  */
 @layer nh.theme {
   :root[data-portal-theme="default2"] {
     --nh-sidebar-width: 232px;
     --nh-header-height: 64px;
-    --nh-content-max: 1520px;
-    --nh-grid-min: 210px;
+    --nh-content-max: 1420px;
+    --nh-grid-min: 228px;
     --nh-grid-gap: 14px;
-    --nh-card-min-height: 66px;
-    --nh-icon-box: 40px;
+    --nh-card-min-height: 70px;
+    --nh-icon-box: 42px;
     --nh-icon-img: 24px;
-    --nh-icon-radius: 10px;
+    --nh-icon-radius: 11px;
+    --nh-shadow-1: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.05);
   }
 
-  /* ── Sidebar ── */
+  html.dark:root[data-portal-theme="default2"] {
+    --nh-shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px -2px rgb(0 0 0 / 0.25);
+  }
+
+  /* ── Floating sidebar panel (desktop); the drawer keeps the docked shape ── */
+  @media (min-width: 1161px) {
+    :root[data-portal-theme="default2"] .portal-page {
+      --nh-nav-width: calc(var(--nh-sidebar-width) + 16px);
+    }
+
+    :root[data-portal-theme="default2"] .portal-sidebar {
+      height: calc(100dvh - 32px);
+      margin: 16px 0 16px 16px;
+      border: 1px solid var(--nh-border);
+      border-radius: 16px;
+      box-shadow:
+        0 1px 2px rgb(16 24 40 / 0.04),
+        0 12px 32px -12px rgb(16 24 40 / 0.12);
+    }
+
+    html.dark:root[data-portal-theme="default2"] .portal-sidebar {
+      box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.6);
+    }
+
+    :root[data-portal-theme="default2"] .portal-sidebar__logo {
+      height: auto;
+      min-height: var(--nh-header-height);
+      margin-inline: 14px;
+      padding: 20px 4px 16px;
+    }
+
+    :root[data-portal-theme="default2"] .portal-sidebar__nav {
+      padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  :root[data-portal-theme="default2"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--nh-accent) 70%, var(--nh-accent-2)), var(--nh-accent));
+  }
+
+  :root[data-portal-theme="default2"] .portal-sidebar__logo-img {
+    width: 36px;
+    height: 36px;
+  }
+
+  :root[data-portal-theme="default2"] :is(.portal-sidebar__logo-title, .portal-sidebar__logo-title-full) {
+    font-size: 16.5px;
+  }
+
   :root[data-portal-theme="default2"] .portal-sidebar__link {
+    min-height: 44px;
+    padding: 9px 12px;
     color: var(--nh-sidebar-text);
+  }
+
+  :root[data-portal-theme="default2"] .portal-sidebar__link::before {
+    display: none;
   }
 
   :root[data-portal-theme="default2"] .portal-sidebar__link-icon {
@@ -31,20 +89,16 @@
   }
 
   :root[data-portal-theme="default2"] .portal-sidebar__link.is-active {
-    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 12%, transparent);
+    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 14%, transparent);
+  }
+
+  :root[data-portal-theme="default2"] .portal-sidebar__link.is-active .portal-sidebar__link-icon {
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-1);
   }
 
   :root[data-portal-theme="default2"] .portal-sidebar__children {
     border-left-color: var(--nh-sidebar-border);
-  }
-
-  /* ── Header ── */
-  :root[data-portal-theme="default2"] .portal-search-shell {
-    background: var(--nh-surface);
-  }
-
-  html.dark:root[data-portal-theme="default2"] .portal-search-shell {
-    background: var(--nh-surface-raised);
   }
 
   /* ── Sections ── */
@@ -52,19 +106,23 @@
     background: linear-gradient(135deg, var(--nh-accent-soft), color-mix(in srgb, var(--nh-accent-2) 14%, var(--nh-accent-soft)));
   }
 
-  /* ── Cards ── */
+  /* ── Cards: flat #f8fafc tiles that lift to white with an indigo bloom ── */
+  :root[data-portal-theme="default2"] .portal-card__icon:has(> img.is-loaded) {
+    background: var(--nh-surface);
+  }
+
   @media (hover: hover) and (pointer: fine) {
     :root[data-portal-theme="default2"] .portal-card:hover {
-      border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
+      border-color: color-mix(in srgb, var(--nh-accent) 38%, var(--nh-border));
       box-shadow:
-        0 12px 28px -10px color-mix(in srgb, var(--nh-accent) 30%, transparent),
+        0 12px 28px -10px color-mix(in srgb, var(--nh-accent) 32%, transparent),
         0 2px 6px rgb(16 24 40 / 0.05);
     }
 
     html.dark:root[data-portal-theme="default2"] .portal-card:hover {
       box-shadow:
         0 14px 30px -12px rgb(0 0 0 / 0.65),
-        0 0 0 1px color-mix(in srgb, var(--nh-accent) 16%, transparent);
+        0 0 0 1px color-mix(in srgb, var(--nh-accent) 18%, transparent);
     }
   }
 }

@@ -31,8 +31,8 @@ async function submit() {
 </script>
 
 <template>
-  <main class="min-h-dvh bg-[var(--ui-canvas)] text-[var(--ui-text)] grid lg:grid-cols-[1.1fr_0.9fr]">
-    <section class="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16">
+  <main class="min-h-dvh bg-[var(--ui-canvas)] text-[var(--ui-text)] grid grid-cols-1 max-lg:content-center lg:grid-cols-[1.1fr_0.9fr]">
+    <section class="flex min-w-0 flex-col justify-center px-5 pt-6 pb-4 sm:px-12 sm:py-10 max-lg:mx-auto max-lg:w-full max-lg:max-w-xl lg:px-16">
       <div class="max-w-xl">
         <div
           class="inline-flex items-center gap-2 rounded-full border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ui-accent)] shadow-2xs"
@@ -40,16 +40,16 @@ async function submit() {
           <Compass class="size-3.5" />
           <span>NestHub 导航门户</span>
         </div>
-        <h1 class="mt-6 text-3xl font-bold tracking-tight sm:text-5xl leading-[1.12]">忘记密码？</h1>
-        <p class="mt-5 text-base leading-relaxed text-[var(--ui-text-muted)]">
+        <h1 class="mt-4 text-[clamp(1.25rem,6.5vw,1.75rem)] font-bold tracking-tight leading-tight sm:mt-6 sm:text-4xl lg:text-5xl lg:leading-[1.12]">忘记密码？</h1>
+        <p class="mt-3 text-sm leading-relaxed sm:mt-5 sm:text-base text-[var(--ui-text-muted)]">
           输入您的注册邮箱，我们将发送密码重置链接到您的邮箱。
         </p>
       </div>
     </section>
 
-    <section class="flex items-center justify-center p-6 sm:p-10">
-      <div class="w-full max-w-md rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-7 sm:p-8 shadow-sm">
-        <div class="mb-6">
+    <section class="flex min-w-0 items-center justify-center px-4 pb-6 sm:p-10">
+      <div class="w-full min-w-0 max-w-md rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-5 sm:p-8 shadow-sm">
+        <div class="mb-4 sm:mb-6">
           <h2 class="m-0 text-2xl font-bold tracking-tight">找回密码</h2>
           <p class="m-0 mt-1.5 text-sm text-[var(--ui-text-muted)]">通过邮箱验证重置您的密码。</p>
         </div>
@@ -59,6 +59,7 @@ async function submit() {
             <label for="reset-email" class="block text-[13px] font-medium text-[var(--ui-text)]">邮箱地址</label>
             <UiInput
               id="reset-email"
+              class="max-sm:h-11 max-sm:text-base"
               v-model="email"
               type="email"
               autocomplete="email"
@@ -78,15 +79,15 @@ async function submit() {
             <CheckCircle2 class="size-6" />
           </div>
           <p class="m-0 text-sm leading-relaxed text-[var(--ui-text)]">
-            重置邮件已发送到 <strong>{{ email }}</strong>，请在 30 分钟内点击邮件中的链接重置密码。
+            重置邮件已发送到 <strong class="break-all">{{ email }}</strong>，请在 30 分钟内点击邮件中的链接重置密码。
           </p>
           <p class="m-0 text-xs text-[var(--ui-text-subtle)]">如果没有收到，请检查垃圾邮件文件夹。</p>
         </div>
 
-        <div class="mt-6 border-t border-[var(--ui-border)] pt-4 flex items-center justify-between text-[13px]">
+        <div class="mt-4 border-t border-[var(--ui-border)] pt-2 sm:mt-6 sm:pt-4 flex items-center justify-between text-[13px]">
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
+            class="inline-flex max-sm:min-h-10 items-center gap-1.5 text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
             @click="router.push('/login')"
           >
             <ArrowLeft class="size-3.5" />
@@ -94,7 +95,7 @@ async function submit() {
           </button>
           <button
             type="button"
-            class="text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
+            class="max-sm:min-h-10 text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
             @click="router.push('/')"
           >
             返回门户首页

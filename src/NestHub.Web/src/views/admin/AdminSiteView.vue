@@ -144,8 +144,8 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 <template>
   <div class="relative mx-auto grid w-full max-w-4xl gap-5">
     <header class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <div class="flex items-center gap-2">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
           <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">{{ targetTenantId ? '公共站点设置' : '站点设置' }}</h1>
           <UiBadge v-if="targetTenantId" variant="accent">公共租户</UiBadge>
         </div>
@@ -164,21 +164,21 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
       <!-- 基础信息 -->
       <section :class="cardClass" aria-labelledby="site-basic-title">
-        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Type class="size-4" aria-hidden="true" /></span>
-          <div>
+          <div class="min-w-0">
             <h2 id="site-basic-title" class="text-[15px] font-semibold text-[var(--ui-text)]">基础信息</h2>
             <p :class="hintClass">站点名称与描述，会显示在前台页面与浏览器标签中。</p>
           </div>
         </div>
-        <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+        <div class="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 sm:p-6">
           <div class="grid content-start gap-1.5">
             <label for="site-title" :class="labelClass">站点标题</label>
-            <UiInput id="site-title" v-model="form.title" placeholder="例如 我的导航" />
+            <UiInput class="h-10 sm:h-9" id="site-title" v-model="form.title" placeholder="例如 我的导航" />
           </div>
           <div class="grid content-start gap-1.5">
             <label for="site-subtitle" :class="labelClass">副标题</label>
-            <UiInput id="site-subtitle" v-model="form.subtitle" placeholder="留空则不显示副标题" />
+            <UiInput class="h-10 sm:h-9" id="site-subtitle" v-model="form.subtitle" placeholder="留空则不显示副标题" />
           </div>
           <div class="grid gap-1.5 sm:col-span-2">
             <label for="site-description" :class="labelClass">站点描述</label>
@@ -189,14 +189,14 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
       <!-- 品牌与 Logo -->
       <section :class="cardClass" aria-labelledby="site-brand-title">
-        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><LayoutPanelTop class="size-4" aria-hidden="true" /></span>
-          <div>
+          <div class="min-w-0">
             <h2 id="site-brand-title" class="text-[15px] font-semibold text-[var(--ui-text)]">品牌与 Logo</h2>
             <p :class="hintClass">支持 PNG / JPG / GIF / SVG / WebP，未上传图片时使用备用文字。</p>
           </div>
         </div>
-        <div class="grid gap-6 p-5 sm:p-6">
+        <div class="grid gap-6 p-4 sm:p-6">
           <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
             <div
               class="flex h-24 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--ui-border)] bg-[conic-gradient(#eef2f1_25%,#ffffff_0_50%,#eef2f1_0_75%,#ffffff_0)] [background-size:16px_16px] p-3 sm:w-60"
@@ -206,13 +206,13 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
                 <ImageUp class="size-5" aria-hidden="true" />暂无 Logo
               </span>
             </div>
-            <div class="grid gap-2">
+            <div class="grid min-w-0 gap-2">
               <div class="flex flex-wrap items-center gap-2">
                 <input ref="logoInputRef" type="file" :accept="LOGO_ACCEPT" class="sr-only" tabindex="-1" aria-hidden="true" @change="handleLogoChange" />
-                <UiButton variant="outline" size="sm" :loading="uploading" @click="chooseLogo">
+                <UiButton variant="outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :loading="uploading" @click="chooseLogo">
                   <ImageUp v-if="!uploading" class="size-3.5" aria-hidden="true" />{{ form.logoUrl ? '更换 Logo' : '上传 Logo' }}
                 </UiButton>
-                <UiButton v-if="form.logoUrl" variant="danger-outline" size="sm" :disabled="uploading" @click="removeLogo">
+                <UiButton v-if="form.logoUrl" variant="danger-outline" size="sm" class="h-10 flex-1 sm:h-8 sm:flex-none" :disabled="uploading" @click="removeLogo">
                   <Trash2 class="size-3.5" aria-hidden="true" />删除 Logo
                 </UiButton>
               </div>
@@ -222,7 +222,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
           <div class="grid gap-1.5 sm:max-w-sm">
             <label for="site-logo-text" :class="labelClass">Logo 备用文字</label>
-            <UiInput id="site-logo-text" v-model="form.logoText" placeholder="图片无法显示时展示的文字" />
+            <UiInput class="h-10 sm:h-9" id="site-logo-text" v-model="form.logoText" placeholder="图片无法显示时展示的文字" />
           </div>
 
           <fieldset class="grid gap-2">
@@ -232,7 +232,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
                 v-for="mode in logoModes"
                 :key="mode.value"
                 :class="cn(
-                  'relative flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ui-ring)]',
+                  'relative flex min-h-10 cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ui-ring)]',
                   form.logoMode === mode.value
                     ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)]'
                     : 'border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] hover:bg-[var(--ui-subtle)]',
@@ -260,45 +260,45 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
       <!-- 搜索与界面偏好 -->
       <section :class="cardClass" aria-labelledby="site-ui-title">
-        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Search class="size-4" aria-hidden="true" /></span>
-          <div>
+          <div class="min-w-0">
             <h2 id="site-ui-title" class="text-[15px] font-semibold text-[var(--ui-text)]">搜索与界面偏好</h2>
             <p :class="hintClass">调整搜索框提示、页脚文字与底部按钮区。</p>
           </div>
         </div>
-        <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+        <div class="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 sm:p-6">
           <div class="grid content-start gap-1.5">
             <label for="site-search" :class="labelClass">搜索提示词</label>
-            <UiInput id="site-search" v-model="form.searchPlaceholder" placeholder="例如 搜索书签或网页" />
+            <UiInput class="h-10 sm:h-9" id="site-search" v-model="form.searchPlaceholder" placeholder="例如 搜索书签或网页" />
           </div>
           <div class="grid content-start gap-1.5">
             <label for="site-footer" :class="labelClass">页脚文案</label>
-            <UiInput id="site-footer" v-model="form.footerText" placeholder="例如 © 2026 NestHub" />
+            <UiInput class="h-10 sm:h-9" id="site-footer" v-model="form.footerText" placeholder="例如 © 2026 NestHub" />
           </div>
-          <div class="flex items-center justify-between gap-4 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2">
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2 sm:gap-4">
             <div class="min-w-0">
               <p :class="labelClass">底部按钮区</p>
               <p :class="hintClass">控制前台页面底部按钮区是否显示。</p>
             </div>
-            <UiSwitch v-model="form.showBottomDock" active-text="显示" inactive-text="隐藏" />
+            <UiSwitch v-model="form.showBottomDock" class="min-h-10 shrink-0" active-text="显示" inactive-text="隐藏" />
           </div>
         </div>
       </section>
 
       <!-- Save bar -->
       <div
-        class="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-surface)_90%,transparent)] px-4 py-3 shadow-[0_12px_32px_-16px_rgba(17,32,30,0.35)] backdrop-blur-md sm:px-5"
+        class="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-10 flex flex-col gap-2.5 rounded-2xl border border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-surface)_90%,transparent)] px-4 py-3 shadow-[0_12px_32px_-16px_rgba(17,32,30,0.35)] backdrop-blur-md sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-5 lg:bottom-4"
       >
-        <UiBadge v-if="dirty" variant="warning" dot>有未保存的更改</UiBadge>
+        <UiBadge v-if="dirty" variant="warning" dot class="self-start sm:self-auto">有未保存的更改</UiBadge>
         <span v-else class="inline-flex items-center gap-1.5 text-xs text-[var(--ui-text-subtle)]">
           <Check class="size-3.5 text-[var(--ui-success)]" aria-hidden="true" />所有更改已保存
         </span>
         <div class="flex items-center gap-2">
-          <UiButton v-if="dirty" variant="ghost" size="md" :disabled="saving" @click="discardChanges">
+          <UiButton v-if="dirty" variant="ghost" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="saving" @click="discardChanges">
             <Undo2 class="size-4" aria-hidden="true" />放弃更改
           </UiButton>
-          <UiButton type="submit" variant="primary" size="md" :loading="saving">
+          <UiButton type="submit" variant="primary" size="md" class="h-10 flex-1 sm:h-9 sm:flex-none" :loading="saving">
             <Save v-if="!saving" class="size-4" aria-hidden="true" />保存站点设置
           </UiButton>
         </div>

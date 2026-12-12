@@ -177,15 +177,15 @@ onBeforeUnmount(() => { ++loadSequence })
 
 <template>
   <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
-    <header class="flex flex-wrap items-center justify-between gap-3">
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">租户管理</h1>
-      <div class="flex gap-2">
+      <div class="flex flex-col gap-2 sm:flex-row max-md:[&>button]:min-h-10">
         <UiButton variant="primary" @click="openCreate"><Plus class="size-4" />创建租户</UiButton>
         <UiButton :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
-    <UiAlert v-if="loadError" variant="warning" :title="loadError">
-      <template #action><UiButton size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
+    <UiAlert class="wrap-anywhere" v-if="loadError" variant="warning" :title="loadError">
+      <template #action><UiButton class="max-md:min-h-10" size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
     </UiAlert>
     <div class="grid grid-cols-3 gap-2 sm:gap-4">
       <article v-for="metric in metrics" :key="metric.label" class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-3 sm:p-5">
@@ -198,11 +198,11 @@ onBeforeUnmount(() => { ++loadSequence })
     </div>
     <section class="overflow-hidden rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
       <div class="flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] p-4 justify-between">
-        <UiInput v-model="keyword" clearable aria-label="搜索租户" placeholder="搜索名称或邮箱" class="sm:max-w-xs">
+        <UiInput v-model="keyword" clearable aria-label="搜索租户" placeholder="搜索名称或邮箱" class="min-w-0 max-md:h-11 max-md:text-base max-md:[&_button]:size-10 max-md:[&_button]:mr-0 sm:max-w-xs">
           <template #prefix><Search class="size-4" /></template>
         </UiInput>
-        <div role="group" aria-label="租户状态" class="flex rounded-xl bg-[var(--ui-subtle)] p-1">
-          <UiButton v-for="option in statuses" :key="option" size="sm" variant="ghost" :aria-pressed="status === option"
+        <div role="group" aria-label="租户状态" class="grid w-full grid-cols-3 rounded-xl sm:flex sm:w-auto bg-[var(--ui-subtle)] p-1">
+          <UiButton v-for="option in statuses" :key="option" size="sm" variant="ghost" class="max-md:min-h-10" :aria-pressed="status === option"
             :class="status === option ? 'bg-[var(--ui-bg)] text-[var(--ui-accent)] shadow-xs' : ''" @click="status = option">{{ option }}</UiButton>
         </div>
       </div>
@@ -248,10 +248,10 @@ onBeforeUnmount(() => { ++loadSequence })
           </table>
         </div>
 
-        <div v-if="filteredTenants.length" class="grid gap-3 p-3 md:hidden">
+        <div v-if="filteredTenants.length" class="grid grid-cols-1 gap-3 p-3 md:hidden">
           <article v-for="row in filteredTenants" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="truncate font-semibold">{{ row.name }}</h2>
+              <h2 class="min-w-0 break-all font-semibold">{{ row.name }}</h2>
               <UiBadge dot :variant="row.isActive ? 'success' : 'danger'">{{ row.isActive ? '启用' : '停用' }}</UiBadge>
               <UiBadge v-if="row.isSuperAdmin" variant="warning">超级管理员</UiBadge>
             </div>
@@ -260,7 +260,7 @@ onBeforeUnmount(() => { ++loadSequence })
               <p>{{ row.email || '未设置邮箱' }}</p>
               <p class="text-xs">{{ row.linkCount }} 条链接 · 创建于 {{ formatDate(row.createdAt) }}</p>
             </div>
-            <div class="flex flex-wrap gap-1.5">
+            <div class="grid grid-cols-2 gap-2 border-t border-[var(--ui-border)] pt-3 sm:flex [&>button]:min-h-10 max-sm:[&>button:last-child:nth-child(odd)]:col-span-2">
               <UiButton size="sm" @click="openEdit(row)"><Pencil class="size-4" />编辑</UiButton>
               <UiButton v-if="!row.isSuperAdmin" size="sm" :variant="row.isActive ? 'danger-outline' : 'outline'"
                 :title="row.isActive ? '停用租户' : '启用租户'" :aria-label="row.isActive ? '停用租户' : '启用租户'"
@@ -275,60 +275,60 @@ onBeforeUnmount(() => { ++loadSequence })
       </div>
     </section>
 
-    <UiDialog v-model:open="createDialogVisible" title="创建租户" max-width="460px" :prevent-close="creating" :close-on-backdrop="false">
+    <UiDialog class="wrap-anywhere max-sm:[&_button]:min-h-10 max-sm:[&_button]:min-w-10" v-model:open="createDialogVisible" title="创建租户" max-width="460px" :prevent-close="creating" :close-on-backdrop="false">
       <form id="tenant-create" class="space-y-4 text-sm" @submit.prevent="submitCreate">
         <div class="space-y-2">
           <label for="create-name" class="block font-medium">租户名称</label>
-          <UiInput id="create-name" v-model="createForm.name" :disabled="creating" placeholder="请输入租户名称" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-name" v-model="createForm.name" :disabled="creating" placeholder="请输入租户名称" />
         </div>
         <div class="space-y-2">
           <label for="create-email" class="block font-medium">邮箱</label>
-          <UiInput id="create-email" v-model="createForm.email" :disabled="creating" type="email" placeholder="请输入登录邮箱" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-email" v-model="createForm.email" :disabled="creating" type="email" placeholder="请输入登录邮箱" />
         </div>
         <div class="space-y-2">
           <label for="create-displayName" class="block font-medium">显示名称（可选）</label>
-          <UiInput id="create-displayName" v-model="createForm.displayName" :disabled="creating" placeholder="默认与租户名称相同" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-displayName" v-model="createForm.displayName" :disabled="creating" placeholder="默认与租户名称相同" />
         </div>
         <div class="space-y-2">
           <label for="create-password" class="block font-medium">密码</label>
-          <UiInput id="create-password" v-model="createForm.password" :disabled="creating" type="password" show-password autocomplete="new-password" placeholder="请输入密码" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="create-password" v-model="createForm.password" :disabled="creating" type="password" show-password autocomplete="new-password" placeholder="请输入密码" />
         </div>
       </form>
       <template #footer>
-        <UiButton :disabled="creating" @click="createDialogVisible = false">取消</UiButton>
-        <UiButton variant="primary" type="submit" form="tenant-create" :loading="creating">确认创建</UiButton>
+        <UiButton class="max-sm:w-full" :disabled="creating" @click="createDialogVisible = false">取消</UiButton>
+        <UiButton class="max-sm:w-full" variant="primary" type="submit" form="tenant-create" :loading="creating">确认创建</UiButton>
       </template>
     </UiDialog>
 
-    <UiDialog v-model:open="editDialogVisible" title="编辑租户" max-width="460px" :prevent-close="editing" :close-on-backdrop="false"
+    <UiDialog class="wrap-anywhere max-sm:[&_button]:min-h-10 max-sm:[&_button]:min-w-10" v-model:open="editDialogVisible" title="编辑租户" max-width="460px" :prevent-close="editing" :close-on-backdrop="false"
       :description="[editTarget?.name, editTarget?.email].filter(Boolean).join(' · ')">
       <form id="tenant-edit" class="space-y-4 text-sm" @submit.prevent="submitEdit">
         <div class="space-y-2">
           <label for="edit-name" class="block font-medium">租户名称</label>
-          <UiInput id="edit-name" v-model="editForm.name" :disabled="editing" placeholder="请输入租户名称" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="edit-name" v-model="editForm.name" :disabled="editing" placeholder="请输入租户名称" />
         </div>
         <div class="space-y-2">
           <label for="edit-displayName" class="block font-medium">显示名称（可选）</label>
-          <UiInput id="edit-displayName" v-model="editForm.displayName" :disabled="editing" placeholder="用于前端显示" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="edit-displayName" v-model="editForm.displayName" :disabled="editing" placeholder="用于前端显示" />
         </div>
       </form>
       <template #footer>
-        <UiButton :disabled="editing" @click="editDialogVisible = false">取消</UiButton>
-        <UiButton variant="primary" type="submit" form="tenant-edit" :loading="editing">保存</UiButton>
+        <UiButton class="max-sm:w-full" :disabled="editing" @click="editDialogVisible = false">取消</UiButton>
+        <UiButton class="max-sm:w-full" variant="primary" type="submit" form="tenant-edit" :loading="editing">保存</UiButton>
       </template>
     </UiDialog>
 
-    <UiDialog v-model:open="resetDialogVisible" title="重置密码" max-width="460px" :prevent-close="resetting" :close-on-backdrop="false"
+    <UiDialog class="wrap-anywhere max-sm:[&_button]:min-h-10 max-sm:[&_button]:min-w-10" v-model:open="resetDialogVisible" title="重置密码" max-width="460px" :prevent-close="resetting" :close-on-backdrop="false"
       :description="[resetTarget?.name, resetTarget?.email].filter(Boolean).join(' · ')">
       <form id="tenant-reset" class="space-y-4 text-sm" @submit.prevent="submitResetPassword">
         <div class="space-y-2">
           <label for="reset-newPassword" class="block font-medium">新密码</label>
-          <UiInput id="reset-newPassword" v-model="newPassword" :disabled="resetting" type="password" show-password autocomplete="new-password" placeholder="请输入新密码" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="reset-newPassword" v-model="newPassword" :disabled="resetting" type="password" show-password autocomplete="new-password" placeholder="请输入新密码" />
         </div>
       </form>
       <template #footer>
-        <UiButton :disabled="resetting" @click="resetDialogVisible = false">取消</UiButton>
-        <UiButton variant="primary" type="submit" form="tenant-reset" :loading="resetting">确认重置</UiButton>
+        <UiButton class="max-sm:w-full" :disabled="resetting" @click="resetDialogVisible = false">取消</UiButton>
+        <UiButton class="max-sm:w-full" variant="primary" type="submit" form="tenant-reset" :loading="resetting">确认重置</UiButton>
       </template>
     </UiDialog>
   </div>

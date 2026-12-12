@@ -145,13 +145,13 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 40px;
+    min-height: 42px;
     margin-bottom: 2px;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border: 1px solid transparent;
     border-radius: var(--nh-radius-md);
     color: var(--nh-sidebar-text);
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 550;
     text-decoration: none;
     line-height: 1.4;
@@ -321,7 +321,7 @@
     padding: 7px 10px;
     border-radius: var(--nh-radius-sm);
     color: var(--nh-sidebar-text);
-    font-size: 12.5px;
+    font-size: 13px;
     text-decoration: none;
     line-height: 1.4;
     cursor: pointer;
@@ -380,6 +380,11 @@
 
   .portal-rail-toggle:hover {
     background: var(--nh-sidebar-hover);
+  }
+
+  /* ── Drawer footer actions (mobile/tablet only, revealed in responsive.css) ── */
+  .portal-sidebar__footer {
+    display: none;
   }
 
   /* ── Expand / collapse transition ── */

@@ -4,6 +4,7 @@
  * (.theme-preview[data-portal-theme], .is-dark for the dark variant).
  * neon / blackgold are dark-only: their single palette applies in both schemes.
  * --nh-bg values must match ThemeDef.bg in src/themes/registry.ts (boot BG map).
+ * Tiled canvases list one --nh-bg-repeat value per --nh-bg-image layer.
  */
 @layer nh.tokens {
   /* Shared dark-scheme semantics; theme blocks below may refine them. */
@@ -25,17 +26,23 @@
     --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
   }
 
-  /* ── default2 · 经典 (mist canvas, white elevated cards, crisp indigo) ── */
+  /* ── default2 · 经典 (hairline engineering grid, white panels, crisp indigo) ── */
   :root[data-portal-theme="default2"],
   .theme-preview[data-portal-theme="default2"] {
     color-scheme: light;
-    --nh-bg: #f3f5f9;
-    --nh-bg-image: radial-gradient(1100px 360px at 50% -140px, rgb(67 83 232 / 0.07), transparent 70%);
-    --nh-bg-size: auto;
+    --nh-bg: #f4f6fa;
+    --nh-bg-image:
+      radial-gradient(1100px 380px at 50% -140px, rgb(67 83 232 / 0.07), transparent 70%),
+      linear-gradient(rgb(18 25 45 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(18 25 45 / 0.05) 1px, transparent 1px),
+      linear-gradient(rgb(18 25 45 / 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(18 25 45 / 0.03) 1px, transparent 1px);
+    --nh-bg-size: 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+    --nh-bg-repeat: no-repeat, repeat, repeat, repeat, repeat;
     --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef1f6;
-    --nh-card: #ffffff; --nh-card-hover: #ffffff;
+    --nh-card: #f8fafc; --nh-card-hover: #ffffff;
     --nh-text: #12192d; --nh-text-secondary: #3d4659; --nh-text-muted: #5b6477;
-    --nh-border: #e4e9f2; --nh-border-strong: #cfd6e3;
+    --nh-border: #e5eaf2; --nh-border-strong: #cfd6e3;
     --nh-accent: #4353e8; --nh-accent-2: #7c6cf5; --nh-accent-hover: #3644cf;
     --nh-accent-soft: #eef0ff; --nh-accent-ink: #4353e8; --nh-text-on-accent: #ffffff; --nh-focus: #4353e8;
     --nh-sidebar-bg: #ffffff; --nh-sidebar-text: #3d4659; --nh-sidebar-muted: #5b6477;
@@ -45,10 +52,15 @@
   }
   html.dark:root[data-portal-theme="default2"],
   .theme-preview.is-dark[data-portal-theme="default2"] {
-    --nh-bg: #0d111a;
-    --nh-bg-image: radial-gradient(1100px 360px at 50% -140px, rgb(143 165 255 / 0.08), transparent 70%);
-    --nh-surface: #131926; --nh-surface-raised: #1a2130; --nh-surface-sunken: #10151f;
-    --nh-card: #161c28; --nh-card-hover: #1c2433;
+    --nh-bg: #0f141e;
+    --nh-bg-image:
+      radial-gradient(1100px 380px at 50% -140px, rgb(143 165 255 / 0.08), transparent 70%),
+      linear-gradient(rgb(226 232 244 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(226 232 244 / 0.05) 1px, transparent 1px),
+      linear-gradient(rgb(226 232 244 / 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(226 232 244 / 0.03) 1px, transparent 1px);
+    --nh-surface: #151b28; --nh-surface-raised: #1a2130; --nh-surface-sunken: #111621;
+    --nh-card: #1a2130; --nh-card-hover: #1f2738;
     --nh-text: #e8ecf5; --nh-text-secondary: #c3cad9; --nh-text-muted: #9aa4b8;
     --nh-border: #252e40; --nh-border-strong: #344057;
     --nh-accent: #8fa5ff; --nh-accent-2: #b29dff; --nh-accent-hover: #a9baff;
@@ -101,6 +113,7 @@
       linear-gradient(rgb(140 120 255 / 0.05) 1px, transparent 1px),
       linear-gradient(90deg, rgb(140 120 255 / 0.05) 1px, transparent 1px);
     --nh-bg-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    --nh-bg-repeat: no-repeat, no-repeat, repeat, repeat;
     --nh-surface: #15131f; --nh-surface-raised: #1b1829; --nh-surface-sunken: #110f1b;
     --nh-card: #19162a; --nh-card-hover: #211d37;
     --nh-text: #f0edfa; --nh-text-secondary: #cfc8e6; --nh-text-muted: #a69fc2;

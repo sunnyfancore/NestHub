@@ -1,6 +1,6 @@
 /*
- * Link cards: crisp elevated card on the canvas, squircle icon tile (also the drag handle),
- * title/description copy, pinned dot and a hover-revealed external arrow.
+ * Link cards: crisp bordered tile inside the section panel, squircle icon tile (also the drag
+ * handle), title/description copy, pinned dot and a hover-revealed external arrow.
  */
 @layer nh.components {
   .portal-card {
@@ -14,7 +14,7 @@
     border-radius: var(--nh-radius-card);
     background: var(--nh-card);
     color: var(--nh-text);
-    box-shadow: var(--nh-shadow-1);
+    box-shadow: none;
     cursor: pointer;
     transition:
       transform var(--nh-dur-base) var(--nh-ease),
@@ -87,8 +87,9 @@
     }
   }
 
-  /* Squircle tile: neutral behind favicons, accent-soft behind font icons. */
+  /* Squircle tile: neutral behind loaded favicons, accent-soft behind font icons. */
   .portal-card__icon {
+    position: relative;
     display: inline-grid;
     place-items: center;
     align-content: center;
@@ -101,23 +102,38 @@
     color: var(--nh-accent-ink);
     font-size: 17px;
     text-align: center;
-    cursor: grab;
-    touch-action: none;
     transition:
       transform var(--nh-dur-base) var(--nh-ease-out),
       background-color var(--nh-dur-base) var(--nh-ease);
   }
 
-  .portal-card__icon:has(> img) {
+  .portal-page.is-editable .portal-card__icon {
+    cursor: grab;
+  }
+
+  .portal-card__icon:has(> img.is-loaded) {
     background: var(--nh-icon-tile);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 70%, transparent);
   }
 
+  .portal-card__icon:has(> img.is-loaded) > .portal-card__fallback {
+    opacity: 0;
+  }
+
   .portal-card__icon img {
+    position: absolute;
+    inset: 0;
+    margin: auto;
     width: var(--nh-icon-img);
     height: var(--nh-icon-img);
     border-radius: 4px;
     object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.14s var(--nh-ease);
+  }
+
+  .portal-card__icon img.is-loaded {
+    opacity: 1;
   }
 
   /* Monogram fallback fills the whole tile with a per-site gradient (--mono-bg inline). */
@@ -129,11 +145,12 @@
     border-radius: inherit;
     background: var(--mono-bg, linear-gradient(135deg, var(--nh-accent), var(--nh-accent-2)));
     color: #ffffff;
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 700;
     line-height: 1;
     text-shadow: 0 1px 1px rgb(0 0 0 / 0.18);
     user-select: none;
+    transition: opacity 0.14s var(--nh-ease);
   }
 
   .portal-card__copy {

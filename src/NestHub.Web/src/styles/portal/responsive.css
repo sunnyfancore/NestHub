@@ -1,28 +1,60 @@
 /*
- * Two breakpoints: <= 1160px (drawer navigation, tablet) and <= 760px (phone).
+ * Breakpoints
+ *   >= 1680px   5 columns (widescreen)
+ *   1280-1679   4 columns (1280 / 1366 / 1440 laptops)
+ *   1161-1279   3 columns, docked sidebar
+ *   <= 1160px   drawer navigation, sticky frosted top bar, bottom dock (tablet)
+ *   <= 1279 / 959px  3 / 2 columns
+ *   <= 599px    phone: compact panels, 48px search, single-row top bar, 2 columns
+ *   <= 359px    1 column
  * Grid/spacing changes are token overrides on .portal-page, so theme skins inherit them;
- * declared in nh.nav so they also beat navigation-layout tokens.
+ * declared in nh.nav so they also beat navigation-layout tokens. Skins that need their own
+ * grid (directory, launchpad) set --nh-grid-template on .portal-page in nh.theme.
  */
 @layer nh.nav {
-  @media (max-width: 1160px) {
+  .portal-page {
+    --nh-grid-template: repeat(5, minmax(0, 1fr));
+  }
+
+  @media (max-width: 1679px) {
     .portal-page {
-      --nh-grid-template: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
-      --nh-content-pad: 20px;
+      --nh-grid-template: repeat(4, minmax(0, 1fr));
     }
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 1279px) {
+    .portal-page {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-content-pad: 24px;
+    }
+  }
+
+  @media (max-width: 1160px) {
+    .portal-page {
+      --nh-content-pad: 20px;
+      --nh-scroll-offset: calc(var(--nh-header-height) + 16px);
+      --nh-section-pad: 20px 20px 22px;
+    }
+  }
+
+  @media (max-width: 959px) {
     .portal-page {
       --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page {
       --nh-grid-gap: 10px;
       --nh-content-pad: 14px;
-      --nh-section-pad: 6px 10px 20px;
-      --nh-section-margin: -6px -10px -20px;
+      --nh-section-pad: 16px 14px 16px;
       --nh-card-pad: 10px 11px;
-      --nh-card-min-height: 58px;
-      --nh-icon-box: 36px;
+      --nh-card-min-height: 60px;
+      --nh-icon-box: 38px;
       --nh-icon-img: 22px;
-      --nh-header-height: 56px;
+      --nh-icon-radius: 10px;
+      --nh-header-height: 58px;
+      --nh-search-height: 48px;
     }
   }
 
@@ -44,14 +76,73 @@
       width: 100%;
     }
 
-    /* Leave room for the floating bottom dock. */
+    /* Sticky frosted top bar: [hamburger + brand] ... [tools]. */
+    .portal-topbar {
+      position: sticky;
+      top: 0;
+      max-width: none;
+      padding: 0 var(--nh-content-pad);
+      border-bottom: 1px solid var(--nh-header-border);
+      background: var(--nh-header-bg);
+      -webkit-backdrop-filter: blur(14px) saturate(1.5);
+      backdrop-filter: blur(14px) saturate(1.5);
+    }
+
+    .portal-topbar__actions {
+      flex-wrap: nowrap;
+    }
+
+    .portal-topbar__brand {
+      display: inline-flex;
+    }
+
+    /* Leave room for the floating bottom dock only when it is rendered. */
     .portal-content {
-      padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .portal-page:has(.portal-bottom-dock) .portal-content {
+      padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .portal-page:has(.portal-bottom-dock) .portal-footer {
+      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-topbar {
+      gap: 8px;
+      padding-inline: 12px;
+    }
+
+    .portal-topbar__actions {
+      gap: 6px;
+    }
+
+    .portal-topbar__brand {
+      font-size: 15px;
+    }
+
+    .portal-topbar__brand img {
+      max-width: 96px;
+      height: 26px;
     }
   }
 }
 
 @layer nh.components {
+  /* Icon-only admin button on narrower laptops; keep the accessible name via aria-label/title. */
+  @media (max-width: 1279px) {
+    .portal-tool-btn--label {
+      padding-inline: 10px;
+    }
+
+    .portal-tool-btn--label > :not(:is(.el-icon, .ui-icon, svg)) {
+      display: none;
+    }
+  }
+
   @media (max-width: 1160px) {
     /* Drawer navigation */
     .portal-sidebar {
@@ -92,18 +183,71 @@
       display: inline-grid;
     }
 
+    .portal-sidebar__footer {
+      display: grid;
+      flex-shrink: 0;
+      gap: 8px;
+      padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--nh-sidebar-border);
+      background: color-mix(in srgb, var(--nh-sidebar-bg) 94%, var(--nh-surface-sunken));
+    }
+
+    .portal-sidebar__footer-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .portal-sidebar__footer-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 10px;
+      border: 1px solid var(--nh-sidebar-border);
+      border-radius: var(--nh-radius-md);
+      background: color-mix(in srgb, var(--nh-sidebar-text) 4%, transparent);
+      color: var(--nh-sidebar-text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition:
+        background-color var(--nh-dur-fast) var(--nh-ease),
+        border-color var(--nh-dur-fast) var(--nh-ease),
+        color var(--nh-dur-fast) var(--nh-ease);
+    }
+
+    .portal-sidebar__footer-btn:hover {
+      background: var(--nh-sidebar-hover);
+      color: var(--nh-sidebar-active-text);
+    }
+
+    .portal-sidebar__footer-btn--primary {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 28%, transparent);
+      background: var(--nh-accent-soft);
+      color: var(--nh-accent-ink);
+    }
+
+    .portal-sidebar__footer-btn--danger {
+      color: var(--nh-danger);
+    }
+
+    .portal-sidebar__footer-btn--full {
+      grid-column: 1 / -1;
+    }
+
     .portal-rail-toggle {
       display: none;
     }
 
-    /* Header: hamburger | search | actions */
-    .portal-searchbar {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: 12px;
-    }
-
     .portal-hamburger {
       display: inline-grid;
+    }
+
+    .portal-hero {
+      margin-top: 10px;
     }
 
     /* Bottom dock: compact floating pill, centred. */
@@ -132,40 +276,33 @@
       color: var(--nh-text-secondary);
     }
 
-    .portal-back-top {
-      bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    .portal-page:has(.portal-bottom-dock) .portal-back-top {
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
     }
   }
 
-  @media (max-width: 760px) {
-    /* Phone header: [hamburger ... tools] on top, full-width search below. */
-    .portal-searchbar {
-      grid-template-columns: auto minmax(0, 1fr);
-      grid-template-areas:
-        "left actions"
-        "search search";
-      gap: 8px 10px;
-      height: auto;
-      min-height: var(--nh-header-height);
-      padding: 8px 12px 10px;
+  @media (max-width: 767px) {
+    /* The bottom dock already carries the view switch. */
+    .portal-page:has(.portal-bottom-dock) :is(.portal-viewbar, .portal-topbar .portal-view-toggle) {
+      display: none;
     }
 
-    .portal-header-left {
-      grid-area: left;
+    /* "+ 新建" collapses to its icon + caret. */
+    .portal-create-btn > :not(:is(.el-icon, .ui-icon, svg)) {
+      display: none;
     }
 
-    .portal-searchbar__inner {
-      grid-area: search;
+    .portal-create-btn {
+      padding-inline: 11px 10px;
     }
+  }
 
-    .portal-header-actions {
-      grid-area: actions;
-      flex-wrap: wrap;
-      gap: 6px 8px;
-    }
-
-    /* The bottom dock already carries the view switch; keep the top row on one line. */
-    .portal-page:has(.portal-bottom-dock) .portal-viewbar {
+  @media (max-width: 599px) {
+    /*
+     * Phone top bar is a single row [☰ brand ... ☀/☾]: create / admin / sign-in move to the
+     * bottom dock when it is enabled.
+     */
+    .portal-page:has(.portal-bottom-dock) .portal-topbar__actions :is(.portal-create-wrap, .portal-tool-btn--label, .portal-login-btn) {
       display: none;
     }
 
@@ -174,8 +311,55 @@
       height: 38px;
     }
 
-    .portal-search-shell {
-      height: 44px;
+    .portal-tool-btn,
+    .portal-create-btn,
+    .portal-login-btn {
+      height: 38px;
+    }
+
+    .portal-view-toggle {
+      height: 36px;
+      font-size: 12.5px;
+    }
+
+    .portal-view-toggle span {
+      padding-inline: 10px;
+    }
+
+    .portal-hero {
+      gap: 10px;
+      margin-top: 6px;
+      margin-bottom: 2px;
+    }
+
+    .portal-engine-tabs {
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .portal-engine-scroll {
+      flex: 1 1 auto;
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .portal-engine-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .portal-engine-tab {
+      height: 32px;
+      padding-inline: 10px;
+      font-size: 13px;
+    }
+
+    .portal-search-leading {
+      margin-left: 14px;
+      font-size: 17px;
     }
 
     .portal-search-kbd {
@@ -188,33 +372,30 @@
       font-size: 16px;
     }
 
-    .portal-header-btn {
-      min-width: 36px;
-      height: 36px;
-    }
-
-    .portal-header-divider {
-      margin-inline: 2px;
-    }
-
-    .portal-view-toggle {
-      height: 32px;
-    }
-
-    .portal-view-toggle span {
-      padding-inline: 9px;
+    .portal-search-submit {
+      min-width: 64px;
+      margin: 5px;
+      padding-inline: 14px;
+      font-size: 14px;
+      letter-spacing: 0.02em;
     }
 
     .portal-section__head {
-      margin-bottom: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+    }
+
+    .portal-section__title h2 {
+      font-size: 16px;
     }
 
     .portal-child-tab {
       max-width: min(200px, 60vw);
     }
 
-    .portal-child-tab,
     .portal-engine-menu__item,
+    .portal-create-menu > :is(button, a),
+    .portal-create-menu__item,
     .portal-suggest__item,
     .portal-context-menu__item,
     .portal-sidebar__child-link {
@@ -248,14 +429,24 @@
 
     .portal-back-top {
       right: max(14px, env(safe-area-inset-right, 0px));
-      bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
       width: 40px;
       height: 40px;
+    }
+
+    .portal-page:has(.portal-bottom-dock) .portal-back-top {
+      bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     }
 
     .portal-bottom-dock .portal-icon-btn {
       width: 42px;
       height: 42px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .portal-topbar__brand {
+      display: none;
     }
   }
 

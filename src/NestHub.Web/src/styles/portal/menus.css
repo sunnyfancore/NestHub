@@ -1,6 +1,7 @@
-/* Opaque floating menus: search engine picker, search suggestions and context menus. */
+/* Opaque floating menus: engine "更多" picker, "+ 新建" menu, search suggestions and context menus. */
 @layer nh.components {
   .portal-engine-menu,
+  .portal-create-menu,
   .portal-suggest,
   .portal-context-menu {
     z-index: 40;
@@ -16,11 +17,22 @@
     box-shadow: var(--nh-shadow-3);
   }
 
+  /* Anchored under the "更多" tab, right-aligned to the tab row. */
   .portal-engine-menu {
     position: absolute;
     top: calc(100% + 8px);
-    left: 4px;
-    width: 136px;
+    right: 0;
+    left: auto;
+    min-width: 148px;
+  }
+
+  .portal-create-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 176px;
+    padding: 6px;
+    animation: nh-menu-in var(--nh-dur-fast) var(--nh-ease-out);
   }
 
   .portal-suggest {
@@ -40,10 +52,13 @@
   }
 
   .portal-engine-menu__item,
+  .portal-create-menu > :is(button, a),
+  .portal-create-menu__item,
   .portal-suggest__item,
   .portal-context-menu__item {
     display: flex;
     align-items: center;
+    gap: 10px;
     width: 100%;
     min-height: 36px;
     padding: 8px 12px;
@@ -51,8 +66,12 @@
     border-radius: var(--nh-radius-sm);
     background: transparent;
     color: var(--nh-text);
+    font: inherit;
     font-size: 14px;
     text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
     transition:
       background-color var(--nh-dur-fast) var(--nh-ease),
       color var(--nh-dur-fast) var(--nh-ease);
@@ -62,7 +81,36 @@
     font-size: 13px;
   }
 
+  .portal-create-menu > :is(button, a),
+  .portal-create-menu__item {
+    min-height: 40px;
+    font-size: 13.5px;
+    font-weight: 550;
+  }
+
+  .portal-create-menu :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    color: var(--nh-text-muted);
+    font-size: 15px;
+    transition: color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-create-menu > :is(button, a):hover :is(.el-icon, .ui-icon, svg),
+  .portal-create-menu__item:hover :is(.el-icon, .ui-icon, svg) {
+    color: inherit;
+  }
+
+  .portal-create-menu__divider,
+  .portal-create-menu > hr {
+    height: 1px;
+    margin: 5px 6px;
+    border: 0;
+    background: var(--nh-border);
+  }
+
   .portal-engine-menu__item:hover,
+  .portal-create-menu > :is(button, a):hover,
+  .portal-create-menu__item:hover,
   .portal-suggest__item:hover,
   .portal-context-menu__item:hover,
   .portal-engine-menu__item.is-active,
@@ -76,6 +124,8 @@
   }
 
   .portal-engine-menu__item:focus-visible,
+  .portal-create-menu > :is(button, a):focus-visible,
+  .portal-create-menu__item:focus-visible,
   .portal-suggest__item:focus-visible,
   .portal-context-menu__item:focus-visible {
     outline: 2px solid var(--nh-focus);
@@ -151,6 +201,8 @@
   /* ── Vue <transition> hooks ── */
   .portal-engine-pop-enter-active,
   .portal-engine-pop-leave-active,
+  .portal-create-pop-enter-active,
+  .portal-create-pop-leave-active,
   .portal-suggest-enter-active,
   .portal-suggest-leave-active {
     transition:
@@ -160,6 +212,8 @@
 
   .portal-engine-pop-enter-from,
   .portal-engine-pop-leave-to,
+  .portal-create-pop-enter-from,
+  .portal-create-pop-leave-to,
   .portal-suggest-enter-from,
   .portal-suggest-leave-to {
     opacity: 0;

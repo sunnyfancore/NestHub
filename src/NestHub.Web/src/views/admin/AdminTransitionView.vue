@@ -66,7 +66,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 </script>
 
 <template>
-  <div class="mx-auto grid w-full max-w-4xl gap-5">
+  <div class="mx-auto grid w-full min-w-0 max-w-4xl grid-cols-1 gap-4 sm:gap-5">
     <header>
       <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">过滤页面</h1>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">访客打开外部链接前的中转停留页。</p>
@@ -81,30 +81,30 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <UiSpinner v-if="loading" overlay label="正在读取设置…" />
 
       <!-- Toggle header -->
-      <div class="flex items-center justify-between gap-4 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+      <div class="flex items-center justify-between gap-4 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="min-w-0">
           <h2 class="text-[15px] font-semibold text-[var(--ui-text)]">启用过滤页</h2>
           <p :class="hintClass">关闭后点击链接将直接跳转到目标网站。</p>
         </div>
-        <UiSwitch v-model="form.isEnabled" active-text="已开启" inactive-text="已关闭" class="shrink-0" />
+        <UiSwitch v-model="form.isEnabled" active-text="已开启" inactive-text="已关闭" class="shrink-0 max-sm:min-h-10" />
       </div>
 
       <!-- Stay seconds -->
-      <div class="grid gap-5 border-b border-[var(--ui-border)] p-5 sm:p-6">
+      <div class="grid gap-5 border-b border-[var(--ui-border)] p-4 sm:p-6">
         <div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--ui-text)]">
           <Timer class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />停留时间
         </div>
         <div class="grid gap-5 sm:grid-cols-2">
           <div class="grid content-start gap-1.5">
             <label for="transition-visitor" :class="labelClass">访客停留时间</label>
-            <UiInput id="transition-visitor" v-model="visitorSeconds" type="number" :min="0" :max="86400" :step="1">
+            <UiInput class="max-sm:h-11 max-sm:text-base" id="transition-visitor" v-model="visitorSeconds" type="number" :min="0" :max="86400" :step="1">
               <template #suffix><span class="text-xs">秒</span></template>
             </UiInput>
             <p :class="hintClass">未登录访客在过滤页的倒计时。</p>
           </div>
           <div class="grid content-start gap-1.5">
             <label for="transition-admin" :class="labelClass">管理员停留时间</label>
-            <UiInput id="transition-admin" v-model="adminSeconds" type="number" :min="0" :max="86400" :step="1">
+            <UiInput class="max-sm:h-11 max-sm:text-base" id="transition-admin" v-model="adminSeconds" type="number" :min="0" :max="86400" :step="1">
               <template #suffix><span class="text-xs">秒</span></template>
             </UiInput>
             <p :class="hintClass">已登录管理员在过滤页的倒计时。</p>
@@ -113,22 +113,22 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </div>
 
       <!-- Scripts -->
-      <div class="grid gap-5 p-5 sm:p-6">
+      <div class="grid gap-5 p-4 sm:p-6">
         <div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--ui-text)]">
           <Code class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />扩展广告脚本
         </div>
         <div class="grid gap-1.5">
           <label for="transition-script-1" :class="labelClass">广告脚本 1</label>
-          <UiTextarea id="transition-script-1" v-model="form.adScript1" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
+          <UiTextarea class="min-w-0 max-sm:text-base" id="transition-script-1" v-model="form.adScript1" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
         </div>
         <div class="grid gap-1.5">
           <label for="transition-script-2" :class="labelClass">广告脚本 2</label>
-          <UiTextarea id="transition-script-2" v-model="form.adScript2" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
+          <UiTextarea class="min-w-0 max-sm:text-base" id="transition-script-2" v-model="form.adScript2" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
         </div>
       </div>
 
-      <div class="flex justify-end rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6">
-        <UiButton type="submit" variant="primary" :loading="saving" :disabled="loading">
+      <div class="flex justify-end rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6">
+        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="loading">
           <Save v-if="!saving" class="size-4" aria-hidden="true" />保存过滤页设置
         </UiButton>
       </div>

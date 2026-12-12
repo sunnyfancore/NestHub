@@ -4,6 +4,7 @@
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
     --nh-icon-radius: 12px;
+    --nh-search-radius: 28px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
@@ -34,16 +35,13 @@
     border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="ocean"] .portal-search-shell {
+  :root[data-portal-theme="ocean"] :is(.portal-search-submit, .portal-tool-btn) {
     border-radius: var(--nh-radius-pill);
   }
 
-  :root[data-portal-theme="ocean"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-header-btn) {
-    border-radius: var(--nh-radius-pill);
-  }
-
-  :root[data-portal-theme="ocean"] .portal-search-engine-btn {
-    margin-left: 6px;
+  /* Heading carries its own tide underline instead of the accent bar. */
+  :root[data-portal-theme="ocean"] .portal-section__title::before {
+    display: none;
   }
 
   :root[data-portal-theme="ocean"] .portal-section__title h2 {

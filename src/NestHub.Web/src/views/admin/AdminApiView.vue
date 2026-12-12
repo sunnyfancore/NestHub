@@ -53,7 +53,7 @@ async function copyToken() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-5 text-sm leading-relaxed text-[var(--ui-text)]">
+  <div class="mx-auto w-full min-w-0 max-w-5xl wrap-anywhere space-y-5 text-sm leading-relaxed text-[var(--ui-text)]">
     <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">浏览器扩展与 API</h1>
     <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs space-y-5 p-4 sm:p-6">
       <header class="flex items-start gap-3">
@@ -71,7 +71,7 @@ async function copyToken() {
           </div>
           <p class="text-[var(--ui-text-muted)]">打开 Chrome 商店详情页，点击「添加至 Chrome」，再将扩展固定到工具栏。</p>
           <a :href="chromeStoreUrl" target="_blank" rel="noopener noreferrer"
-            class="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--ui-accent)] px-3.5 font-medium text-[var(--ui-accent-fg)] hover:bg-[var(--ui-accent-hover)]">
+            class="inline-flex h-10 w-full items-center justify-center sm:h-9 sm:w-auto gap-2 rounded-lg bg-[var(--ui-accent)] px-3.5 font-medium text-[var(--ui-accent-fg)] hover:bg-[var(--ui-accent-hover)]">
             前往 Chrome 商店 <ExternalLink class="size-4" />
           </a>
           <p class="text-xs text-[var(--ui-text-muted)]">扩展审核期间或商店暂不可用时，可手动安装。</p>
@@ -83,13 +83,13 @@ async function copyToken() {
           </div>
           <p class="text-[var(--ui-text-muted)]">将压缩包解压到固定目录，复制下方对应地址，在浏览器地址栏打开扩展管理页。</p>
           <a href="/downloads/nesthub-extension.zip" download="nesthub-extension.zip"
-            class="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--ui-border-strong)] px-3.5 font-medium hover:bg-[var(--ui-hover)]">
+            class="inline-flex h-10 w-full items-center justify-center sm:h-9 sm:w-auto gap-2 rounded-lg border border-[var(--ui-border-strong)] px-3.5 font-medium hover:bg-[var(--ui-hover)]">
             <Download class="size-4" />下载扩展 ZIP
           </a>
           <div class="space-y-1.5">
             <div v-for="url in ['chrome://extensions', 'edge://extensions']" :key="url" class="flex items-center gap-2 rounded-lg bg-[var(--ui-subtle)] py-1 pr-1 pl-3">
               <code class="min-w-0 flex-1 text-xs break-all">{{ url }}</code>
-              <UiButton size="icon" variant="ghost" :aria-label="'复制 ' + url" title="复制地址" @click="copyAddress(url)"><Copy class="size-4" /></UiButton>
+              <UiButton size="icon" class="shrink-0 max-md:size-10" variant="ghost" :aria-label="'复制 ' + url" title="复制地址" @click="copyAddress(url)"><Copy class="size-4" /></UiButton>
             </div>
           </div>
           <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 manifest.json 的目录。安装后请保留该目录。</p>
@@ -97,10 +97,10 @@ async function copyToken() {
       </div>
       <section class="space-y-3">
         <h3 class="font-semibold">连接你的 NestHub</h3>
-        <div class="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--ui-subtle)] p-3">
+        <div class="flex flex-col gap-2 rounded-xl sm:flex-row sm:flex-wrap sm:items-center bg-[var(--ui-subtle)] p-3">
           <code class="min-w-0 flex-auto break-all">{{ siteAddress }}</code>
-          <UiButton size="sm" @click="copyAddress(siteAddress)"><Copy class="size-4" />复制站点地址</UiButton>
-          <UiButton size="sm" variant="primary" @click="copyToken"><KeyRound class="size-4" />复制 API 令牌</UiButton>
+          <UiButton class="max-md:min-h-10" size="sm" @click="copyAddress(siteAddress)"><Copy class="size-4" />复制站点地址</UiButton>
+          <UiButton class="max-md:min-h-10" size="sm" variant="primary" @click="copyToken"><KeyRound class="size-4" />复制 API 令牌</UiButton>
         </div>
         <ol class="list-decimal space-y-2 pl-5 text-[var(--ui-text-muted)] marker:text-[var(--ui-accent)]">
           <li>打开工具栏中的「NestHub 快捷收藏」，粘贴站点地址和 API 令牌，点击「验证并连接」，允许访问本站。</li>
@@ -108,7 +108,7 @@ async function copyToken() {
           <li>如需贴边按钮，在「插件设置」中勾选「在网页上显示贴边收藏按钮」并授权。拖动到网页左侧或右侧后，位置会自动保存。</li>
         </ol>
         <details class="space-y-2 border-t border-[var(--ui-border)] pt-3 text-[var(--ui-text-muted)] [overflow-wrap:anywhere]">
-          <summary class="cursor-pointer font-medium text-[var(--ui-text)]">快捷键与常见问题</summary>
+          <summary class="max-sm:min-h-10 max-sm:py-2 cursor-pointer font-medium text-[var(--ui-text)]">快捷键与常见问题</summary>
           <p>快捷键未生效？在 <code>chrome://extensions/shortcuts</code> 或 <code>edge://extensions/shortcuts</code> 中绑定 <kbd>Alt+Shift+B</kbd>，有冲突时换一个组合。</p>
           <p>令牌过期时请在此重新复制并替换。扩展无需邮箱和密码。没有分类时请先在本站创建分类，再在扩展中刷新。</p>
           <p>看不到浮窗时，请确认已授权并刷新网页。浏览器内部页和扩展商店禁止注入浮窗。</p>
@@ -117,13 +117,13 @@ async function copyToken() {
       </section>
     </section>
     <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs space-y-4 p-4 sm:p-6">
-      <header class="flex flex-wrap items-center justify-between gap-3">
+      <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 class="flex items-center gap-2 text-base font-semibold"><Code2 class="size-5 text-[var(--ui-accent)]" />API 调用说明</h2>
-        <UiButton variant="primary" size="sm" @click="copyToken"><Copy class="size-4" />复制当前 JWT</UiButton>
+        <UiButton class="max-md:min-h-10" variant="primary" size="sm" @click="copyToken"><Copy class="size-4" />复制当前 JWT</UiButton>
       </header>
       <p class="text-[var(--ui-text-muted)]">API 使用 Bearer JWT 鉴权。在请求头中添加 <code>Authorization: Bearer &lt;JWT&gt;</code>，将占位符替换为当前令牌。</p>
-      <div class="grid gap-3 md:grid-cols-2">
-        <article v-for="item in apiExamples" :key="item.title" class="flex items-center gap-3 rounded-xl border border-[var(--ui-border)] p-3">
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <article v-for="item in apiExamples" :key="item.title" class="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--ui-border)] p-3">
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <UiBadge :variant="item.method === 'GET' ? 'accent' : 'default'">{{ item.method }}</UiBadge>
@@ -131,7 +131,7 @@ async function copyToken() {
             </div>
             <code class="mt-2 block text-xs break-all text-[var(--ui-text-muted)]">{{ item.url }}</code>
           </div>
-          <UiButton size="icon" variant="ghost" :aria-label="'复制' + item.title" title="复制" @click="copyAddress(item.url)"><Copy class="size-4" /></UiButton>
+          <UiButton size="icon" class="shrink-0 max-md:size-10" variant="ghost" :aria-label="'复制' + item.title" title="复制" @click="copyAddress(item.url)"><Copy class="size-4" /></UiButton>
         </article>
       </div>
     </section>

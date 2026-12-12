@@ -80,26 +80,26 @@ const quickActions: QuickAction[] = [
           <UiBadge v-if="authStore.isSuperAdmin" variant="outline">超级管理员</UiBadge>
           <UiSpinner v-if="loading" label="正在同步" />
         </div>
-        <h1 class="text-2xl font-semibold tracking-[-0.02em] text-[var(--ui-text)] sm:text-[28px]">
+        <h1 class="break-words text-2xl font-semibold tracking-[-0.02em] text-[var(--ui-text)] sm:text-[28px]">
           {{ greeting }}，{{ displayName }}
         </h1>
         <p class="mt-1.5 max-w-xl text-sm leading-relaxed text-[var(--ui-text-muted)]">
           在这里管理导航站的分类、链接、主题与系统设置。
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <RouterLink to="/" custom v-slot="{ navigate }">
-          <UiButton variant="outline" size="md" @click="navigate">
+          <UiButton variant="outline" size="md" class="h-10 sm:h-9" @click="navigate">
             <ExternalLink class="size-4" aria-hidden="true" />前往前台
           </UiButton>
         </RouterLink>
         <RouterLink to="/admin/categories" custom v-slot="{ navigate }">
-          <UiButton variant="outline" size="md" @click="navigate">
+          <UiButton variant="outline" size="md" class="h-10 sm:h-9" @click="navigate">
             <FolderTree class="size-4" aria-hidden="true" />分类管理
           </UiButton>
         </RouterLink>
         <RouterLink to="/admin/links" custom v-slot="{ navigate }">
-          <UiButton variant="primary" size="md" @click="navigate">
+          <UiButton variant="primary" size="md" class="order-first col-span-2 h-10 sm:order-none sm:h-9" @click="navigate">
             <Link2 class="size-4" aria-hidden="true" />管理链接
           </UiButton>
         </RouterLink>
@@ -153,12 +153,12 @@ const quickActions: QuickAction[] = [
           <p class="mt-0.5 text-[13px] text-[var(--ui-text-subtle)]">常用管理入口，一步直达。</p>
         </div>
       </div>
-      <div class="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
         <RouterLink
           v-for="action in quickActions"
           :key="action.to + action.title"
           :to="action.to"
-          class="group flex min-w-0 items-start gap-4 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 transition-[border-color,box-shadow,background-color] duration-200 hover:border-[color-mix(in_srgb,var(--ui-accent)_35%,var(--ui-border))] hover:shadow-[0_8px_24px_-14px_rgba(15,118,110,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] sm:p-5"
+          class="group flex min-w-0 items-start gap-3 rounded-2xl sm:gap-4 border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 transition-[border-color,box-shadow,background-color] duration-200 hover:border-[color-mix(in_srgb,var(--ui-accent)_35%,var(--ui-border))] hover:shadow-[0_8px_24px_-14px_rgba(15,118,110,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] sm:p-5"
         >
           <span class="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] text-[var(--ui-text-muted)] transition-colors duration-200 group-hover:border-transparent group-hover:bg-[var(--ui-accent-soft)] group-hover:text-[var(--ui-accent)]">
             <component :is="action.icon" class="size-[18px]" :stroke-width="1.85" aria-hidden="true" />
@@ -168,7 +168,7 @@ const quickActions: QuickAction[] = [
               <span class="truncate">{{ action.title }}</span>
               <ArrowUpRight class="size-3.5 shrink-0 text-[var(--ui-text-subtle)] opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--ui-accent)] group-hover:opacity-100" aria-hidden="true" />
             </span>
-            <span class="mt-1 block truncate text-[13px] text-[var(--ui-text-subtle)]">{{ action.description }}</span>
+            <span class="mt-1 line-clamp-2 text-[13px] text-[var(--ui-text-subtle)] sm:block sm:truncate">{{ action.description }}</span>
           </span>
         </RouterLink>
       </div>

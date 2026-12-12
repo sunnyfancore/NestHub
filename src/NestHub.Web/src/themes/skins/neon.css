@@ -41,20 +41,34 @@
     box-shadow: 0 0 0 1px var(--nh-accent), 0 0 24px color-mix(in srgb, var(--nh-accent) 25%, transparent);
   }
 
-  :root[data-portal-theme="neon"] .portal-searchbar {
+  :root[data-portal-theme="neon"] .portal-topbar {
     border-bottom-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-border));
   }
 
-  :root[data-portal-theme="neon"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-header-btn, .portal-child-tabs, .portal-child-tab) {
+  :root[data-portal-theme="neon"] :is(.portal-search-submit, .portal-tool-btn, .portal-engine-tab, .portal-child-tabs, .portal-child-tab) {
     border-radius: 2px 8px;
   }
 
-  :root[data-portal-theme="neon"] .portal-login-btn {
+  :root[data-portal-theme="neon"] :is(.portal-login-btn, .portal-create-btn) {
     border-radius: 3px 12px;
   }
 
+  :root[data-portal-theme="neon"] .portal-engine-tab.is-active {
+    box-shadow: 0 0 14px color-mix(in srgb, var(--nh-accent) 20%, transparent);
+  }
+
+  :root[data-portal-theme="neon"] .portal-section {
+    border-color: color-mix(in srgb, var(--nh-accent) 12%, var(--nh-border));
+  }
+
+  /* Gradient scan line replaces the ruled border and the accent bar ("//" prefix instead). */
+  :root[data-portal-theme="neon"] .portal-section__title::before {
+    display: none;
+  }
+
   :root[data-portal-theme="neon"] .portal-section__head {
-    padding-bottom: 10px;
+    padding-bottom: 12px;
+    border-bottom-color: transparent;
     background: linear-gradient(90deg, color-mix(in srgb, var(--nh-accent) 55%, transparent), color-mix(in srgb, var(--nh-accent-2) 30%, transparent) 40%, transparent) no-repeat 0 100% / 100% 1px;
   }
 

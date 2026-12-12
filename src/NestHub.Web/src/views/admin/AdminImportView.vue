@@ -104,7 +104,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
 <template>
   <div class="mx-auto grid w-full max-w-4xl gap-5">
-    <header>
+    <header class="min-w-0">
       <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">书签导入</h1>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">支持导入浏览器导出的 HTML 书签文件。不选分类时，将自动根据书签文件中的文件夹结构创建分类。</p>
     </header>
@@ -113,7 +113,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]"
       @submit.prevent="submit"
     >
-      <div class="grid gap-6 p-5 sm:p-6">
+      <div class="grid gap-6 p-4 sm:p-6">
         <!-- Dropzone -->
         <div class="grid gap-1.5">
           <span :class="labelClass">书签文件</span>
@@ -143,7 +143,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             <button
               v-if="!file"
               type="button"
-              class="flex w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] px-6 py-10 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
+              class="flex w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] px-4 py-8 text-center sm:px-6 sm:py-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
               @click="openPicker"
             >
               <span
@@ -155,16 +155,18 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
                 <Upload class="size-5" aria-hidden="true" />
               </span>
               <span>
-                <span class="block text-sm font-medium text-[var(--ui-text)]">
+                <!-- 触屏设备无法拖拽文件，手机端直接提示点击选择。 -->
+                <span class="block text-sm font-medium text-[var(--ui-text)] sm:hidden">点击选择 HTML 书签文件</span>
+                <span class="hidden text-sm font-medium text-[var(--ui-text)] sm:block">
                   {{ dragActive ? '松开鼠标以添加文件' : '将 HTML 书签文件拖到这里' }}
                 </span>
                 <span class="mt-1 block text-xs text-[var(--ui-text-subtle)]">
-                  或 <span class="font-medium text-[var(--ui-accent)] underline-offset-2 hover:underline">点击选择文件</span> · 支持 .html / .htm
+                  <span class="hidden sm:inline">或 <span class="font-medium text-[var(--ui-accent)] underline-offset-2 hover:underline">点击选择文件</span> · </span>支持 .html / .htm
                 </span>
               </span>
             </button>
 
-            <div v-else class="flex items-center gap-3 p-4">
+            <div v-else class="flex min-w-0 items-center gap-2 p-3 sm:gap-3 sm:p-4">
               <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
                 <FileText class="size-5" aria-hidden="true" />
               </span>
@@ -172,8 +174,8 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
                 <p class="truncate text-sm font-medium text-[var(--ui-text)]" :title="file.name">{{ file.name }}</p>
                 <p class="text-xs tabular-nums text-[var(--ui-text-subtle)]">{{ formatSize(file.size) }} · 拖入新文件可替换</p>
               </div>
-              <UiButton variant="ghost" size="sm" :disabled="loading" @click="openPicker">更换</UiButton>
-              <UiButton variant="ghost" size="icon" aria-label="移除文件" :disabled="loading" @click="clearFile">
+              <UiButton variant="ghost" size="sm" class="h-10 shrink-0 sm:h-8" :disabled="loading" @click="openPicker">更换</UiButton>
+              <UiButton variant="ghost" size="icon" class="size-10 shrink-0 sm:size-8" aria-label="移除文件" :disabled="loading" @click="clearFile">
                 <X class="size-4" aria-hidden="true" />
               </UiButton>
             </div>
@@ -189,14 +191,15 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             clearable
             placeholder="不选则自动创建分类"
             aria-label="目标分类"
+            class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9"
           />
           <p :class="hintClass">不选择时，将按书签文件中的文件夹结构自动创建分类。</p>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6">
+      <div class="flex flex-col gap-2.5 rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6">
         <p :class="hintClass">{{ file ? '准备就绪，点击开始导入。' : '请先选择书签文件。' }}</p>
-        <UiButton type="submit" variant="primary" :loading="loading" :disabled="!file">
+        <UiButton type="submit" variant="primary" class="h-10 w-full sm:h-9 sm:w-auto" :loading="loading" :disabled="!file">
           <Upload v-if="!loading" class="size-4" aria-hidden="true" />开始导入
         </UiButton>
       </div>
@@ -207,19 +210,19 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="import-result-title" class="text-base font-semibold text-[var(--ui-text)]">导入结果</h2>
         <RouterLink to="/admin/links" custom v-slot="{ navigate }">
-          <UiButton variant="outline" size="sm" @click="navigate">
+          <UiButton variant="outline" size="sm" class="h-10 sm:h-8" @click="navigate">
             查看我的链接<ArrowRight class="size-3.5" aria-hidden="true" />
           </UiButton>
         </RouterLink>
       </div>
-      <div class="grid grid-cols-3 gap-3 sm:gap-4">
-        <div class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 sm:p-5">
+      <div class="grid grid-cols-3 gap-2 sm:gap-4">
+        <div class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-3 sm:p-5">
           <div class="flex items-center gap-2 text-xs font-medium text-[var(--ui-text-muted)]">
             <Layers class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">总数</span>
           </div>
           <div class="mt-2 text-2xl font-semibold tabular-nums text-[var(--ui-text)] sm:text-[28px]">{{ result.total }}</div>
         </div>
-        <div class="min-w-0 rounded-2xl border border-[color-mix(in_srgb,var(--ui-success)_25%,var(--ui-border))] bg-[var(--ui-success-soft)] p-4 sm:p-5">
+        <div class="min-w-0 rounded-2xl border border-[color-mix(in_srgb,var(--ui-success)_25%,var(--ui-border))] bg-[var(--ui-success-soft)] p-3 sm:p-5">
           <div class="flex items-center gap-2 text-xs font-medium text-[var(--ui-success)]">
             <CircleCheck class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">成功导入</span>
           </div>
@@ -227,7 +230,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         </div>
         <div
           :class="cn(
-            'min-w-0 rounded-2xl border p-4 sm:p-5',
+            'min-w-0 rounded-2xl border p-3 sm:p-5',
             result.failed > 0
               ? 'border-[color-mix(in_srgb,var(--ui-danger)_25%,var(--ui-border))] bg-[var(--ui-danger-soft)]'
               : 'border-[var(--ui-border)] bg-[var(--ui-surface)]',

@@ -207,15 +207,15 @@ onMounted(async () => {
 
 <template>
   <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex min-w-0 items-center gap-3">
         <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共链接' : '我的链接' }}</h1>
         <UiBadge class="tabular-nums">{{ total }} 条</UiBadge>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <UiButton variant="primary" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
-        <UiButton @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
-        <UiButton :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <UiButton variant="primary" class="col-span-2 h-10 sm:h-9" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
+        <UiButton class="h-10 sm:h-9" @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
+        <UiButton class="h-10 sm:h-9" :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
     <UiAlert v-if="categoriesError" variant="warning" :title="categoriesError">
@@ -224,14 +224,16 @@ onMounted(async () => {
     <UiAlert v-if="linksError" variant="warning" :title="linksError">
       <template #action><UiButton size="sm" :loading="loading" @click="loadLinks">重新加载</UiButton></template>
     </UiAlert>
-    <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
-      <div class="flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] p-4">
-        <UiInput v-model="keyword" clearable aria-label="搜索标题或链接" placeholder="搜索标题或链接" class="sm:max-w-xs" @enter="!$event.isComposing && loadLinks()" @clear="loadLinks">
+    <section class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
+      <div class="flex flex-col gap-2 border-b border-[var(--ui-border)] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:p-4">
+        <UiInput v-model="keyword" clearable aria-label="搜索标题或链接" placeholder="搜索标题或链接" class="h-10 sm:h-9 sm:max-w-xs" @enter="!$event.isComposing && loadLinks()" @clear="loadLinks">
           <template #prefix><Search class="size-4" /></template>
         </UiInput>
-        <UiSelect v-model="categoryId" clearable :options="filterOptions" :disabled="!categoriesReady" placeholder="筛选分类" class="sm:w-52" @change="loadLinks" />
-        <UiButton size="sm" class="rounded-full" :variant="pinnedOnly ? 'primary' : 'outline'" :aria-pressed="pinnedOnly" @click="togglePinned"><Pin class="size-3.5" />仅看置顶</UiButton>
-        <UiButton v-if="hasFilters" size="sm" variant="ghost" @click="resetFilters">重置筛选</UiButton>
+        <UiSelect v-model="categoryId" clearable :options="filterOptions" :disabled="!categoriesReady" placeholder="筛选分类" class="sm:w-52 [&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" @change="loadLinks" />
+        <div class="flex items-center gap-2">
+          <UiButton size="sm" class="h-10 flex-1 rounded-full sm:h-8 sm:flex-none" :variant="pinnedOnly ? 'primary' : 'outline'" :aria-pressed="pinnedOnly" @click="togglePinned"><Pin class="size-3.5" />仅看置顶</UiButton>
+          <UiButton v-if="hasFilters" size="sm" variant="ghost" class="h-10 flex-1 sm:h-8 sm:flex-none" @click="resetFilters">重置筛选</UiButton>
+        </div>
       </div>
       <div class="relative min-h-24">
         <UiSpinner v-if="loading" overlay label="加载链接中" />
@@ -243,8 +245,8 @@ onMounted(async () => {
                 <th scope="col">分类</th>
                 <th scope="col">主链接</th>
                 <th scope="col">点击数</th>
-                <th scope="col">排序值</th>
-                <th scope="col">更新时间</th>
+                <th scope="col" class="hidden xl:table-cell">排序值</th>
+                <th scope="col" class="hidden xl:table-cell">更新时间</th>
                 <th scope="col">操作</th>
               </tr>
             </thead>
@@ -259,8 +261,8 @@ onMounted(async () => {
                 <td class="max-w-44"><UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge></td>
                 <td class="max-w-64"><a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[var(--ui-accent)] hover:underline">{{ row.url }}</a></td>
                 <td>{{ row.clickCount }}</td>
-                <td>{{ row.sortOrder }}</td>
-                <td class="text-xs text-[var(--ui-text-muted)]">{{ new Date(row.updatedAt).toLocaleString() }}</td>
+                <td class="hidden xl:table-cell">{{ row.sortOrder }}</td>
+                <td class="hidden text-xs text-[var(--ui-text-muted)] xl:table-cell">{{ new Date(row.updatedAt).toLocaleString() }}</td>
                 <td>
                   <div class="flex">
                     <UiButton size="icon" variant="ghost" aria-label="复制链接" title="复制链接" @click="copyUrl(row.url)"><Copy class="size-4" /></UiButton>
@@ -273,23 +275,25 @@ onMounted(async () => {
           </table>
         </div>
 
-        <div v-if="pagedLinks.length" class="grid gap-3 p-3 md:hidden">
-          <article v-for="row in pagedLinks" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
-            <div class="flex items-center gap-2">
-              <span class="truncate font-medium" :title="row.title">{{ row.title }}</span>
-              <UiBadge v-if="row.isPinned" variant="warning">置顶</UiBadge>
+        <div v-if="pagedLinks.length" class="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 md:hidden">
+          <article v-for="row in pagedLinks" :key="row.id" class="min-w-0 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm tabular-nums">
+            <div class="min-w-0 space-y-2 p-3">
+              <div class="flex min-w-0 items-start gap-2">
+                <span class="min-w-0 flex-1 truncate font-medium" :title="row.title">{{ row.title }}</span>
+                <UiBadge v-if="row.isPinned" variant="warning" class="shrink-0">置顶</UiBadge>
+              </div>
+              <a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[13px] text-[var(--ui-accent)] hover:underline">{{ row.url }}</a>
+              <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--ui-text-muted)]">
+                <UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge>
+                <span>点击 {{ row.clickCount }}</span>
+                <span>排序 {{ row.sortOrder }}</span>
+                <span>更新于 {{ new Date(row.updatedAt).toLocaleString() }}</span>
+              </div>
             </div>
-            <a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[var(--ui-accent)] hover:underline">{{ row.url }}</a>
-            <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--ui-text-muted)]">
-              <UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge>
-              <span>点击 {{ row.clickCount }}</span>
-              <span>排序 {{ row.sortOrder }}</span>
-              <span>更新于 {{ new Date(row.updatedAt).toLocaleString() }}</span>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <UiButton size="sm" @click="copyUrl(row.url)"><Copy class="size-4" />复制</UiButton>
-              <UiButton size="sm" :disabled="!categoriesReady" @click="openEdit(row)"><Pencil class="size-4" />编辑</UiButton>
-              <UiButton size="sm" variant="danger-outline" @click="remove(row)"><Trash2 class="size-4" />删除</UiButton>
+            <div class="grid grid-cols-3 gap-2 border-t border-[var(--ui-border)] p-2">
+              <UiButton size="sm" variant="ghost" class="h-10" @click="copyUrl(row.url)"><Copy class="size-4" />复制</UiButton>
+              <UiButton size="sm" variant="ghost" class="h-10" :disabled="!categoriesReady" @click="openEdit(row)"><Pencil class="size-4" />编辑</UiButton>
+              <UiButton size="sm" variant="ghost" class="h-10 text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" @click="remove(row)"><Trash2 class="size-4" />删除</UiButton>
             </div>
           </article>
         </div>
@@ -300,7 +304,7 @@ onMounted(async () => {
           </template>
         </UiEmpty>
       </div>
-      <footer class="overflow-x-auto border-t border-[var(--ui-border)] px-4 py-3">
+      <footer class="overflow-x-auto border-t border-[var(--ui-border)] px-3 py-3 sm:px-4">
         <UiPagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
       </footer>
     </section>

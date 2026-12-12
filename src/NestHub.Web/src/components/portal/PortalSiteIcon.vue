@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { iconCacheKey, iconFailed, rememberIconFailure, serviceSiteIcons, safeIconSource, rememberedIcon, rememberIcon } from './siteIcons'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  discoverSiteIcons,
+  iconCacheKey,
+  iconFailed,
+  isPrivateHost,
+  rememberIcon,
+  rememberIconFailure,
+  rememberedIcon,
+  safeIconSource,
+  serviceSiteIcons,
+} from './siteIcons'
 
 const MONO_PALETTES = [
   'linear-gradient(135deg, #4f46e5, #6366f1)',
@@ -15,17 +25,43 @@ const MONO_PALETTES = [
 
 const props = defineProps<{ url: string; iconUrl?: string | null; title: string }>()
 const failed = ref(new Set<string>())
+const discovered = ref<string[]>([])
+const discoveryAttempted = ref(false)
+const loaded = ref(false)
+let disposed = false
+
 const cacheKey = computed(() => iconCacheKey(props.url, props.iconUrl))
 const remembered = ref('')
-const candidates = computed(() => [...new Set([
-  remembered.value,
-  ...(props.iconUrl ? [props.iconUrl] : []),
-  ...serviceSiteIcons(props.url),
-].map(safeIconSource).filter(Boolean))])
-const source = computed(() => candidates.value.find(candidate => !failed.value.has(candidate) && !iconFailed(candidate)))
+
+const candidates = computed(() =>
+  [
+    ...new Set(
+      [
+        remembered.value,
+        ...(props.iconUrl ? [props.iconUrl] : []),
+        ...serviceSiteIcons(props.url),
+        ...discovered.value,
+      ]
+        .map(safeIconSource)
+        .filter(Boolean),
+    ),
+  ],
+)
+
+const source = computed(() =>
+  candidates.value.find((candidate) => !failed.value.has(candidate) && !iconFailed(candidate)),
+)
+
 const letter = computed(() => Array.from(props.title.trim())[0]?.toLocaleUpperCase() || '?')
+
 const monoBg = computed(() => {
-  const seed = `${props.title}:${props.url}`
+  let seed = `${props.title}:${props.url}`
+  try {
+    const host = new URL(props.url).hostname.replace(/^www\./i, '').toLowerCase()
+    if (host) seed = host
+  } catch {
+    // keep fallback seed
+  }
   let hash = 0
   for (let i = 0; i < seed.length; i++) {
     hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0
@@ -33,14 +69,62 @@ const monoBg = computed(() => {
   return MONO_PALETTES[Math.abs(hash) % MONO_PALETTES.length]
 })
 
-watch(() => [props.url, props.iconUrl], () => {
-  failed.value = new Set()
-  remembered.value = rememberedIcon(cacheKey.value)
-}, { immediate: true })
+function canDiscover(url: string): boolean {
+  try {
+    const site = new URL(url)
+    return ['http:', 'https:'].includes(site.protocol) && !site.username && !site.password && !isPrivateHost(site.hostname)
+  } catch {
+    return false
+  }
+}
+
+function maybeDiscoverFallback() {
+  if (disposed || discoveryAttempted.value || props.iconUrl || !canDiscover(props.url)) return
+  discoveryAttempted.value = true
+  const targetUrl = props.url
+  const run = () => {
+    if (disposed || props.url !== targetUrl) return
+    void discoverSiteIcons(targetUrl).then((icons) => {
+      if (disposed || props.url !== targetUrl || !icons.length) return
+      discovered.value = icons
+    })
+  }
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    ;(window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(
+      run,
+      { timeout: 2200 },
+    )
+  } else {
+    setTimeout(run, 180)
+  }
+}
+
+watch(
+  () => [props.url, props.iconUrl],
+  () => {
+    failed.value = new Set()
+    discovered.value = []
+    discoveryAttempted.value = false
+    loaded.value = false
+    remembered.value = rememberedIcon(cacheKey.value)
+  },
+  { immediate: true },
+)
+
+watch(source, (next, prev) => {
+  if (next !== prev) loaded.value = false
+  if (!next) maybeDiscoverFallback()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+})
 
 function rejectSource(attempted: string) {
+  loaded.value = false
   rememberIconFailure(cacheKey.value, attempted)
   failed.value = new Set([...failed.value, attempted])
+  if (!source.value) maybeDiscoverFallback()
 }
 
 function onError(event: Event) {
@@ -51,27 +135,33 @@ function onError(event: Event) {
 
 function onLoad(event: Event) {
   const img = event.target as HTMLImageElement
-  const loaded = img.getAttribute('src')
-  if (!loaded || loaded !== source.value) return
+  const loadedSrc = img.getAttribute('src')
+  if (!loadedSrc || loadedSrc !== source.value) return
   // Google faviconV2 returns a 16x16 generic globe when requesting size=64 for unknown/intranet domains.
-  if (loaded.includes('t0.gstatic.cn/faviconV2') && img.naturalWidth <= 16 && img.naturalHeight <= 16) {
-    rejectSource(loaded)
+  if (loadedSrc.includes('t0.gstatic.cn/faviconV2') && img.naturalWidth <= 16 && img.naturalHeight <= 16) {
+    rejectSource(loadedSrc)
     return
   }
   if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
-    rejectSource(loaded)
+    rejectSource(loadedSrc)
     return
   }
-  rememberIcon(cacheKey.value, loaded)
+  loaded.value = true
+  rememberIcon(cacheKey.value, loadedSrc)
 }
 </script>
 
 <template>
+  <span class="portal-card__fallback" :style="{ '--mono-bg': monoBg }" :aria-hidden="loaded ? 'true' : undefined">
+    {{ letter }}
+  </span>
   <img
     v-if="source"
     :key="source"
     :src="source"
     :alt="title"
+    class="portal-card__img"
+    :class="{ 'is-loaded': loaded }"
     width="24"
     height="24"
     loading="lazy"
@@ -80,5 +170,4 @@ function onLoad(event: Event) {
     @error="onError"
     @load="onLoad"
   />
-  <span v-else class="portal-card__fallback" :style="{ '--mono-bg': monoBg }">{{ letter }}</span>
 </template>

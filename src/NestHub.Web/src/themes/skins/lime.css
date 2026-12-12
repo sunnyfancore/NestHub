@@ -34,18 +34,19 @@
   }
 
   :root[data-portal-theme="lime"] .portal-search-shell {
-    box-shadow: none;
-  }
-
-  :root[data-portal-theme="lime"] .portal-search-engine-btn {
-    color: var(--nh-text);
+    box-shadow: 0 1px 2px rgb(32 37 30 / 0.04), 0 10px 28px -14px rgb(32 37 30 / 0.22);
   }
 
   /* Lime fill always carries dark ink (--nh-text-on-accent). */
   :root[data-portal-theme="lime"] .portal-search-submit {
-    border-radius: 10px;
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
+    box-shadow: none;
+  }
+
+  /* Lime is a fill, never text: the create pill uses graphite ink on the soft tint. */
+  :root[data-portal-theme="lime"] .portal-create-btn {
+    border-color: color-mix(in srgb, var(--nh-accent-2) 60%, transparent);
   }
 
   :root[data-portal-theme="lime"] .portal-search-submit:hover {
@@ -65,7 +66,7 @@
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--nh-accent) 28%, transparent);
   }
 
-  :root[data-portal-theme="lime"] :is(.portal-child-tab.is-active, .portal-view-toggle span.is-active) {
+  :root[data-portal-theme="lime"] :is(.portal-child-tab.is-active, .portal-engine-tab.is-active, .portal-view-toggle span.is-active) {
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
   }

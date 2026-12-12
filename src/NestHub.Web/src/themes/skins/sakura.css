@@ -4,6 +4,7 @@
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
     --nh-icon-radius: 14px;
+    --nh-search-radius: 28px;
     --nh-shadow-1: 0 1px 2px rgb(181 48 111 / 0.05), 0 2px 6px rgb(181 48 111 / 0.04);
     --nh-particle-color: #d0609a;
   }
@@ -65,8 +66,14 @@
     background: var(--nh-accent-soft);
   }
 
-  :root[data-portal-theme="sakura"] :is(.portal-child-tabs, .portal-child-tab, .portal-search-engine-btn, .portal-header-btn, .portal-search-submit) {
+  :root[data-portal-theme="sakura"] :is(.portal-child-tabs, .portal-child-tab, .portal-tool-btn, .portal-search-submit) {
     border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-engine-tab.is-active {
+    border-color: transparent;
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
   }
 
   html.dark:root[data-portal-theme="sakura"] .portal-card {

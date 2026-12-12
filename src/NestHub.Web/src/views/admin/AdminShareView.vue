@@ -144,11 +144,11 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
 
 <template>
   <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
-    <header class="flex flex-wrap items-center justify-between gap-3">
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">书签分享</h1>
-      <div class="flex flex-wrap gap-2">
-        <UiButton variant="primary" :disabled="!ready || !categories.length || saving" @click="openCreate"><Plus class="size-4" />创建分享</UiButton>
-        <UiButton :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <UiButton variant="primary" class="h-10 sm:h-9" :disabled="!ready || !categories.length || saving" @click="openCreate"><Plus class="size-4" />创建分享</UiButton>
+        <UiButton class="h-10 sm:h-9" :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
     <UiAlert variant="info" title="分享选定分类及其子分类，内容随原分类更新。"
@@ -166,9 +166,9 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
               <th scope="col">分类与分享地址</th>
               <th scope="col">状态</th>
               <th scope="col">访问方式</th>
-              <th scope="col">创建时间</th>
+              <th scope="col" class="hidden xl:table-cell">创建时间</th>
               <th scope="col">过期时间</th>
-              <th scope="col">备注</th>
+              <th scope="col" class="hidden xl:table-cell">备注</th>
               <th scope="col">操作</th>
             </tr>
           </thead>
@@ -180,9 +180,9 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
               </td>
               <td><UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge></td>
               <td><UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge></td>
-              <td class="text-xs text-[var(--ui-text-muted)]">{{ date(row.createdAt).toLocaleString() }}</td>
+              <td class="hidden text-xs text-[var(--ui-text-muted)] xl:table-cell">{{ date(row.createdAt).toLocaleString() }}</td>
               <td class="text-xs">{{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}</td>
-              <td class="max-w-48 truncate" :title="row.note || ''">{{ row.note || '—' }}</td>
+              <td class="hidden max-w-48 truncate xl:table-cell" :title="row.note || ''">{{ row.note || '—' }}</td>
               <td>
                 <div class="flex">
                   <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] w-8"><ExternalLink class="size-4" /></a>
@@ -195,23 +195,25 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
         </table>
       </div>
 
-      <div v-if="shares.length" class="grid gap-3 p-3 md:hidden">
-        <article v-for="row in shares" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="truncate font-semibold">{{ row.categoryName || '分类已删除' }}</h2>
-            <UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge>
-            <UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge>
+      <div v-if="shares.length" class="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 md:hidden">
+        <article v-for="row in shares" :key="row.id" class="min-w-0 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm tabular-nums">
+          <div class="min-w-0 space-y-2 p-3">
+            <h2 class="truncate font-semibold" :title="row.categoryName || '分类已删除'">{{ row.categoryName || '分类已删除' }}</h2>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge>
+              <UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge>
+            </div>
+            <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" class="block break-all text-[13px] text-[var(--ui-accent)] hover:underline" :title="shareUrl(row)">{{ shareUrl(row) }}</a>
+            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs text-[var(--ui-text-muted)]">
+              <dt>创建于</dt><dd class="min-w-0">{{ date(row.createdAt).toLocaleString() }}</dd>
+              <dt>到期</dt><dd class="min-w-0">{{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}</dd>
+              <template v-if="row.note"><dt>备注</dt><dd class="min-w-0 break-all">{{ row.note }}</dd></template>
+            </dl>
           </div>
-          <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" class="block truncate text-[var(--ui-accent)] hover:underline" :title="shareUrl(row)">{{ shareUrl(row) }}</a>
-          <div class="space-y-1 text-xs text-[var(--ui-text-muted)]">
-            <p>创建于 {{ date(row.createdAt).toLocaleString() }}</p>
-            <p>{{ row.expireAt ? '到期于 ' + date(row.expireAt).toLocaleString() : '不过期' }}</p>
-            <p v-if="row.note" class="break-all">{{ row.note }}</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] border border-[var(--ui-border)] px-3 text-[13px]"><ExternalLink class="size-4" />打开</a>
-            <UiButton size="sm" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" />复制</UiButton>
-            <UiButton size="sm" variant="danger-outline" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" />撤销</UiButton>
+          <div class="grid grid-cols-3 gap-2 border-t border-[var(--ui-border)] p-2">
+            <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-[var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"><ExternalLink class="size-4" />打开</a>
+            <UiButton size="sm" variant="ghost" class="h-10" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" />复制</UiButton>
+            <UiButton size="sm" variant="ghost" class="h-10 text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" />撤销</UiButton>
           </div>
         </article>
       </div>
@@ -222,21 +224,21 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
       <div class="space-y-4 text-sm">
         <div class="space-y-2">
           <p class="font-medium">分享分类</p>
-          <UiSelect v-model="form.categoryId" :options="categoryOptions" :disabled="saving" placeholder="请选择分类" aria-label="分享分类" />
+          <UiSelect v-model="form.categoryId" :options="categoryOptions" :disabled="saving" placeholder="请选择分类" aria-label="分享分类" class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" />
         </div>
         <UiCheckbox v-model="form.neverExpires" :disabled="saving" label="不过期（主动撤销前一直有效）" />
         <div v-if="!form.neverExpires" class="space-y-2">
           <div class="flex flex-wrap items-center gap-2">
             <label for="share-expiry" class="mr-auto font-medium">过期时间</label>
-            <UiButton v-for="days in [1, 7, 30]" :key="days" size="xs" class="rounded-full" :disabled="saving"
+            <UiButton v-for="days in [1, 7, 30]" :key="days" size="xs" class="h-10 min-w-14 rounded-full sm:h-7 sm:min-w-0" :disabled="saving"
               :variant="preset === days ? 'primary' : 'outline'" :aria-pressed="preset === days" @click="selectExpiry(days)">{{ days }} 天</UiButton>
           </div>
           <input id="share-expiry" v-model="form.expireAt" type="datetime-local" :disabled="saving" @input="preset = null"
-            class="h-9 w-full min-w-0 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 shadow-2xs focus:border-[var(--ui-accent)] focus:ring-2 focus:ring-[var(--ui-ring)] focus:outline-none" />
+            class="h-10 w-full min-w-0 rounded-lg sm:h-9 border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 shadow-2xs focus:border-[var(--ui-accent)] focus:ring-2 focus:ring-[var(--ui-ring)] focus:outline-none" />
         </div>
         <div class="space-y-2">
           <label for="share-password" class="block font-medium">访问密码（可选）</label>
-          <UiInput id="share-password" v-model="form.password" type="password" show-password :disabled="saving" :maxlength="32" autocomplete="new-password" placeholder="6 至 32 位，留空表示公开分享" />
+          <UiInput id="share-password" class="h-10 sm:h-9" v-model="form.password" type="password" show-password :disabled="saving" :maxlength="32" autocomplete="new-password" placeholder="6 至 32 位，留空表示公开分享" />
         </div>
         <div class="space-y-2">
           <label for="share-note" class="block font-medium">备注</label>
@@ -244,8 +246,8 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
         </div>
       </div>
       <template #footer>
-        <UiButton :disabled="saving" @click="dialogVisible = false">取消</UiButton>
-        <UiButton variant="primary" :loading="saving" @click="submit">创建分享</UiButton>
+        <UiButton class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="saving" @click="dialogVisible = false">取消</UiButton>
+        <UiButton variant="primary" class="h-10 flex-1 sm:h-9 sm:flex-none" :loading="saving" @click="submit">创建分享</UiButton>
       </template>
     </UiDialog>
   </div>

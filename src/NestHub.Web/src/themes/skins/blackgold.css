@@ -41,13 +41,27 @@
     border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
   }
 
-  :root[data-portal-theme="blackgold"] .portal-searchbar {
+  :root[data-portal-theme="blackgold"] .portal-topbar {
     border-bottom-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-border));
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-search-submit {
+    background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-engine-tab.is-active {
+    border-color: color-mix(in srgb, var(--nh-accent) 45%, transparent);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-section {
+    border-color: color-mix(in srgb, var(--nh-accent) 12%, var(--nh-border));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 2%, var(--nh-surface)), var(--nh-surface));
   }
 
   /* Engraved gold hairline under each heading. */
   :root[data-portal-theme="blackgold"] .portal-section__head {
-    padding-bottom: 12px;
+    padding-bottom: 14px;
+    border-bottom-color: transparent;
     background: linear-gradient(90deg, color-mix(in srgb, var(--nh-accent) 70%, transparent), color-mix(in srgb, var(--nh-accent) 12%, transparent) 55%, transparent) no-repeat 0 100% / 100% 1px;
   }
 

@@ -1,6 +1,6 @@
 /*
- * directory · 网址簿: dense classic link directory. The one framed theme: each category is a
- * ruled panel and links inside are text-first rows (no nested card boxes).
+ * directory · 网址簿: dense classic link directory. Each category is a compact ruled panel and
+ * links inside are text-first rows (no nested card boxes) on its own auto-fill grid.
  */
 @layer nh.theme {
   :root[data-portal-theme="directory"] {
@@ -16,18 +16,17 @@
     --nh-icon-radius: 5px;
   }
 
-  /* Framed sections; declared on .portal-page so they also beat the responsive tokens. */
+  /* Compact panels and a dense grid; declared on .portal-page so they beat the responsive tokens. */
   :root[data-portal-theme="directory"] .portal-page {
-    --nh-section-bg: var(--nh-surface);
-    --nh-section-border: var(--nh-border);
-    --nh-section-shadow: var(--nh-shadow-1);
     --nh-section-pad: 16px 18px 14px;
-    --nh-section-margin: 0;
+    --nh-grid-template: repeat(auto-fill, minmax(min(var(--nh-grid-min), 100%), 1fr));
+    --nh-search-radius: 8px;
   }
 
   @media (max-width: 760px) {
     :root[data-portal-theme="directory"] .portal-page {
       --nh-section-pad: 12px 12px 10px;
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
       --nh-card-pad: 9px 8px;
       --nh-card-min-height: 42px;
       --nh-icon-box: 22px;
@@ -60,11 +59,10 @@
   }
 
   :root[data-portal-theme="directory"] .portal-search-shell {
-    border-radius: 6px;
-    box-shadow: none;
+    box-shadow: var(--nh-shadow-1);
   }
 
-  :root[data-portal-theme="directory"] :is(.portal-search-engine-btn, .portal-search-submit) {
+  :root[data-portal-theme="directory"] :is(.portal-search-submit, .portal-tool-btn, .portal-engine-tab) {
     border-radius: 4px;
   }
 
@@ -76,9 +74,14 @@
     contain-intrinsic-size: auto 180px;
   }
 
+  :root[data-portal-theme="directory"] .portal-section__title::before {
+    display: none;
+  }
+
   :root[data-portal-theme="directory"] .portal-section__head {
     margin-bottom: 10px;
     padding-bottom: 10px;
+    border-bottom: 0;
     background:
       linear-gradient(var(--nh-accent), var(--nh-accent)) no-repeat 0 100% / 40px 2px,
       linear-gradient(var(--nh-border), var(--nh-border)) no-repeat 0 100% / 100% 2px;

@@ -1,4 +1,4 @@
-/* workspace · 效率台: command-panel sidebar, solid toolbar header, left-aligned search, crisp cards. */
+/* workspace · 效率台: command-panel sidebar, solid toolbar top bar, left-aligned hero search, crisp cards. */
 @layer nh.theme {
   :root[data-portal-theme="workspace"] {
     --nh-sidebar-width: 236px;
@@ -8,6 +8,7 @@
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
     --nh-icon-radius: 9px;
+    --nh-search-radius: 12px;
   }
 
   :root[data-portal-theme="workspace"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
@@ -33,41 +34,37 @@
     background: rgb(255 255 255 / 0.06);
   }
 
-  /* Solid toolbar header with the search pinned left. */
-  :root[data-portal-theme="workspace"] .portal-searchbar {
+  /* Solid full-width toolbar; the hero search is pinned to the content's left edge. */
+  :root[data-portal-theme="workspace"] .portal-topbar {
+    max-width: none;
+    padding-top: 0;
+    border-bottom: 1px solid var(--nh-border);
     background: var(--nh-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
   @media (min-width: 1161px) {
-    :root[data-portal-theme="workspace"] .portal-searchbar {
-      grid-template-columns: 0 minmax(260px, 560px) minmax(max-content, 1fr);
+    :root[data-portal-theme="workspace"] .portal-hero {
+      margin-top: 8px;
+      margin-left: 0;
+    }
+
+    :root[data-portal-theme="workspace"] .portal-engine-tabs {
+      justify-content: flex-start;
     }
   }
 
   :root[data-portal-theme="workspace"] .portal-search-shell {
-    height: 38px;
-    background: var(--nh-surface-sunken);
-    box-shadow: none;
+    box-shadow: var(--nh-shadow-1);
   }
 
-  :root[data-portal-theme="workspace"] .portal-search-shell:focus-within {
-    background: var(--nh-surface);
-  }
-
-  :root[data-portal-theme="workspace"] .portal-search-engine-btn {
-    background: var(--nh-surface);
-  }
-
-  :root[data-portal-theme="workspace"] .portal-search-submit {
-    width: 30px;
-    height: 30px;
+  :root[data-portal-theme="workspace"] :is(.portal-engine-tab, .portal-tool-btn) {
+    border-radius: 8px;
   }
 
   :root[data-portal-theme="workspace"] .portal-section__head {
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--nh-border);
   }
 
   :root[data-portal-theme="workspace"] .portal-section__title h2 {
@@ -79,6 +76,10 @@
     border-radius: 7px;
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-section__title::before {
+    display: none;
   }
 
   :root[data-portal-theme="workspace"] .portal-child-tab.is-active {

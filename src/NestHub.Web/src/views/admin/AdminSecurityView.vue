@@ -102,7 +102,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 </script>
 
 <template>
-  <div class="mx-auto grid w-full max-w-4xl gap-5">
+  <div class="mx-auto grid w-full min-w-0 max-w-4xl grid-cols-1 gap-4 sm:gap-5">
     <header>
       <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">安全设置</h1>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">配置 SMTP 邮件服务后，用户可以通过邮箱找回密码。</p>
@@ -111,7 +111,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     <!-- SMTP settings -->
     <form :class="cardClass" aria-labelledby="smtp-title" @submit.prevent="handleSave">
       <UiSpinner v-if="loading" overlay label="正在读取配置…" />
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Mail class="size-4" aria-hidden="true" /></span>
           <div>
@@ -122,30 +122,31 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         <UiBadge v-if="hasExistingPassword" variant="success" dot>已配置密码</UiBadge>
       </div>
 
-      <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+      <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:gap-5 sm:p-6">
         <div class="grid content-start gap-1.5 sm:col-span-2">
           <label for="smtp-host" :class="labelClass">SMTP 服务器</label>
-          <UiInput id="smtp-host" v-model="form.host" placeholder="例如 smtp.qq.com" autocomplete="off" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="smtp-host" v-model="form.host" placeholder="例如 smtp.qq.com" autocomplete="off" />
         </div>
         <div class="grid content-start gap-1.5">
           <label for="smtp-port" :class="labelClass">端口</label>
-          <UiInput id="smtp-port" v-model="portModel" type="number" :min="1" :max="65535" placeholder="465" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="smtp-port" v-model="portModel" type="number" :min="1" :max="65535" placeholder="465" />
           <p :class="hintClass">SSL 常用 465，STARTTLS 常用 587。</p>
         </div>
         <div class="grid content-start gap-1.5">
           <span :class="labelClass">加密连接</span>
-          <div class="flex h-9 items-center">
-            <UiSwitch v-model="form.useSsl" active-text="使用 SSL" inactive-text="不使用 SSL" />
+          <div class="flex items-center sm:h-9">
+            <UiSwitch class="max-sm:min-h-10" v-model="form.useSsl" active-text="使用 SSL" inactive-text="不使用 SSL" />
           </div>
         </div>
         <div class="grid content-start gap-1.5">
           <label for="smtp-username" :class="labelClass">用户名</label>
-          <UiInput id="smtp-username" v-model="form.username" placeholder="SMTP 登录用户名" autocomplete="off" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="smtp-username" v-model="form.username" placeholder="SMTP 登录用户名" autocomplete="off" />
         </div>
         <div class="grid content-start gap-1.5">
           <label for="smtp-password" :class="labelClass">{{ hasExistingPassword ? '密码（留空则不修改）' : '密码' }}</label>
           <UiInput
             id="smtp-password"
+            class="max-sm:h-11 max-sm:text-base max-sm:[&_button]:size-10 max-sm:[&_button]:mr-0"
             v-model="form.password"
             type="password"
             show-password
@@ -157,16 +158,16 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         </div>
         <div class="grid content-start gap-1.5">
           <label for="smtp-from-email" :class="labelClass">发件人邮箱</label>
-          <UiInput id="smtp-from-email" v-model="form.fromEmail" placeholder="留空则使用用户名作为发件人" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="smtp-from-email" v-model="form.fromEmail" placeholder="留空则使用用户名作为发件人" />
         </div>
         <div class="grid content-start gap-1.5">
           <label for="smtp-from-name" :class="labelClass">发件人名称</label>
-          <UiInput id="smtp-from-name" v-model="form.fromName" placeholder="NestHub" />
+          <UiInput class="max-sm:h-11 max-sm:text-base" id="smtp-from-name" v-model="form.fromName" placeholder="NestHub" />
         </div>
       </div>
 
-      <div class="flex justify-end border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6 rounded-b-2xl">
-        <UiButton type="submit" variant="primary" :loading="saving" :disabled="loading">
+      <div class="flex justify-end border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">
+        <UiButton class="max-sm:min-h-10 max-sm:w-full" type="submit" variant="primary" :loading="saving" :disabled="loading">
           <Save v-if="!saving" class="size-4" aria-hidden="true" />保存配置
         </UiButton>
       </div>
@@ -174,25 +175,25 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
     <!-- Test email -->
     <section :class="cardClass" aria-labelledby="smtp-test-title">
-      <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+      <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]"><Send class="size-4" aria-hidden="true" /></span>
         <div>
           <h2 id="smtp-test-title" class="text-[15px] font-semibold text-[var(--ui-text)]">发送测试邮件</h2>
           <p :class="hintClass">保存配置后，输入邮箱地址以测试邮件发送是否正常。</p>
         </div>
       </div>
-      <div class="flex flex-col gap-3 p-5 sm:flex-row sm:p-6">
+      <div class="flex flex-col gap-3 p-4 sm:flex-row sm:p-6">
         <UiInput
           v-model="testEmail"
           type="email"
           placeholder="请输入邮箱地址"
           aria-label="测试邮箱地址"
-          class="sm:flex-1"
+          class="min-w-0 max-sm:h-11 max-sm:text-base sm:flex-1"
           @enter="handleTest"
         >
           <template #prefix><Mail class="size-3.5" aria-hidden="true" /></template>
         </UiInput>
-        <UiButton variant="outline" :loading="sending" class="shrink-0" @click="handleTest">
+        <UiButton variant="outline" :loading="sending" class="shrink-0 max-sm:min-h-10" @click="handleTest">
           <Send v-if="!sending" class="size-4" aria-hidden="true" />发送测试邮件
         </UiButton>
       </div>

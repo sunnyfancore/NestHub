@@ -1,4 +1,4 @@
-/* Portal shell: grid frame, scroll container, footer and floating action surfaces. */
+/* Portal shell: grid frame, scroll container, top utility bar, footer and floating action surfaces. */
 @layer nh.layout {
   .portal-page {
     --nh-nav-width: var(--nh-sidebar-width);
@@ -13,7 +13,7 @@
     background-color: var(--nh-bg);
     background-image: var(--nh-bg-image);
     background-size: var(--nh-bg-size, auto);
-    background-repeat: no-repeat;
+    background-repeat: var(--nh-bg-repeat, no-repeat);
     font-family: var(--nh-font-sans);
     -webkit-font-smoothing: antialiased;
   }
@@ -29,14 +29,84 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-y: contain;
-    scroll-padding-top: calc(var(--nh-header-height) + 12px);
+    scroll-padding-top: var(--nh-scroll-offset);
+  }
+
+  /*
+   * Top utility strip: quiet bar above the hero. Desktop keeps it static and aligned with the
+   * content column; <= 1160px it becomes a sticky frosted bar with the hamburger (responsive.css).
+   */
+  .portal-topbar {
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    max-width: calc(var(--nh-content-max) + var(--nh-content-pad) * 2);
+    min-height: var(--nh-header-height);
+    margin-inline: auto;
+    padding: 12px var(--nh-content-pad) 0;
+  }
+
+  .portal-topbar__left {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* Brand repeats in the bar only when the sidebar is a drawer. */
+  .portal-topbar__brand {
+    display: none;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--nh-text);
+    font-family: var(--nh-font-display);
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-topbar__brand img {
+    flex-shrink: 0;
+    width: auto;
+    max-width: 120px;
+    height: 30px;
+    object-fit: contain;
+  }
+
+  .portal-topbar__brand :is(span, strong, b) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .portal-topbar__actions {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    margin-left: auto;
   }
 
   .portal-content {
     flex: 1 0 auto;
     display: grid;
     align-content: start;
-    gap: 30px;
+    gap: 22px;
     width: 100%;
     max-width: calc(var(--nh-content-max) + var(--nh-content-pad) * 2);
     margin-inline: auto;
@@ -122,7 +192,139 @@
     font-size: inherit;
   }
 
-  /* ── Header tool buttons (compact rounded squares) ── */
+  /*
+   * ── Top bar tool buttons: 38px framed squares on the canvas (sun/moon, admin, logout, refresh).
+   * --label shows icon + text on wide screens and collapses to the icon <= 1279px.
+   */
+  .portal-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex-shrink: 0;
+    min-width: 38px;
+    height: 38px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-md);
+    background: var(--nh-surface);
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: var(--nh-shadow-1);
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-tool-btn :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    font-size: 16px;
+  }
+
+  .portal-tool-btn--label {
+    padding-inline: 12px 14px;
+  }
+
+  .portal-tool-btn:hover {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 35%, var(--nh-border));
+    background: var(--nh-surface-raised);
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-tool-btn--danger:hover {
+    border-color: color-mix(in srgb, var(--nh-danger) 35%, var(--nh-border));
+    background: var(--nh-danger-soft);
+    color: var(--nh-danger);
+  }
+
+  .portal-tool-btn:active {
+    transform: scale(0.95);
+  }
+
+  .portal-tool-btn:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  .portal-tool-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .portal-tool-btn:disabled:hover {
+    border-color: var(--nh-border);
+    background: var(--nh-surface);
+    color: var(--nh-text-secondary);
+  }
+
+  /* ── "+ 新建" pill and its dropdown anchor (menu styles live in menus.css) ── */
+  .portal-create-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .portal-create-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 38px;
+    margin: 0;
+    padding: 0 12px 0 14px;
+    border: 1px solid color-mix(in srgb, var(--nh-accent-ink) 22%, transparent);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-create-btn :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    font-size: 15px;
+  }
+
+  /* Trailing caret: last icon in the button, dimmed. */
+  .portal-create-btn > :is(.el-icon, .ui-icon, svg):last-child:not(:first-child) {
+    opacity: 0.7;
+  }
+
+  .portal-create-btn:hover,
+  .portal-create-btn[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 40%, transparent);
+    box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--nh-accent) 55%, transparent);
+  }
+
+  .portal-create-btn:active {
+    transform: translateY(1px);
+  }
+
+  .portal-create-btn:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  /* ── Legacy header tool buttons (compact rounded squares) ── */
   .portal-header-btn {
     display: inline-flex;
     align-items: center;
@@ -203,14 +405,15 @@
     justify-content: center;
     gap: 6px;
     flex-shrink: 0;
-    height: 34px;
-    margin: 0 0 0 2px;
-    padding: 0 14px 0 12px;
+    height: 38px;
+    margin: 0;
+    padding: 0 18px 0 15px;
     border: 0;
     border-radius: var(--nh-radius-pill);
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
-    font-size: 13px;
+    font: inherit;
+    font-size: 13.5px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;

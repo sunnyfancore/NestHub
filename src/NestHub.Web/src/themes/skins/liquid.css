@@ -5,6 +5,7 @@
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
     --nh-icon-radius: 12px;
+    --nh-search-radius: 20px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
@@ -16,9 +17,19 @@
     backdrop-filter: blur(20px) saturate(1.5);
   }
 
-  :root[data-portal-theme="liquid"] .portal-searchbar {
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
-    backdrop-filter: blur(18px) saturate(1.6);
+  @media (max-width: 1160px) {
+    :root[data-portal-theme="liquid"] .portal-topbar {
+      -webkit-backdrop-filter: blur(18px) saturate(1.6);
+      backdrop-filter: blur(18px) saturate(1.6);
+    }
+  }
+
+  :root[data-portal-theme="liquid"] .portal-section {
+    border-color: rgb(255 255 255 / 0.6);
+  }
+
+  html.dark:root[data-portal-theme="liquid"] .portal-section {
+    border-color: var(--nh-border);
   }
 
   :root[data-portal-theme="liquid"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
@@ -52,7 +63,7 @@
     border-color: var(--nh-border);
   }
 
-  :root[data-portal-theme="liquid"] :is(.portal-child-tabs, .portal-child-tab) {
+  :root[data-portal-theme="liquid"] :is(.portal-child-tabs, .portal-child-tab, .portal-tool-btn) {
     border-radius: var(--nh-radius-pill);
   }
 

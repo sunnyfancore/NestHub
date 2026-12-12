@@ -51,6 +51,7 @@ const scrolledDown = ref(false)
 const searchKeyword = ref('')
 const searchEngine = ref<SearchEngine>('google')
 const searchEngineMenuVisible = ref(false)
+const createMenuVisible = ref(false)
 const searchSuggestionIndex = ref(-1)
 const searchSuggestions = ref<PortalSearchResult[]>([])
 const searchSuggestionsVisible = ref(false)
@@ -61,6 +62,7 @@ const railExpanded = ref(false)
 const activeSectionId = ref('')
 
 const searchInputRef = ref<HTMLInputElement | null>(null)
+const searchSuggestRef = ref<HTMLElement | null>(null)
 const sidebarRef = ref<HTMLElement | null>(null)
 useSidebarKeyboard(mobileSidebarOpen, sidebarRef, 1160)
 
@@ -203,22 +205,24 @@ const categoryContextMenuStyle = computed(() =>
   menuPosition(categoryContextMenu.value.x, categoryContextMenu.value.y, categoryMenuSize.value),
 )
 
-const searchEngines = [
-  { label: '百度', value: 'baidu' as SearchEngine },
-  { label: 'Bing', value: 'bing' as SearchEngine },
-  { label: 'Google', value: 'google' as SearchEngine },
-  { label: '头条', value: 'toutiao' as SearchEngine },
-  { label: '搜狗', value: 'sogou' as SearchEngine },
-  { label: '360', value: 'so360' as SearchEngine },
-  { label: '知乎', value: 'zhihu' as SearchEngine },
-  { label: 'GitHub', value: 'github' as SearchEngine },
+const primarySearchEngines: Array<{ label: string; value: SearchEngine }> = [
+  { label: 'Google', value: 'google' },
+  { label: '百度', value: 'baidu' },
+  { label: 'Bing', value: 'bing' },
+  { label: 'GitHub', value: 'github' },
+  { label: '知乎', value: 'zhihu' },
 ]
+const extraSearchEngines: Array<{ label: string; value: SearchEngine }> = [
+  { label: '头条', value: 'toutiao' },
+  { label: '搜狗', value: 'sogou' },
+  { label: '360', value: 'so360' },
+]
+const searchEngines = [...primarySearchEngines, ...extraSearchEngines]
 const searchEngineValues = searchEngines.map((item) => item.value)
 
-const currentSearchEngineLabel = computed(() => {
-  const current = searchEngines.find((item) => item.value === searchEngine.value)
-  return current?.label ?? 'Google'
-})
+const activeExtraEngine = computed(() =>
+  extraSearchEngines.find((item) => item.value === searchEngine.value) || null,
+)
 
 const categoryParents = computed(() =>
   (portal.value?.editor?.categoryOptions || []).filter((item) => item.level === 1),
@@ -245,17 +249,6 @@ const sortedLinksMap = computed(() => {
         )
       }
     }
-  }
-  return map
-})
-
-const categoryTotalCounts = computed(() => {
-  const map = new Map<string, number>()
-  const categories = portal.value?.categories
-  if (!categories) return map
-  for (const category of categories) {
-    const childSum = category.children.reduce((sum, child) => sum + child.links.length, 0)
-    map.set(category.id, category.children.length ? childSum : category.links.length)
   }
   return map
 })
@@ -421,12 +414,14 @@ function handleSearchKeydown(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     searchSuggestionIndex.value = (searchSuggestionIndex.value + 1) % searchSuggestions.value.length
+    scrollActiveSuggestionIntoView()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
     searchSuggestionIndex.value =
       searchSuggestionIndex.value <= 0
         ? searchSuggestions.value.length - 1
         : searchSuggestionIndex.value - 1
+    scrollActiveSuggestionIntoView()
   } else if (e.key === 'Enter') {
     e.preventDefault()
     if (searchSuggestionIndex.value >= 0 && searchSuggestionIndex.value < searchSuggestions.value.length) {
@@ -444,6 +439,21 @@ function handleSearchKeydown(e: KeyboardEvent) {
 function selectSuggestion(item: PortalSearchResult) {
   window.open(item.url, '_blank', 'noopener,noreferrer')
   closeSearchSuggestions()
+}
+
+function scrollActiveSuggestionIntoView() {
+  void nextTick(() => {
+    const active = searchSuggestRef.value?.querySelector<HTMLElement>('.portal-suggest__item.is-active')
+    active?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function closeAllPopovers(except?: 'create' | 'engine' | 'suggest' | 'linkMenu' | 'categoryMenu') {
+  if (except !== 'create') createMenuVisible.value = false
+  if (except !== 'engine') searchEngineMenuVisible.value = false
+  if (except !== 'suggest') closeSearchSuggestions()
+  if (except !== 'linkMenu') closeContextMenu()
+  if (except !== 'categoryMenu') closeCategoryContextMenu()
 }
 
 function closeSearchSuggestions() {
@@ -619,7 +629,7 @@ function anchorId(categoryId: string) {
 }
 
 function openContextMenu(link: PortalLink, event: MouseEvent) {
-  closeCategoryContextMenu()
+  closeAllPopovers('linkMenu')
   contextMenu.value = {
     visible: true,
     x: event.clientX,
@@ -642,7 +652,7 @@ function closeContextMenu() {
 }
 
 function openCategoryContextMenu(category: PortalCategory, event: MouseEvent) {
-  closeContextMenu()
+  closeAllPopovers('categoryMenu')
   categoryContextMenu.value = {
     visible: true,
     x: event.clientX,
@@ -686,8 +696,22 @@ function qrCodeUrl(link: PortalLink | null) {
 }
 
 function getAnchorOffset() {
-  const searchbar = mainScrollRef.value?.querySelector<HTMLElement>('.portal-searchbar')
-  return (searchbar?.offsetHeight || 72) + 8
+  const topbar = mainScrollRef.value?.querySelector<HTMLElement>('.portal-topbar')
+  if (topbar) {
+    const pos = window.getComputedStyle(topbar).position
+    if (pos === 'sticky' || pos === 'fixed') {
+      return topbar.offsetHeight + 14
+    }
+  }
+  return 20
+}
+
+function focusHeroSearch() {
+  scrollToTop()
+  window.setTimeout(() => {
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
+  }, 120)
 }
 
 function scrollToTop() {
@@ -728,8 +752,20 @@ function selectChildCategory(category: PortalCategory, childId: string) {
   activeSectionId.value = childId
 }
 
+function toggleCreateMenu() {
+  const next = !createMenuVisible.value
+  closeAllPopovers(next ? 'create' : undefined)
+  createMenuVisible.value = next
+}
+
+function closeCreateMenu() {
+  createMenuVisible.value = false
+}
+
 function toggleSearchEngineMenu() {
-  searchEngineMenuVisible.value = !searchEngineMenuVisible.value
+  const next = !searchEngineMenuVisible.value
+  closeAllPopovers(next ? 'engine' : undefined)
+  searchEngineMenuVisible.value = next
 }
 
 function selectSearchEngine(value: SearchEngine) {
@@ -777,6 +813,9 @@ async function initializeSortables() {
 
   const sortableOpts = {
     animation: 160,
+    delay: 250,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 5,
     ghostClass: 'portal-card--ghost',
     chosenClass: 'portal-card--chosen',
   }
@@ -785,6 +824,9 @@ async function initializeSortables() {
     sortables.push(
       Sortable.create(sidebarNavRef.value, {
         animation: 160,
+        delay: 250,
+        delayOnTouchOnly: true,
+        touchStartThreshold: 5,
         draggable: '.portal-sidebar__group',
         handle: '.portal-sidebar__drag',
         ghostClass: 'portal-sidebar__group--ghost',
@@ -798,6 +840,7 @@ async function initializeSortables() {
             await loadPortal(true)
           } catch (error: any) {
             void notifyError(error?.response?.data?.message || '分类排序失败。')
+            void loadPortal(true)
           }
         },
       }),
@@ -810,6 +853,9 @@ async function initializeSortables() {
       sortables.push(
         Sortable.create(childContainer, {
           animation: 160,
+          delay: 250,
+          delayOnTouchOnly: true,
+          touchStartThreshold: 5,
           draggable: '.portal-sidebar__child-item',
           handle: '.portal-sidebar__child-drag',
           ghostClass: 'portal-sidebar__child-item--ghost',
@@ -822,6 +868,7 @@ async function initializeSortables() {
               await loadPortal(true)
             } catch (error: any) {
               void notifyError(error?.response?.data?.message || '子分类排序失败。')
+              void loadPortal(true)
             }
           },
         }),
@@ -845,6 +892,7 @@ async function initializeSortables() {
             await loadPortal(true)
           } catch (error: any) {
             void notifyError(error?.response?.data?.message || '一级分类排序失败。')
+            void loadPortal(true)
           }
         },
       }),
@@ -867,6 +915,7 @@ async function initializeSortables() {
               await loadPortal(true)
             } catch (error: any) {
               void notifyError(error?.response?.data?.message || '二级分类排序失败。')
+              void loadPortal(true)
             }
           },
         }),
@@ -894,6 +943,7 @@ async function initializeSortables() {
               void notifyError(
                 error?.response?.data?.message || (isChildContainer ? '子分类链接排序失败。' : '链接排序失败。'),
               )
+              void loadPortal(true)
             }
           },
         }),
@@ -984,8 +1034,8 @@ function handlePortalKeydown(event: KeyboardEvent) {
   )
   if (hasDialog) return
 
-  // `/` or `Ctrl/Cmd + K` focuses the search bar cleanly like Raycast / Linear / iTab
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  // `/` or `Ctrl/Cmd + K` focuses the search bar cleanly when drawer is closed
+  if (!mobileSidebarOpen.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     searchInputRef.value?.focus()
     searchInputRef.value?.select()
@@ -993,7 +1043,7 @@ function handlePortalKeydown(event: KeyboardEvent) {
   }
   const tag = (event.target as HTMLElement | null)?.tagName
   const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || (event.target as HTMLElement | null)?.isContentEditable
-  if (event.key === '/' && !isTyping && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (!mobileSidebarOpen.value && event.key === '/' && !isTyping && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
     searchInputRef.value?.focus()
     return
@@ -1006,15 +1056,19 @@ function handlePortalKeydown(event: KeyboardEvent) {
   }
   closeSearchSuggestions()
   searchEngineMenuVisible.value = false
+  closeCreateMenu()
   closeContextMenu()
   closeCategoryContextMenu()
 }
 
 function handleGlobalClick(e: MouseEvent) {
   const target = e.target as HTMLElement
-  if (!target.closest('.portal-search-shell')) {
+  if (!target.closest('.portal-hero')) {
     closeSearchSuggestions()
     searchEngineMenuVisible.value = false
+  }
+  if (!target.closest('.portal-create-wrap')) {
+    closeCreateMenu()
   }
 }
 
@@ -1067,7 +1121,7 @@ onBeforeUnmount(() => {
     :class="[
       'theme-' + activeTheme,
       'navigation-' + navigationLayout,
-      { 'motion-paused': motionPaused, 'rail-expanded': railExpanded },
+      { 'motion-paused': motionPaused, 'rail-expanded': railExpanded, 'is-editable': Boolean(portal?.canEdit) },
     ]"
   >
     <div v-if="decorReady && themeDef.decor === 'particles'" class="theme-particles" aria-hidden="true">
@@ -1199,12 +1253,6 @@ onBeforeUnmount(() => {
             >
               {{ category.children.length }}
             </span>
-            <span
-              v-else-if="!category.children.length && (categoryTotalCounts.get(category.id) || 0) > 0"
-              class="portal-sidebar__count"
-            >
-              {{ categoryTotalCounts.get(category.id) }}
-            </span>
             <UiIcon
               v-if="category.children.length"
               :name="expandedMenu[category.id] ? 'angle-down' : 'angle-right'"
@@ -1253,6 +1301,76 @@ onBeforeUnmount(() => {
           </transition>
         </div>
       </nav>
+
+      <div class="portal-sidebar__footer">
+        <div class="portal-sidebar__footer-grid">
+          <button
+            v-if="authStore.isAuthenticated"
+            type="button"
+            class="portal-sidebar__footer-btn portal-sidebar__footer-btn--full"
+            @click="setPublicView(!isPublicView); mobileSidebarOpen = false"
+          >
+            <UiIcon :name="isPublicView ? 'user' : 'globe'" :size="14" />
+            <span>{{ isPublicView ? '切回我的视图' : '切换公共视图' }}</span>
+          </button>
+
+          <template v-if="portal?.canEdit">
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn portal-sidebar__footer-btn--primary"
+              @click="mobileSidebarOpen = false; openCreateLink()"
+            >
+              <UiIcon name="plus" :size="14" />
+              <span>加链接</span>
+            </button>
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn"
+              @click="mobileSidebarOpen = false; openCreateCategory()"
+            >
+              <UiIcon name="folder-add" :size="14" />
+              <span>加分类</span>
+            </button>
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn"
+              @click="mobileSidebarOpen = false; openAdmin()"
+            >
+              <UiIcon name="setting" :size="14" />
+              <span>后台管理</span>
+            </button>
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn portal-sidebar__footer-btn--danger"
+              @click="mobileSidebarOpen = false; logout()"
+            >
+              <UiIcon name="logout" :size="14" />
+              <span>退出登录</span>
+            </button>
+          </template>
+
+          <template v-else>
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn"
+              :class="{ 'portal-sidebar__footer-btn--full': authStore.isAuthenticated }"
+              @click="mobileSidebarOpen = false; refreshPortal()"
+            >
+              <UiIcon name="refresh" :size="14" />
+              <span>刷新数据</span>
+            </button>
+            <button
+              v-if="!authStore.isAuthenticated"
+              type="button"
+              class="portal-sidebar__footer-btn portal-sidebar__footer-btn--primary"
+              @click="mobileSidebarOpen = false; openLoginDialog()"
+            >
+              <UiIcon name="login" :size="14" />
+              <span>登录管理</span>
+            </button>
+          </template>
+        </div>
+      </div>
     </aside>
 
     <main ref="mainScrollRef" class="portal-main">
@@ -1260,8 +1378,8 @@ onBeforeUnmount(() => {
         <span></span><span></span>
       </div>
 
-      <header class="portal-searchbar">
-        <div class="portal-header-left">
+      <header class="portal-topbar">
+        <div class="portal-topbar__left">
           <button
             class="portal-hamburger"
             type="button"
@@ -1272,24 +1390,197 @@ onBeforeUnmount(() => {
           >
             <UiIcon name="bars" :size="18" />
           </button>
+          <span class="portal-topbar__brand">{{ portal?.site.title || 'NestHub' }}</span>
         </div>
 
-        <div class="portal-searchbar__inner">
-          <div class="portal-search-shell">
+        <div class="portal-topbar__actions">
+          <button
+            v-if="scrolledDown && viewportWidth <= 1160"
+            type="button"
+            class="portal-tool-btn"
+            title="快速搜索"
+            aria-label="快速搜索"
+            @click="focusHeroSearch"
+          >
+            <UiIcon name="search" :size="15" />
+          </button>
+
+          <div v-if="authStore.isAuthenticated" class="portal-viewbar">
             <button
-              class="portal-search-engine-btn"
+              class="portal-view-toggle"
               type="button"
-              :aria-expanded="searchEngineMenuVisible"
-              aria-label="选择搜索引擎"
-              @click="toggleSearchEngineMenu"
+              :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
+              @click="setPublicView(!isPublicView)"
             >
-              {{ currentSearchEngineLabel }}
-              <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
+              <span :class="{ 'is-active': !isPublicView }">我的视图</span>
+              <span :class="{ 'is-active': isPublicView }">公共视图</span>
             </button>
+          </div>
+
+          <button
+            type="button"
+            class="portal-tool-btn"
+            :disabled="isDarkLocked"
+            :title="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
+            :aria-label="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
+            @click="toggleDarkMode"
+          >
+            <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
+          </button>
+
+          <template v-if="portal?.canEdit">
+            <div class="portal-create-wrap">
+              <button
+                type="button"
+                class="portal-create-btn"
+                :aria-expanded="createMenuVisible"
+                aria-label="新建或刷新"
+                @click.stop="toggleCreateMenu"
+              >
+                <UiIcon name="plus" :size="15" />
+                <span>新建</span>
+                <UiIcon :name="createMenuVisible ? 'caret-up' : 'caret-down'" :size="11" />
+              </button>
+
+              <transition name="portal-engine-pop">
+                <div v-if="createMenuVisible" class="portal-create-menu" @click.stop>
+                  <button
+                    type="button"
+                    class="portal-create-menu__item"
+                    @click="closeCreateMenu(); openCreateLink()"
+                  >
+                    <UiIcon name="link" :size="14" />
+                    <span>添加链接</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="portal-create-menu__item"
+                    @click="closeCreateMenu(); openCreateCategory()"
+                  >
+                    <UiIcon name="folder-add" :size="14" />
+                    <span>添加分类</span>
+                  </button>
+                  <div class="portal-create-menu__divider" />
+                  <button
+                    type="button"
+                    class="portal-create-menu__item"
+                    @click="closeCreateMenu(); refreshPortal()"
+                  >
+                    <UiIcon name="refresh" :size="14" />
+                    <span>刷新数据</span>
+                  </button>
+                </div>
+              </transition>
+            </div>
+
+            <button
+              type="button"
+              class="portal-tool-btn portal-tool-btn--label"
+              title="后台管理"
+              aria-label="后台管理"
+              @click="openAdmin"
+            >
+              <UiIcon name="setting" :size="15" />
+              <span>后台管理</span>
+            </button>
+
+            <button
+              type="button"
+              class="portal-tool-btn portal-tool-btn--danger"
+              title="退出登录"
+              aria-label="退出登录"
+              @click="logout"
+            >
+              <UiIcon name="logout" :size="15" />
+            </button>
+          </template>
+
+          <template v-else>
+            <button
+              type="button"
+              class="portal-tool-btn"
+              title="刷新数据"
+              aria-label="刷新数据"
+              @click="refreshPortal"
+            >
+              <UiIcon name="refresh" :size="15" />
+            </button>
+
+            <button
+              v-if="!authStore.isAuthenticated"
+              type="button"
+              class="portal-login-btn"
+              title="登录管理导航"
+              aria-label="登录"
+              @click="openLoginDialog"
+            >
+              <UiIcon name="login" :size="15" />
+              <span>登录</span>
+            </button>
+          </template>
+        </div>
+      </header>
+
+      <div ref="rootSectionContainerRef" class="portal-content">
+        <section class="portal-hero" aria-label="搜索引擎与站内检索">
+          <div class="portal-engine-tabs">
+            <div class="portal-engine-scroll" role="tablist" aria-label="选择搜索引擎">
+              <button
+                v-for="option in primarySearchEngines"
+                :key="option.value"
+                type="button"
+                role="tab"
+                :aria-selected="option.value === searchEngine"
+                class="portal-engine-tab"
+                :class="{ 'is-active': option.value === searchEngine }"
+                @click="selectSearchEngine(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+
+            <div class="portal-engine-more">
+              <button
+                type="button"
+                class="portal-engine-tab portal-engine-tab--more"
+                :class="{ 'is-active': Boolean(activeExtraEngine) }"
+                :aria-expanded="searchEngineMenuVisible"
+                @click.stop="toggleSearchEngineMenu"
+              >
+                <span>{{ activeExtraEngine ? activeExtraEngine.label : '更多' }}</span>
+                <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="11" />
+              </button>
+
+              <transition name="portal-engine-pop">
+                <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
+                  <button
+                    v-for="option in extraSearchEngines"
+                    :key="option.value"
+                    type="button"
+                    class="portal-engine-menu__item"
+                    :class="{ 'is-active': option.value === searchEngine }"
+                    @click="selectSearchEngine(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </transition>
+            </div>
+          </div>
+
+          <div class="portal-search-shell">
+            <span class="portal-search-leading" aria-hidden="true">
+              <UiIcon name="search" :size="18" />
+            </span>
             <input
               ref="searchInputRef"
               v-model="searchKeyword"
               class="portal-search-field"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="portal-search-listbox"
+              :aria-expanded="searchSuggestionsVisible && searchSuggestions.length > 0"
+              :aria-activedescendant="searchSuggestionIndex >= 0 ? `portal-suggest-opt-${searchSuggestionIndex}` : undefined"
               aria-label="搜索收藏或搜索引擎"
               autocomplete="off"
               :placeholder="portal?.site.searchPlaceholder || '搜索书签或全网关键词…'"
@@ -1297,7 +1588,7 @@ onBeforeUnmount(() => {
               @compositionstart="closeSearchSuggestions()"
               @compositionend="onSearchInput"
               @keydown="handleSearchKeydown"
-              @focus="searchSuggestionsVisible = searchSuggestions.length > 0"
+              @focus="closeAllPopovers('suggest'); searchSuggestionsVisible = searchSuggestions.length > 0"
             />
             <kbd v-if="!searchKeyword" class="portal-search-kbd" aria-hidden="true">/</kbd>
             <button
@@ -1307,30 +1598,24 @@ onBeforeUnmount(() => {
               aria-label="搜索"
               @click="runSearch"
             >
-              <UiIcon name="search" :size="16" />
+              <span>搜索</span>
             </button>
 
-            <transition name="portal-engine-pop">
-              <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
-                <button
-                  v-for="option in searchEngines"
-                  :key="option.value"
-                  type="button"
-                  class="portal-engine-menu__item"
-                  :class="{ 'is-active': option.value === searchEngine }"
-                  @click="selectSearchEngine(option.value)"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-            </transition>
-
             <transition name="portal-suggest">
-              <div v-if="searchSuggestionsVisible && searchSuggestions.length" class="portal-suggest">
+              <div
+                v-if="searchSuggestionsVisible && searchSuggestions.length"
+                id="portal-search-listbox"
+                ref="searchSuggestRef"
+                class="portal-suggest"
+                role="listbox"
+              >
                 <button
                   v-for="(item, idx) in searchSuggestions"
+                  :id="`portal-suggest-opt-${idx}`"
                   :key="item.id"
                   type="button"
+                  role="option"
+                  :aria-selected="idx === searchSuggestionIndex"
                   class="portal-suggest__item"
                   :class="{ 'is-active': idx === searchSuggestionIndex }"
                   @click="selectSuggestion(item)"
@@ -1355,99 +1640,7 @@ onBeforeUnmount(() => {
               </div>
             </transition>
           </div>
-        </div>
-
-        <div class="portal-header-actions">
-          <div v-if="authStore.isAuthenticated" class="portal-viewbar">
-            <button
-              class="portal-view-toggle"
-              type="button"
-              :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
-              @click="setPublicView(!isPublicView)"
-            >
-              <span :class="{ 'is-active': !isPublicView }">我的</span>
-              <span :class="{ 'is-active': isPublicView }">公共</span>
-            </button>
-          </div>
-
-          <div class="portal-header-tools">
-            <button
-              type="button"
-              class="portal-header-btn"
-              :disabled="isDarkLocked"
-              :title="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
-              :aria-label="isDarkLocked ? '当前主题固定为深色模式' : isDark ? '切换亮色模式' : '切换暗色模式'"
-              @click="toggleDarkMode"
-            >
-              <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
-            </button>
-
-            <button
-              type="button"
-              class="portal-header-btn"
-              title="刷新数据"
-              aria-label="刷新数据"
-              @click="refreshPortal"
-            >
-              <UiIcon name="refresh" :size="15" />
-            </button>
-
-            <template v-if="portal?.canEdit">
-              <span class="portal-header-divider" aria-hidden="true"></span>
-              <button
-                type="button"
-                class="portal-header-btn"
-                title="新增分类"
-                aria-label="新增分类"
-                @click="openCreateCategory()"
-              >
-                <UiIcon name="folder-add" :size="16" />
-              </button>
-              <button
-                type="button"
-                class="portal-header-btn"
-                title="新增链接"
-                aria-label="新增链接"
-                @click="openCreateLink()"
-              >
-                <UiIcon name="plus" :size="16" />
-              </button>
-              <button
-                type="button"
-                class="portal-header-btn"
-                title="后台管理"
-                aria-label="后台管理"
-                @click="openAdmin"
-              >
-                <UiIcon name="setting" :size="16" />
-              </button>
-              <button
-                type="button"
-                class="portal-header-btn portal-header-btn--danger"
-                title="退出登录"
-                aria-label="退出登录"
-                @click="logout"
-              >
-                <UiIcon name="logout" :size="15" />
-              </button>
-            </template>
-
-            <button
-              v-else-if="!authStore.isAuthenticated"
-              type="button"
-              class="portal-login-btn"
-              title="登录管理导航"
-              aria-label="登录"
-              @click="openLoginDialog"
-            >
-              <UiIcon name="login" :size="15" />
-              <span>登录</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div ref="rootSectionContainerRef" class="portal-content">
+        </section>
         <PortalSkeleton v-if="loading && !portal" />
 
         <section v-else-if="portalError && !portal" class="portal-feedback" role="alert">
@@ -1517,7 +1710,7 @@ onBeforeUnmount(() => {
                 :title="child.name"
                 :aria-pressed="activeChildTab(category) === child.id"
                 @click="setActiveChildTab(category, child.id)"
-                @contextmenu.prevent="openCategoryContextMenu(child, $event)"
+                @contextmenu.stop.prevent="openCategoryContextMenu(child, $event)"
               >
                 {{ child.name }}
               </button>
