@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
-import { Delete, Edit, Link, Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { Copy, Import, Pencil, Pin, Plus, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiEmpty, UiInput, UiPagination, UiSelect, UiSpinner } from '@/components/ui'
+import { confirmDialog, toast } from '@/composables/useFeedback'
+import { copyText } from '@/lib/utils'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminCategories, getAdminLinks } from '@/api/admin'
@@ -39,11 +40,15 @@ const categoryOptions = computed<PortalCategoryOption[]>(() =>
   })),
 )
 
-const total = computed(() => allLinks.value.length)
+const filterOptions = computed(() => categoryOptions.value.map(({ id, name }) => ({ value: id, label: name })))
+const pinnedOnly = ref(false)
+const hasFilters = computed(() => !!keyword.value || !!categoryId.value || pinnedOnly.value)
+const filteredLinks = computed(() => pinnedOnly.value ? allLinks.value.filter(link => link.isPinned) : allLinks.value)
+const total = computed(() => filteredLinks.value.length)
 
 const pagedLinks = computed(() => {
   const start = (page.value - 1) * pageSize.value
-  return allLinks.value.slice(start, start + pageSize.value)
+  return filteredLinks.value.slice(start, start + pageSize.value)
 })
 
 const categoriesError = ref('')
@@ -68,8 +73,22 @@ async function loadCategories() {
 }
 
 let linksRequestId = 0
-onBeforeUnmount(() => { ++linksRequestId; ++categoryRequestId })
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  ++linksRequestId
+  ++categoryRequestId
+})
+
+// 输入变化时立即作废旧查询，回车或切换分类时取消待执行的搜索。
+watch(keyword, () => {
+  ++linksRequestId
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(loadLinks, 300)
+}, { flush: 'sync' })
+
 async function loadLinks() {
+  clearTimeout(searchTimer)
   const requestId = ++linksRequestId
   loading.value = true
   linksError.value = ''
@@ -90,13 +109,22 @@ async function loadLinks() {
   }
 }
 
-function handlePageChange(val: number) {
-  page.value = val
+function togglePinned() {
+  pinnedOnly.value = !pinnedOnly.value
+  page.value = 1
 }
 
-function handleSizeChange(val: number) {
-  pageSize.value = val
+function resetFilters() {
+  keyword.value = ''
+  categoryId.value = ''
+  pinnedOnly.value = false
   page.value = 1
+  return loadLinks()
+}
+
+async function copyUrl(url: string) {
+  if (await copyText(url)) toast.success('链接已复制。')
+  else toast.warning('复制失败，请手动复制链接。')
 }
 
 function openCreate() {
@@ -133,41 +161,43 @@ async function submit(payload: SavePortalLinkRequest) {
   try {
     if (editingLink.value) {
       await updateLink(editingLink.value.id, payload, targetTenantId.value)
-      ElMessage.success('链接已更新。')
+      toast.success('链接已更新。')
     } else {
       await createLink(payload, targetTenantId.value)
-      ElMessage.success('链接已创建。')
+      toast.success('链接已创建。')
     }
 
     dialogVisible.value = false
     await loadLinks()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '链接保存失败。')
+    toast.error(error?.response?.data?.message || '链接保存失败。')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(item: AdminLinkItem) {
-  const confirmed = await ElMessageBox.confirm(`确认删除链接「${item.title}」吗？`, '删除链接', {
-    type: 'warning',
-  }).then(() => true, () => false)
-  if (!confirmed) return
+  const tenantId = targetTenantId.value
+  const confirmed = await confirmDialog({
+    title: '删除链接', message: `确认删除链接「${item.title}」吗？`, confirmText: '删除', variant: 'danger',
+  })
+  if (!confirmed || tenantId !== targetTenantId.value) return
 
   try {
     await deleteLink(item.id, targetTenantId.value)
-    ElMessage.success('链接已删除。')
+    toast.success('链接已删除。')
     await loadLinks()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '链接删除失败。')
+    toast.error(error?.response?.data?.message || '链接删除失败。')
   }
 }
 
 watch(() => route.path, async () => {
+  dialogVisible.value = false
   categoriesReady.value = false
   categories.value = []
   allLinks.value = []
-  await Promise.all([loadCategories(), loadLinks()])
+  await Promise.all([loadCategories(), resetFilters()])
 })
 
 onMounted(async () => {
@@ -176,95 +206,104 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="admin-page">
-    <AdminLoadNotice :message="categoriesError" :loading="categoriesLoading" @retry="loadCategories" />
-    <AdminLoadNotice :message="linksError" :loading="loading" @retry="loadLinks" />
-    <div class="admin-toolbar">
-      <div class="admin-toolbar__left">
-        <el-input v-model="keyword" placeholder="搜索标题或链接" aria-label="搜索标题或链接" clearable @clear="loadLinks" style="width: 220px" @keyup.enter="loadLinks">
-          <template #prefix>
-            <el-icon><Search /></el-icon>
+  <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共链接' : '我的链接' }}</h1>
+        <UiBadge class="tabular-nums">{{ total }} 条</UiBadge>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton variant="primary" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
+        <UiButton @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
+        <UiButton :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
+      </div>
+    </header>
+    <UiAlert v-if="categoriesError" variant="warning" :title="categoriesError">
+      <template #action><UiButton size="sm" :loading="categoriesLoading" @click="loadCategories">重新加载</UiButton></template>
+    </UiAlert>
+    <UiAlert v-if="linksError" variant="warning" :title="linksError">
+      <template #action><UiButton size="sm" :loading="loading" @click="loadLinks">重新加载</UiButton></template>
+    </UiAlert>
+    <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
+      <div class="flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] p-4">
+        <UiInput v-model="keyword" clearable aria-label="搜索标题或链接" placeholder="搜索标题或链接" class="sm:max-w-xs" @enter="!$event.isComposing && loadLinks()" @clear="loadLinks">
+          <template #prefix><Search class="size-4" /></template>
+        </UiInput>
+        <UiSelect v-model="categoryId" clearable :options="filterOptions" :disabled="!categoriesReady" placeholder="筛选分类" class="sm:w-52" @change="loadLinks" />
+        <UiButton size="sm" class="rounded-full" :variant="pinnedOnly ? 'primary' : 'outline'" :aria-pressed="pinnedOnly" @click="togglePinned"><Pin class="size-3.5" />仅看置顶</UiButton>
+        <UiButton v-if="hasFilters" size="sm" variant="ghost" @click="resetFilters">重置筛选</UiButton>
+      </div>
+      <div class="relative min-h-24">
+        <UiSpinner v-if="loading" overlay label="加载链接中" />
+        <div v-if="pagedLinks.length" class="hidden max-h-[65vh] overflow-x-auto md:block">
+          <table class="w-full text-left text-sm whitespace-nowrap tabular-nums">
+            <thead class="sticky top-0 z-10 bg-[var(--ui-subtle)]/70 text-xs text-[var(--ui-text-muted)] backdrop-blur-md [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium">
+              <tr>
+                <th scope="col">标题</th>
+                <th scope="col">分类</th>
+                <th scope="col">主链接</th>
+                <th scope="col">点击数</th>
+                <th scope="col">排序值</th>
+                <th scope="col">更新时间</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--ui-border)] [&_td]:px-4 [&_td]:py-3">
+              <tr v-for="row in pagedLinks" :key="row.id" class="transition-colors hover:bg-[var(--ui-hover)]">
+                <td class="max-w-60">
+                  <div class="flex items-center gap-2">
+                    <span class="truncate font-medium" :title="row.title">{{ row.title }}</span>
+                    <UiBadge v-if="row.isPinned" variant="warning">置顶</UiBadge>
+                  </div>
+                </td>
+                <td class="max-w-44"><UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge></td>
+                <td class="max-w-64"><a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[var(--ui-accent)] hover:underline">{{ row.url }}</a></td>
+                <td>{{ row.clickCount }}</td>
+                <td>{{ row.sortOrder }}</td>
+                <td class="text-xs text-[var(--ui-text-muted)]">{{ new Date(row.updatedAt).toLocaleString() }}</td>
+                <td>
+                  <div class="flex">
+                    <UiButton size="icon" variant="ghost" aria-label="复制链接" title="复制链接" @click="copyUrl(row.url)"><Copy class="size-4" /></UiButton>
+                    <UiButton size="icon" variant="ghost" aria-label="编辑链接" title="编辑链接" :disabled="!categoriesReady" @click="openEdit(row)"><Pencil class="size-4" /></UiButton>
+                    <UiButton size="icon" variant="ghost" class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" aria-label="删除链接" title="删除链接" @click="remove(row)"><Trash2 class="size-4" /></UiButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="pagedLinks.length" class="grid gap-3 p-3 md:hidden">
+          <article v-for="row in pagedLinks" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
+            <div class="flex items-center gap-2">
+              <span class="truncate font-medium" :title="row.title">{{ row.title }}</span>
+              <UiBadge v-if="row.isPinned" variant="warning">置顶</UiBadge>
+            </div>
+            <a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[var(--ui-accent)] hover:underline">{{ row.url }}</a>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--ui-text-muted)]">
+              <UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge>
+              <span>点击 {{ row.clickCount }}</span>
+              <span>排序 {{ row.sortOrder }}</span>
+              <span>更新于 {{ new Date(row.updatedAt).toLocaleString() }}</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <UiButton size="sm" @click="copyUrl(row.url)"><Copy class="size-4" />复制</UiButton>
+              <UiButton size="sm" :disabled="!categoriesReady" @click="openEdit(row)"><Pencil class="size-4" />编辑</UiButton>
+              <UiButton size="sm" variant="danger-outline" @click="remove(row)"><Trash2 class="size-4" />删除</UiButton>
+            </div>
+          </article>
+        </div>
+        <UiEmpty v-if="!loading && !linksError && !total" :title="hasFilters ? '没有符合筛选条件的链接' : '暂无链接'">
+          <template #action>
+            <UiButton v-if="hasFilters" variant="primary" @click="resetFilters">清除筛选</UiButton>
+            <UiButton v-else variant="primary" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
           </template>
-        </el-input>
-        <el-select v-model="categoryId" clearable placeholder="筛选分类" style="width: 220px" @change="loadLinks">
-          <el-option
-            v-for="item in categories"
-            :key="item.id"
-            :label="item.parentName ? `${item.parentName} / ${item.name}` : item.name"
-            :value="item.id"
-          />
-        </el-select>
-        <el-button type="primary" plain @click="loadLinks">查询</el-button>
+        </UiEmpty>
       </div>
-
-      <div class="admin-toolbar__left">
-        <el-button type="primary" :disabled="!categoriesReady" @click="openCreate">
-          <el-icon><Plus /></el-icon>
-          添加链接
-        </el-button>
-        <RouterLink to="/admin/import">
-          <el-button plain>
-            <el-icon><Link /></el-icon>
-            书签导入
-          </el-button>
-        </RouterLink>
-        <el-button @click="loadLinks">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>
-    </div>
-
-    <div class="admin-mobile-records" v-loading="loading">
-      <article v-for="item in pagedLinks" :key="item.id" class="admin-record">
-        <div class="admin-record__heading"><h3>{{ item.title }}</h3><el-tag v-if="item.isPinned" size="small">置顶</el-tag></div>
-        <p class="admin-record__url">{{ item.url }}</p>
-        <dl class="admin-record__details"><div><dt>分类</dt><dd>{{ item.categoryName || '未分类' }}</dd></div><div><dt>点击</dt><dd>{{ item.clickCount }}</dd></div><div><dt>排序</dt><dd>{{ item.sortOrder }}</dd></div><div><dt>更新</dt><dd>{{ new Date(item.updatedAt).toLocaleString() }}</dd></div></dl>
-        <div class="admin-record__actions"><el-button :disabled="!categoriesReady" @click="openEdit(item)">编辑链接</el-button><el-button type="danger" plain @click="remove(item)">删除链接</el-button></div>
-      </article>
-      <el-empty v-if="!loading && !pagedLinks.length" :description="linksError ? '链接读取未完成，请重新加载。' : keyword || categoryId ? '没有符合筛选条件的链接。' : '暂无链接，添加一个常用网址吧。'" :image-size="64" />
-    </div>
-    <el-table class="admin-desktop-records" v-loading="loading" :data="pagedLinks" row-class-name="link-table__row" height="100%">
-      <template #empty><span>{{ linksError ? '链接读取未完成，请重新加载。' : keyword || categoryId ? '没有符合筛选条件的链接。' : '暂无链接，添加一个常用网址吧。' }}</span></template>
-      <el-table-column prop="title" label="标题" min-width="180" show-overflow-tooltip />
-      <el-table-column prop="categoryName" label="分类" min-width="120" show-overflow-tooltip />
-      <el-table-column prop="url" label="主链接" min-width="240" show-overflow-tooltip />
-      <el-table-column label="置顶" width="70">
-        <template #default="{ row }">
-          {{ row.isPinned ? '是' : '否' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="clickCount" label="点击数" width="80" />
-      <el-table-column prop="sortOrder" label="排序值" width="90" />
-      <el-table-column label="更新时间" width="180">
-        <template #default="{ row }">
-          {{ new Date(row.updatedAt).toLocaleString() }}
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="140" fixed="right">
-        <template #default="{ row }">
-          <el-button text aria-label="编辑链接" title="编辑链接" :disabled="!categoriesReady" @click="openEdit(row)">
-            <el-icon><Edit /></el-icon>
-          </el-button>
-          <el-button text type="danger" aria-label="删除链接" title="删除链接" @click="remove(row)">
-            <el-icon><Delete /></el-icon>
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <div class="admin-pagination">
-      <el-pagination
-        v-model:current-page="page"
-        v-model:page-size="pageSize"
-        :total="total"
-        :page-sizes="[10, 20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        background
-        @current-change="handlePageChange"
-        @size-change="handleSizeChange"
-      />
-    </div>
+      <footer class="overflow-x-auto border-t border-[var(--ui-border)] px-4 py-3">
+        <UiPagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
+      </footer>
+    </section>
 
     <PortalLinkDialog
       v-model="dialogVisible"
@@ -275,58 +314,3 @@ onMounted(async () => {
     />
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 108px);
-  gap: 16px;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.admin-page .el-table {
-  flex: 1;
-  min-height: 0;
-}
-
-.admin-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.admin-toolbar__left {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-@media (max-width: 760px) {
-  .admin-page {
-    height: auto;
-    min-height: calc(100dvh - 108px);
-    overflow: visible;
-  }
-
-  .admin-page .el-table { flex: none; height: 380px !important; }
-
-  .admin-toolbar__left .el-input {
-    width: 100% !important;
-  }
-
-  .admin-toolbar__left .el-select {
-    width: 100% !important;
-  }
-}
-
-.admin-pagination {
-  display: flex;
-  justify-content: flex-end;
-}
-</style>

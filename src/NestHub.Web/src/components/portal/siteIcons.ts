@@ -3,29 +3,76 @@ import axios from 'axios'
 const discoveries = new Map<string, Promise<string[]>>()
 const waiting: Array<() => void> = []
 let active = 0
-const SUCCESS_KEY = 'nesthub.icon-success.v2'
+const SUCCESS_KEY = 'nesthub.icon-success.v3'
 const successes = new Map<string, { source: string; expires: number }>()
+const failures = new Map<string, number>()
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 同源书签共享默认图标，自定义图标单独缓存，避免覆盖同站点的其他书签。 */
+export function iconCacheKey(url: string, iconUrl?: string | null): string {
+  try {
+    const origin = new URL(url).origin
+    return iconUrl ? JSON.stringify([origin, iconUrl]) : origin
+  } catch { return '' }
+}
+
+/** 失败按实际请求地址隔离，过期后允许重试。 */
+export function iconFailed(source: string): boolean {
+  const expires = failures.get(source)
+  if (!expires) return false
+  if (expires > Date.now()) return true
+  failures.delete(source)
+  return false
+}
+
+/** 清除失效的首选图标并短暂跳过该地址。 */
+export function rememberIconFailure(key: string, source: string) {
+  if (!source.startsWith('data:')) {
+    failures.set(source, Date.now() + 600000)
+    if (failures.size > 1024) failures.delete(failures.keys().next().value!)
+  }
+  if (successes.get(key)?.source === source) {
+    successes.delete(key)
+    scheduleSave()
+  }
+}
+
+function scheduleSave() {
+  if (saveTimer !== undefined) return
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined
+    try { localStorage.setItem(SUCCESS_KEY, JSON.stringify([...successes])) } catch { /* 仍保留内存缓存。 */ }
+  }, 500)
+}
+
 try {
   const saved = JSON.parse(localStorage.getItem(SUCCESS_KEY) || '[]')
   if (Array.isArray(saved)) for (const item of saved.slice(-256)) {
     if (Array.isArray(item) && typeof item[0] === 'string' && typeof item[1]?.source === 'string' && item[1].expires > Date.now()) successes.set(item[0], item[1])
   }
 } catch { /* Storage is optional; icon loading still works. */ }
+
+/** 查找尚未过期的图标地址。 */
 export function rememberedIcon(key: string): string {
   const entry = successes.get(key)
   if (!entry || entry.expires <= Date.now()) { successes.delete(key); return '' }
   return entry.source
 }
+
+/** 批量持久化已成功加载的图标。 */
 export function rememberIcon(key: string, source: string) {
-  if (!source || source.startsWith('data:')) return
+  if (!key || !source || source.startsWith('data:') || key.includes('data:')) return
+  failures.delete(source)
+  if (rememberedIcon(key) === source) return
   successes.delete(key)
   successes.set(key, { source, expires: Date.now() + 12 * 60 * 60 * 1000 })
   if (successes.size > 256) successes.delete(successes.keys().next().value!)
-  try { localStorage.setItem(SUCCESS_KEY, JSON.stringify([...successes])) } catch { /* Quota/private mode: keep the memory cache. */ }
+  scheduleSave()
 }
 
 // Fetch remote icons through NestHub so HTTP authentication cannot open browser dialogs.
 export function safeIconSource(source: string): string {
+  if (!source.trim()) return ''
   if (/^data:image\/(?:png|jpeg|gif|webp|svg\+xml|x-icon|avif)[;,]/i.test(source)) return source
   try {
     const icon = new URL(source, window.location.href)

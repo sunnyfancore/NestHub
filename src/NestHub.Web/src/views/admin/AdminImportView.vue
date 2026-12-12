@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { ArrowRight, CircleCheck, CircleX, FileText, Layers, Upload, X } from 'lucide-vue-next'
 import { getAdminCategories, importBookmarks } from '@/api/admin'
+import { UiAlert, UiButton, UiSelect } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
+import { cn } from '@/lib/utils'
 import type { AdminCategoryItem, BookmarkImportResult } from '@/types/models'
 
 const loading = ref(false)
@@ -9,18 +12,75 @@ const categoryId = ref('')
 const categories = ref<AdminCategoryItem[]>([])
 const file = ref<File | null>(null)
 const result = ref<BookmarkImportResult | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const dragDepth = ref(0)
+const dragActive = computed(() => dragDepth.value > 0)
+
+const categoryOptions = computed(() => categories.value.map(item => ({
+  label: item.parentName ? `${item.parentName} / ${item.name}` : item.name,
+  value: item.id,
+})))
 
 async function loadCategories() {
-  categories.value = await getAdminCategories()
+  try {
+    categories.value = await getAdminCategories()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '获取分类列表失败。')
+  }
 }
 
-function handleFileChange(uploadFile: any) {
-  file.value = uploadFile.raw || null
+function isBookmarkFile(candidate: File) {
+  return /\.html?$/i.test(candidate.name)
+}
+
+/** 统一处理选择与拖入的文件，只接受 .html / .htm。 */
+function acceptFile(candidate: File | undefined | null) {
+  if (!candidate) return
+  if (!isBookmarkFile(candidate)) {
+    toast.warning('仅支持 .html / .htm 格式的书签文件。')
+    return
+  }
+  file.value = candidate
+  result.value = null
+}
+
+function openPicker() {
+  fileInputRef.value?.click()
+}
+
+function handleInputChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  acceptFile(input.files?.[0])
+  input.value = ''
+}
+
+function handleDragEnter(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  dragDepth.value++
+}
+
+function handleDragLeave() {
+  dragDepth.value = Math.max(0, dragDepth.value - 1)
+}
+
+function handleDrop(event: DragEvent) {
+  dragDepth.value = 0
+  acceptFile(event.dataTransfer?.files?.[0])
+}
+
+function clearFile() {
+  file.value = null
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
 async function submit() {
   if (!file.value) {
-    ElMessage.warning('请选择书签 HTML 文件。')
+    toast.warning('请选择书签 HTML 文件。')
     return
   }
 
@@ -28,116 +88,165 @@ async function submit() {
 
   try {
     result.value = await importBookmarks(categoryId.value || undefined, file.value)
-    ElMessage.success('书签导入完成。')
+    toast.success('书签导入完成。')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '书签导入失败。')
+    toast.error(error?.response?.data?.message || '书签导入失败。')
   } finally {
     loading.value = false
   }
 }
 
 loadCategories()
+
+const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
+const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 </script>
 
 <template>
-  <div class="admin-page">
-    <div class="import-card">
-      <h3>导入浏览器书签</h3>
-      <p>支持导入浏览器导出的 HTML 书签文件。不选分类时，将自动根据书签文件中的文件夹结构创建分类。</p>
+  <div class="mx-auto grid w-full max-w-4xl gap-5">
+    <header>
+      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">书签导入</h1>
+      <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">支持导入浏览器导出的 HTML 书签文件。不选分类时，将自动根据书签文件中的文件夹结构创建分类。</p>
+    </header>
 
-      <el-form label-position="top">
-        <el-form-item label="目标分类（可选）">
-          <el-select v-model="categoryId" clearable placeholder="不选则自动创建分类" style="width: 320px">
-            <el-option
-              v-for="item in categories"
-              :key="item.id"
-              :label="item.parentName ? `${item.parentName} / ${item.name}` : item.name"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="书签文件">
-          <el-upload
-            drag
-            action="#"
-            :auto-upload="false"
-            :show-file-list="true"
-            :limit="1"
+    <form
+      class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]"
+      @submit.prevent="submit"
+    >
+      <div class="grid gap-6 p-5 sm:p-6">
+        <!-- Dropzone -->
+        <div class="grid gap-1.5">
+          <span :class="labelClass">书签文件</span>
+          <input
+            ref="fileInputRef"
+            type="file"
             accept=".html,.htm"
-            @change="handleFileChange"
+            class="sr-only"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="handleInputChange"
+          />
+          <div
+            :class="cn(
+              'relative rounded-xl border-2 border-dashed transition-colors duration-150',
+              dragActive
+                ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)]'
+                : file
+                  ? 'border-[var(--ui-border)] bg-[var(--ui-subtle)]'
+                  : 'border-[var(--ui-border-strong)] bg-[var(--ui-subtle)] hover:border-[var(--ui-accent)] hover:bg-[color-mix(in_srgb,var(--ui-accent-soft)_60%,var(--ui-subtle))]',
+            )"
+            @dragenter.prevent="handleDragEnter"
+            @dragover.prevent
+            @dragleave.prevent="handleDragLeave"
+            @drop.prevent="handleDrop"
           >
-            <div class="el-upload__text">
-              将 HTML 书签文件拖到这里，或点击选择文件
+            <button
+              v-if="!file"
+              type="button"
+              class="flex w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-[10px] px-6 py-10 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
+              @click="openPicker"
+            >
+              <span
+                :class="cn(
+                  'grid size-12 place-items-center rounded-2xl border bg-[var(--ui-bg)] shadow-xs transition-all duration-150',
+                  dragActive ? 'scale-105 border-[var(--ui-accent)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] text-[var(--ui-text-muted)]',
+                )"
+              >
+                <Upload class="size-5" aria-hidden="true" />
+              </span>
+              <span>
+                <span class="block text-sm font-medium text-[var(--ui-text)]">
+                  {{ dragActive ? '松开鼠标以添加文件' : '将 HTML 书签文件拖到这里' }}
+                </span>
+                <span class="mt-1 block text-xs text-[var(--ui-text-subtle)]">
+                  或 <span class="font-medium text-[var(--ui-accent)] underline-offset-2 hover:underline">点击选择文件</span> · 支持 .html / .htm
+                </span>
+              </span>
+            </button>
+
+            <div v-else class="flex items-center gap-3 p-4">
+              <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
+                <FileText class="size-5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium text-[var(--ui-text)]" :title="file.name">{{ file.name }}</p>
+                <p class="text-xs tabular-nums text-[var(--ui-text-subtle)]">{{ formatSize(file.size) }} · 拖入新文件可替换</p>
+              </div>
+              <UiButton variant="ghost" size="sm" :disabled="loading" @click="openPicker">更换</UiButton>
+              <UiButton variant="ghost" size="icon" aria-label="移除文件" :disabled="loading" @click="clearFile">
+                <X class="size-4" aria-hidden="true" />
+              </UiButton>
             </div>
-          </el-upload>
-        </el-form-item>
+          </div>
+        </div>
 
-        <el-button type="primary" :loading="loading" @click="submit">开始导入</el-button>
-      </el-form>
-    </div>
+        <!-- Target category -->
+        <div class="grid gap-1.5 sm:max-w-sm">
+          <span :class="labelClass">目标分类（可选）</span>
+          <UiSelect
+            v-model="categoryId"
+            :options="categoryOptions"
+            clearable
+            placeholder="不选则自动创建分类"
+            aria-label="目标分类"
+          />
+          <p :class="hintClass">不选择时，将按书签文件中的文件夹结构自动创建分类。</p>
+        </div>
+      </div>
 
-    <div v-if="result" class="import-result">
-      <div class="result-item">
-        <span>总数</span>
-        <strong>{{ result.total }}</strong>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6">
+        <p :class="hintClass">{{ file ? '准备就绪，点击开始导入。' : '请先选择书签文件。' }}</p>
+        <UiButton type="submit" variant="primary" :loading="loading" :disabled="!file">
+          <Upload v-if="!loading" class="size-4" aria-hidden="true" />开始导入
+        </UiButton>
       </div>
-      <div class="result-item">
-        <span>成功导入</span>
-        <strong>{{ result.imported }}</strong>
+    </form>
+
+    <!-- Result -->
+    <section v-if="result" aria-labelledby="import-result-title" class="grid gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="import-result-title" class="text-base font-semibold text-[var(--ui-text)]">导入结果</h2>
+        <RouterLink to="/admin/links" custom v-slot="{ navigate }">
+          <UiButton variant="outline" size="sm" @click="navigate">
+            查看我的链接<ArrowRight class="size-3.5" aria-hidden="true" />
+          </UiButton>
+        </RouterLink>
       </div>
-      <div class="result-item">
-        <span>失败</span>
-        <strong>{{ result.failed }}</strong>
+      <div class="grid grid-cols-3 gap-3 sm:gap-4">
+        <div class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 sm:p-5">
+          <div class="flex items-center gap-2 text-xs font-medium text-[var(--ui-text-muted)]">
+            <Layers class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">总数</span>
+          </div>
+          <div class="mt-2 text-2xl font-semibold tabular-nums text-[var(--ui-text)] sm:text-[28px]">{{ result.total }}</div>
+        </div>
+        <div class="min-w-0 rounded-2xl border border-[color-mix(in_srgb,var(--ui-success)_25%,var(--ui-border))] bg-[var(--ui-success-soft)] p-4 sm:p-5">
+          <div class="flex items-center gap-2 text-xs font-medium text-[var(--ui-success)]">
+            <CircleCheck class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">成功导入</span>
+          </div>
+          <div class="mt-2 text-2xl font-semibold tabular-nums text-[var(--ui-success)] sm:text-[28px]">{{ result.imported }}</div>
+        </div>
+        <div
+          :class="cn(
+            'min-w-0 rounded-2xl border p-4 sm:p-5',
+            result.failed > 0
+              ? 'border-[color-mix(in_srgb,var(--ui-danger)_25%,var(--ui-border))] bg-[var(--ui-danger-soft)]'
+              : 'border-[var(--ui-border)] bg-[var(--ui-surface)]',
+          )"
+        >
+          <div :class="cn('flex items-center gap-2 text-xs font-medium', result.failed > 0 ? 'text-[var(--ui-danger)]' : 'text-[var(--ui-text-muted)]')">
+            <CircleX class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">失败</span>
+          </div>
+          <div :class="cn('mt-2 text-2xl font-semibold tabular-nums sm:text-[28px]', result.failed > 0 ? 'text-[var(--ui-danger)]' : 'text-[var(--ui-text)]')">
+            {{ result.failed }}
+          </div>
+        </div>
       </div>
-    </div>
+      <UiAlert
+        v-if="result.failed > 0"
+        variant="warning"
+        description="部分书签导入失败，请检查书签文件内容后重试。"
+      />
+    </section>
+
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: grid;
-  gap: 18px;
-}
-
-.import-card,
-.import-result {
-  padding: 20px;
-  background: #fff;
-  border-radius: 10px;
-  border: 1px solid #e8ecf0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.import-card h3 {
-  margin: 0;
-  font-size: 22px;
-}
-
-.import-card p {
-  margin: 8px 0 20px;
-  color: #7b8798;
-}
-
-.import-result {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.result-item {
-  padding: 16px;
-  border-radius: 10px;
-  background: #f8f9fb;
-}
-
-.result-item span {
-  display: block;
-  color: #7b8798;
-  margin-bottom: 8px;
-}
-
-.result-item strong {
-  font-size: 24px;
-}
-</style>

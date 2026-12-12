@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
-import { Delete, Edit, Plus, Refresh, Sort } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiEmpty, UiInput, UiSpinner } from '@/components/ui'
+import { confirmDialog, toast } from '@/composables/useFeedback'
+import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import Sortable from 'sortablejs'
-import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminCategories } from '@/api/admin'
 import { deleteCategory, updateCategory, createCategory, sortCategories } from '@/api/categories'
@@ -29,8 +30,10 @@ const items = ref<AdminCategoryItem[]>([])
 const dialogVisible = ref(false)
 const editingCategory = ref<PortalCategory | null>(null)
 const treeRef = ref<HTMLElement | null>(null)
-const childRefs = ref<Record<string, HTMLElement | null>>({})
-const sortables = ref<any[]>([])
+const sortables: { destroy(): void }[] = []
+const keyword = ref('')
+const query = computed(() => keyword.value.trim().toLocaleLowerCase())
+const sorting = ref(false)
 const expandedNodes = ref<Record<string, boolean>>({})
 
 const tree = computed<TreeNode[]>(() => {
@@ -41,8 +44,19 @@ const tree = computed<TreeNode[]>(() => {
   }))
 })
 
+// 命中父分类时保留整个分支，否则只显示匹配的子分类及其父级。
+const visibleTree = computed<TreeNode[]>(() => {
+  if (!query.value) return tree.value
+  const matches = (item: AdminCategoryItem) => item.name.toLocaleLowerCase().includes(query.value)
+  return tree.value.flatMap(node => {
+    if (matches(node.item)) return [node]
+    const children = node.children.filter(matches)
+    return children.length ? [{ item: node.item, children }] : []
+  })
+})
+
 function isExpanded(id: string) {
-  return !!expandedNodes.value[id]
+  return !!query.value || !!expandedNodes.value[id]
 }
 
 function toggleAll(expand: boolean) {
@@ -76,8 +90,6 @@ async function load() {
     const result = await getAdminCategories(targetTenantId.value)
     if (requestId !== categoriesRequestId) return
     items.value = result
-    await nextTick()
-    if (requestId === categoriesRequestId) initSortables()
   } catch (error: any) {
     if (requestId === categoriesRequestId) loadError.value = error?.response?.data?.message || '分类读取失败，请重新加载。'
   } finally {
@@ -113,15 +125,15 @@ async function submit(payload: SavePortalCategoryRequest) {
   try {
     if (editingCategory.value) {
       await updateCategory(editingCategory.value.id, payload, targetTenantId.value)
-      ElMessage.success('分类已更新。')
+      toast.success('分类已更新。')
     } else {
       await createCategory(payload, targetTenantId.value)
-      ElMessage.success('分类已创建。')
+      toast.success('分类已创建。')
     }
     dialogVisible.value = false
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '分类保存失败。')
+    toast.error(error?.response?.data?.message || '分类保存失败。')
   } finally {
     saving.value = false
   }
@@ -130,116 +142,103 @@ async function submit(payload: SavePortalCategoryRequest) {
 async function remove(item: AdminCategoryItem) {
   const hasChildren = items.value.some((i) => i.parentId === item.id)
   if (hasChildren) {
-    ElMessage.warning('该分类下有子分类，请先删除或移动子分类。')
+    toast.warning('该分类下有子分类，请先删除或移动子分类。')
     return
   }
-  const confirmed = await ElMessageBox.confirm(`确认删除分类「${item.name}」吗？`, '删除分类', { type: 'warning' }).then(() => true, () => false)
-  if (!confirmed) return
+  const tenantId = targetTenantId.value
+  const confirmed = await confirmDialog({
+    title: '删除分类', message: `确认删除分类「${item.name}」吗？`, confirmText: '删除', variant: 'danger',
+  })
+  if (!confirmed || targetTenantId.value !== tenantId) return
   try {
     await deleteCategory(item.id, targetTenantId.value)
-    ElMessage.success('分类已删除。')
+    toast.success('分类已删除。')
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '分类删除失败。')
+    toast.error(error?.response?.data?.message || '分类删除失败。')
   }
 }
 
 function destroySortables() {
-  for (const s of sortables.value) s.destroy()
-  sortables.value = []
+  for (const instance of sortables.splice(0)) instance.destroy()
+}
+
+// 只提交完整的同级列表。读取拖拽顺序后恢复 DOM，让 Vue 根据刷新结果重排。
+function bindSorting(container: HTMLElement, siblings: AdminCategoryItem[], level: 'parent' | 'child') {
+  if (siblings.length < 2) return
+  const ids = new Set(siblings.map(item => item.id))
+  const tenantId = targetTenantId.value
+  sortables.push(Sortable.create(container, {
+    animation: 160,
+    draggable: `.${level}-row`,
+    handle: `.${level}-handle`,
+    delay: 280,
+    delayOnTouchOnly: true,
+    touchStartThreshold: 8,
+    fallbackTolerance: 8,
+    ghostClass: 'opacity-30',
+    onEnd: async ({ item, oldIndex, newIndex }: { item: HTMLElement; oldIndex?: number; newIndex?: number }) => {
+      if (oldIndex === undefined || oldIndex === newIndex || item.parentElement !== container) return
+      const orderedIds = Array.from(container.children, el => el.getAttribute('data-id') || '')
+      item.remove()
+      container.insertBefore(item, container.children.item(oldIndex))
+      if (query.value || sorting.value || loading.value || tenantId !== targetTenantId.value) return
+      if (orderedIds.length !== ids.size || new Set(orderedIds).size !== ids.size || !orderedIds.every(id => ids.has(id))) return
+      sorting.value = true
+      try {
+        await sortCategories(orderedIds, tenantId)
+        toast.success(level === 'parent' ? '分类排序已更新。' : '子分类排序已更新。')
+      } catch (error: any) {
+        toast.error(error?.response?.data?.message || '排序失败。')
+      } finally {
+        sorting.value = false
+        if (tenantId === targetTenantId.value) await load()
+      }
+    },
+  }))
 }
 
 function initSortables() {
   destroySortables()
-
-  if (!treeRef.value) return
-
-  // Parent level drag
-  sortables.value.push(
-    Sortable.create(treeRef.value, {
-      animation: 160,
-      draggable: '.cat-tree__parent',
-      handle: '.cat-tree__drag',
-      delay: 280,
-      delayOnTouchOnly: true,
-      touchStartThreshold: 8,
-      fallbackTolerance: 8,
-      ghostClass: 'cat-tree__parent--ghost',
-      onEnd: async (event: { oldIndex?: number; newIndex?: number }) => {
-        if (event.oldIndex === event.newIndex) return
-        if (!treeRef.value) return
-        const orderedIds = Array.from(treeRef.value.querySelectorAll<HTMLElement>('.cat-tree__parent'))
-          .map((el) => el.dataset.id || '')
-          .filter(Boolean)
-        try {
-          await sortCategories(orderedIds, targetTenantId.value)
-          ElMessage.success('分类排序已更新。')
-          await load()
-        } catch (error: any) {
-          ElMessage.error(error?.response?.data?.message || '排序失败。')
-          await load()
-        }
-      },
-    }),
-  )
-
-  // Children level drag
-  for (const node of tree.value) {
-    const container = childRefs.value[node.item.id]
-    if (!container || node.children.length <= 1) continue
-
-    sortables.value.push(
-      Sortable.create(container, {
-        animation: 160,
-        draggable: '.cat-tree__child',
-        handle: '.cat-tree__drag',
-        delay: 280,
-        delayOnTouchOnly: true,
-        touchStartThreshold: 8,
-        fallbackTolerance: 8,
-        ghostClass: 'cat-tree__child--ghost',
-        onEnd: async (event: { oldIndex?: number; newIndex?: number }) => {
-          if (event.oldIndex === event.newIndex) return
-          const orderedIds = Array.from(container.querySelectorAll<HTMLElement>('.cat-tree__child'))
-            .map((el) => el.dataset.id || '')
-            .filter(Boolean)
-          try {
-            await sortCategories(orderedIds, targetTenantId.value)
-            ElMessage.success('子分类排序已更新。')
-            await load()
-          } catch (error: any) {
-            ElMessage.error(error?.response?.data?.message || '排序失败。')
-            await load()
-          }
-        },
-      }),
-    )
-  }
+  if (!treeRef.value || query.value || loading.value || sorting.value) return
+  bindSorting(treeRef.value, tree.value.map(node => node.item), 'parent')
+  const children = treeRef.value.querySelectorAll<HTMLElement>('.child-list')
+  tree.value.forEach((node, index) => {
+    const container = children[index]
+    if (container) bindSorting(container, node.children, 'child')
+  })
 }
 
+// 排序接口要求每次只提交一组同级分类。
 async function resetSortOrder() {
-  const confirmed = await ElMessageBox.confirm('将按当前显示顺序重新分配排序值（步长10），确认继续？', '重置排序', { type: 'info' }).then(() => true, () => false)
-  if (!confirmed) return
+  const tenantId = targetTenantId.value
+  const confirmed = await confirmDialog({
+    title: '重置排序', message: '将按当前显示顺序重新分配排序值（步长 10），确认继续？', confirmText: '重置排序',
+  })
+  if (!confirmed || query.value || sorting.value || loading.value || tenantId !== targetTenantId.value) return
+  sorting.value = true
   try {
-    // Must send same-level groups separately
-    const parentIds = tree.value.map((n) => n.item.id)
-    if (parentIds.length) {
-      await sortCategories(parentIds, targetTenantId.value)
+    const groups = [tree.value.map(node => node.item), ...tree.value.map(node => node.children)]
+    for (const group of groups) {
+      if (group.length) await sortCategories(group.map(item => item.id), tenantId)
     }
-    for (const node of tree.value) {
-      if (node.children.length) {
-        await sortCategories(node.children.map((c) => c.id), targetTenantId.value)
-      }
-    }
-    ElMessage.success('排序已重置。')
-    await load()
+    toast.success('排序已重置。')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '重置失败。')
+    toast.error(error?.response?.data?.message || '重置失败。')
+  } finally {
+    sorting.value = false
+    if (tenantId === targetTenantId.value) await load()
   }
 }
 
-watch(() => route.path, load)
-watch(expandedNodes, async () => { await nextTick(); initSortables() }, { deep:true })
+watch(() => route.path, () => {
+  dialogVisible.value = false
+  items.value = []
+  keyword.value = ''
+  expandedNodes.value = {}
+  void load()
+})
+watch([tree, query, loading, sorting], initSortables, { flush: 'post' })
 
 onMounted(load)
 onBeforeUnmount(() => {
@@ -249,97 +248,87 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="admin-page">
-    <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
-    <div class="admin-toolbar">
-      <div class="admin-toolbar__left">
-        <el-button type="primary" @click="openCreate()">
-          <el-icon><Plus /></el-icon>
-          添加分类
-        </el-button>
-        <el-button @click="resetSortOrder">
-          <el-icon><Sort /></el-icon>
-          重置排序
-        </el-button>
-        <el-button @click="toggleAll(true)">全部展开</el-button>
-        <el-button @click="toggleAll(false)">全部折叠</el-button>
+  <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共分类' : '分类列表' }}</h1>
+        <UiBadge class="tabular-nums">{{ tree.length }} 个一级 · {{ items.length - tree.length }} 个二级</UiBadge>
       </div>
-      <el-button @click="load">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
-    </div>
-
-    <p class="category-sort-help">上下滑动浏览分类；按住左侧排序手柄再拖动，可调整同级顺序。</p>
-    <div v-loading="loading" ref="treeRef" class="cat-tree">
-      <div
-        v-for="node in tree"
-        :key="node.item.id"
-        class="cat-tree__parent"
-        :data-id="node.item.id"
-      >
-        <div class="cat-tree__row">
-          <button class="cat-tree__drag" type="button" title="拖拽排序">
-            <i class="fa fa-bars" aria-hidden="true"></i>
-          </button>
-          <button v-if="node.children.length" class="cat-tree__toggle" type="button" :aria-label="`${isExpanded(node.item.id) ? '折叠' : '展开'} ${node.item.name}`" :aria-expanded="isExpanded(node.item.id)" @click="toggleExpand(node)">
-            <i class="fa" :class="isExpanded(node.item.id) ? 'fa-caret-down' : 'fa-caret-right'" aria-hidden="true"></i>
-          </button>
-          <span v-else class="cat-tree__toggle-placeholder"></span>
-          <i v-if="node.item.icon" :class="['fa', node.item.icon, 'cat-tree__icon']"></i>
-          <i v-else class="fa fa-folder cat-tree__icon" aria-hidden="true"></i>
-          <span class="cat-tree__name" :title="node.item.name">{{ node.item.name }}</span>
-          <span class="cat-tree__count">{{ node.item.linkCount }} 链接</span>
-          <div class="cat-tree__actions">
-            <el-button text size="small" aria-label="添加子分类" title="添加子分类" @click="openCreate(node.item.id)">
-              <el-icon><Plus /></el-icon>
-            </el-button>
-            <el-button text size="small" aria-label="编辑分类" title="编辑分类" @click="openEdit(node.item)">
-              <el-icon><Edit /></el-icon>
-            </el-button>
-            <el-button text size="small" type="danger" aria-label="删除分类" title="删除分类" @click="remove(node.item)">
-              <el-icon><Delete /></el-icon>
-            </el-button>
-          </div>
-        </div>
-
-        <transition name="cat-slide">
-          <div
-            v-if="isExpanded(node.item.id) && node.children.length"
-            class="cat-tree__children"
-            :ref="(el: any) => { childRefs[node.item.id] = el as HTMLElement | null }"
-          >
-            <div
-              v-for="child in node.children"
-              :key="child.id"
-              class="cat-tree__child"
-              :data-id="child.id"
-            >
-              <div class="cat-tree__row cat-tree__row--child">
-                <button class="cat-tree__drag" type="button" title="拖拽排序">
-                  <i class="fa fa-bars" aria-hidden="true"></i>
-                </button>
-                <span class="cat-tree__indent"></span>
-                <i v-if="child.icon" :class="['fa', child.icon, 'cat-tree__icon']"></i>
-                <i v-else class="fa fa-file-o cat-tree__icon" aria-hidden="true"></i>
-                <span class="cat-tree__name" :title="child.name">{{ child.name }}</span>
-                <span class="cat-tree__count">{{ child.linkCount }} 链接</span>
-                <div class="cat-tree__actions">
-                  <el-button text size="small" aria-label="编辑分类" title="编辑分类" @click="openEdit(child)">
-                    <el-icon><Edit /></el-icon>
-                  </el-button>
-                  <el-button text size="small" type="danger" aria-label="删除分类" title="删除分类" @click="remove(child)">
-                    <el-icon><Delete /></el-icon>
-                  </el-button>
+      <UiButton variant="primary" :disabled="sorting || saving" @click="openCreate()"><Plus class="size-4" />添加分类</UiButton>
+    </header>
+    <UiAlert v-if="loadError" variant="warning" :title="loadError">
+      <template #action><UiButton size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
+    </UiAlert>
+    <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
+      <div class="flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] p-4">
+        <UiInput v-model="keyword" clearable placeholder="搜索分类" aria-label="搜索分类" class="sm:mr-auto sm:max-w-xs">
+          <template #prefix><Search class="size-4" /></template>
+        </UiInput>
+        <UiButton :disabled="!!query" @click="toggleAll(true)"><ChevronsUpDown class="size-4" />全部展开</UiButton>
+        <UiButton :disabled="!!query" @click="toggleAll(false)"><ChevronsDownUp class="size-4" />全部折叠</UiButton>
+        <UiButton :disabled="!!query || loading || sorting || !tree.length" @click="resetSortOrder"><RotateCcw class="size-4" />重置排序</UiButton>
+        <UiButton :disabled="sorting" :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
+      </div>
+      <p class="bg-[var(--ui-subtle)] px-4 py-2.5 text-xs text-[var(--ui-text-muted)]" role="status">
+        {{ query ? '搜索筛选状态下暂不可拖拽排序' : '拖动左侧手柄可调整同级分类顺序，触屏设备请先长按。' }}
+      </p>
+      <div class="relative min-h-24">
+        <UiSpinner v-if="loading || sorting" overlay :label="sorting ? '正在保存排序' : '正在加载分类'" />
+        <div ref="treeRef" class="divide-y divide-[var(--ui-border)]">
+          <div v-for="node in visibleTree" :key="node.item.id" class="parent-row" :data-id="node.item.id">
+            <div class="flex min-w-0 items-center gap-1 px-2 py-3 hover:bg-[var(--ui-hover)] sm:gap-2 sm:px-4">
+              <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序" :aria-label="'拖拽排序 ' + node.item.name"
+                class="parent-handle cursor-grab rounded-md p-1 text-[var(--ui-text-subtle)] hover:text-[var(--ui-accent)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35">
+                <GripVertical class="size-4" />
+              </button>
+              <UiButton v-if="node.children.length" size="icon" variant="ghost" class="w-6 shrink-0" :disabled="!!query"
+                :aria-label="(isExpanded(node.item.id) ? '折叠 ' : '展开 ') + node.item.name" :aria-expanded="isExpanded(node.item.id)" @click="toggleExpand(node)">
+                <ChevronDown v-if="isExpanded(node.item.id)" class="size-4" />
+                <ChevronRight v-else class="size-4" />
+              </UiButton>
+              <span v-else class="w-6 shrink-0" />
+              <ConfiguredIcon :icon="node.item.icon" :fallback="isExpanded(node.item.id) ? 'folder-open' : 'folder'" icon-class="size-4 shrink-0 text-[var(--ui-accent)]" />
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-3">
+                <span class="w-full truncate text-sm font-semibold sm:w-auto" :title="node.item.name">{{ node.item.name }}</span>
+                <UiBadge v-if="node.children.length" variant="accent">{{ node.children.length }} 个子分类</UiBadge>
+                <UiBadge variant="outline">{{ node.item.linkCount }} 链接</UiBadge>
+              </div>
+              <div class="flex shrink-0">
+                <UiButton size="icon" variant="ghost" aria-label="添加子分类" title="添加子分类" @click="openCreate(node.item.id)"><Plus class="size-4" /></UiButton>
+                <UiButton size="icon" variant="ghost" aria-label="编辑分类" title="编辑分类" @click="openEdit(node.item)"><Pencil class="size-4" /></UiButton>
+                <UiButton size="icon" variant="ghost" class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" aria-label="删除分类" title="删除分类" @click="remove(node.item)"><Trash2 class="size-4" /></UiButton>
+              </div>
+            </div>
+            <div v-show="isExpanded(node.item.id)" class="child-list ml-5 sm:ml-12">
+              <div v-for="child in node.children" :key="child.id" :data-id="child.id"
+                class="child-row relative pl-3 before:absolute before:inset-y-0 before:left-0 before:border-l before:border-[var(--ui-border-strong)] last:before:bottom-1/2 after:absolute after:top-1/2 after:left-0 after:w-3 after:border-t after:border-[var(--ui-border-strong)]">
+                <div class="flex min-w-0 items-center gap-1 px-2 py-3 hover:bg-[var(--ui-hover)] sm:gap-2 sm:px-4">
+                  <button type="button" :disabled="!!query || sorting || loading" title="拖拽排序" :aria-label="'拖拽排序 ' + child.name"
+                    class="child-handle cursor-grab rounded-md p-1 text-[var(--ui-text-subtle)] hover:text-[var(--ui-accent)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35">
+                    <GripVertical class="size-4" />
+                  </button>
+                  <ConfiguredIcon :icon="child.icon" fallback="folder" icon-class="size-4 shrink-0 text-[var(--ui-accent)]" />
+                  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-3">
+                    <span class="w-full truncate text-sm font-medium sm:w-auto" :title="child.name">{{ child.name }}</span>
+                    <UiBadge variant="outline">{{ child.linkCount }} 链接</UiBadge>
+                  </div>
+                  <div class="flex shrink-0">
+                    <UiButton size="icon" variant="ghost" aria-label="编辑分类" title="编辑分类" @click="openEdit(child)"><Pencil class="size-4" /></UiButton>
+                    <UiButton size="icon" variant="ghost" class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" aria-label="删除分类" title="删除分类" @click="remove(child)"><Trash2 class="size-4" /></UiButton>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </transition>
+        </div>
+        <UiEmpty v-if="!loading && !loadError && !visibleTree.length" :title="query ? '没有匹配的分类' : '暂无分类'">
+          <template #action>
+            <UiButton v-if="query" @click="keyword = ''">清除筛选</UiButton>
+            <UiButton v-else variant="primary" @click="openCreate()">添加分类</UiButton>
+          </template>
+        </UiEmpty>
       </div>
-
-      <div v-if="!tree.length && !loading && !loadError" class="cat-tree__empty">暂无分类，点击上方按钮添加。</div>
-    </div>
+    </section>
 
     <PortalCategoryDialog
       v-model="dialogVisible"
@@ -351,202 +340,3 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  gap: 16px;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.cat-tree {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.admin-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.admin-toolbar__left {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-@media (max-width: 760px) {
-  .admin-page {
-    height: auto;
-    flex-shrink:0;
-    overflow:visible;
-  }
-  .admin-page .cat-tree { flex:none;overflow:visible; }
-}
-
-/* ── tree ── */
-.cat-tree {
-  background: #fff;
-  border: 1px solid #e8eaed;
-  border-radius: 8px;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.cat-tree__parent {
-  border-bottom: 1px solid #f0f0f0;
-}
-.cat-tree__parent:last-child {
-  border-bottom: none;
-}
-.cat-tree__parent--ghost {
-  opacity: 0.3;
-}
-
-.cat-tree__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  min-height: 48px;
-  transition: background 0.15s;
-  user-select: none;
-}
-.cat-tree__row:hover {
-  background: #f9fafb;
-}
-
-.cat-tree__row--child {
-  background: #fafbfc;
-  border-top: 1px solid #f2f3f5;
-}
-
-.cat-tree__drag {
-  border: 0;
-  background: transparent;
-  color: #ccc;
-  cursor: grab;
-  padding: 4px 8px;
-  font-size: 16px;
-  flex-shrink: 0;
-  border-radius: 4px;
-  transition: all 0.15s;
-}
-.cat-tree__drag:hover {
-  color: #667eea;
-  background: #f0edff;
-}
-.cat-tree__drag:active {
-  cursor: grabbing;
-}
-
-.cat-tree__toggle {
-  border: 0;
-  background: transparent;
-  color: #999;
-  cursor: pointer;
-  padding: 4px;
-  font-size: 18px;
-  width: 28px;
-  height: 28px;
-  text-align: center;
-  flex-shrink: 0;
-  border-radius: 4px;
-  transition: all 0.15s;
-}
-.cat-tree__toggle:hover {
-  color: #333;
-  background: #f0f0f0;
-}
-.cat-tree__toggle-placeholder {
-  width: 28px;
-  flex-shrink: 0;
-}
-
-.cat-tree__icon {
-  width: 18px;
-  text-align: center;
-  font-size: 14px;
-  color: #667eea;
-  flex-shrink: 0;
-}
-
-.cat-tree__name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #1a1a2e;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cat-tree__row--child .cat-tree__name {
-  font-weight: 500;
-}
-
-.cat-tree__tag {
-  flex-shrink: 0;
-}
-
-.cat-tree__count {
-  color: #999;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.cat-tree__indent {
-  width: 20px;
-  flex-shrink: 0;
-}
-
-.cat-tree__actions {
-  display: flex;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.cat-tree__actions :deep(.el-button) {
-  font-size: 18px !important;
-  padding: 8px !important;
-}
-
-.cat-tree__children {
-  overflow: hidden;
-}
-.cat-tree__child--ghost {
-  opacity: 0.3;
-}
-
-.cat-tree__empty {
-  padding: 40px;
-  text-align: center;
-  color: #aaa;
-  font-size: 14px;
-}
-
-.cat-slide-enter-active,
-.cat-slide-leave-active {
-  transition: max-height 0.25s ease, opacity 0.2s ease;
-}
-.cat-slide-enter-from,
-.cat-slide-leave-to {
-  max-height: 0;
-  opacity: 0;
-}
-.cat-slide-enter-to,
-.cat-slide-leave-from {
-  max-height: 600px;
-  opacity: 1;
-}
-</style>

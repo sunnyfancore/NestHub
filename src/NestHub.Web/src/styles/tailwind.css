@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@layer nh.tokens {
+  /* Default UI primitive tokens inherit from active portal/share/auth --nh-* theme tokens */
+  :root {
+    --ui-canvas: var(--nh-bg, #f6f7f9);
+    --ui-bg: var(--nh-surface-raised, #ffffff);
+    --ui-surface: var(--nh-surface, #ffffff);
+    --ui-subtle: var(--nh-surface-sunken, #f1f4f8);
+    --ui-hover: color-mix(in srgb, var(--nh-text, #182333) 5%, transparent);
+    --ui-border: var(--nh-border, #e1e6ed);
+    --ui-border-strong: var(--nh-border-strong, #c8d2df);
+    --ui-text: var(--nh-text, #182333);
+    --ui-text-muted: var(--nh-text-muted, #5c697a);
+    --ui-text-subtle: var(--nh-text-muted, #5c697a);
+    --ui-accent: var(--nh-accent, #2946a6);
+    --ui-accent-hover: var(--nh-accent-hover, #1f3789);
+    --ui-accent-fg: var(--nh-text-on-accent, #ffffff);
+    --ui-accent-soft: var(--nh-accent-soft, rgba(41, 70, 166, 0.1));
+    --ui-danger: var(--nh-danger, #dc2626);
+    --ui-danger-bg: #c83232;
+    --ui-danger-fg: #ffffff;
+    --ui-danger-soft: color-mix(in srgb, var(--nh-danger, #dc2626) 12%, transparent);
+    --ui-warning: var(--nh-warning, #d97706);
+    --ui-warning-soft: color-mix(in srgb, var(--nh-warning, #d97706) 12%, transparent);
+    --ui-success: var(--nh-success, #15803d);
+    --ui-success-soft: color-mix(in srgb, var(--nh-success, #15803d) 12%, transparent);
+    --ui-scrim: var(--nh-overlay, rgba(15, 23, 42, 0.48));
+    --ui-ring: color-mix(in srgb, var(--ui-accent) 68%, transparent);
+  }
+
+  /* Admin workspace tokens: calm Editorial Slate + Emerald-Teal */
+  html[data-surface="admin"],
+  html[data-admin-workspace] {
+    --ui-canvas: #f4f7f6;
+    --ui-bg: #ffffff;
+    --ui-surface: #ffffff;
+    --ui-subtle: #f3f6f5;
+    --ui-hover: #edf3f1;
+    --ui-border: #e2eae7;
+    --ui-border-strong: #c8d6d1;
+    --ui-text: #11201e;
+    --ui-text-muted: #4b615d;
+    --ui-text-subtle: #576d68;
+    --ui-accent: #0f766e;
+    --ui-accent-hover: #0c5f59;
+    --ui-accent-fg: #ffffff;
+    --ui-accent-soft: #e6f5f2;
+    --ui-danger: #c83232;
+    --ui-danger-bg: #c83232;
+    --ui-danger-fg: #ffffff;
+    --ui-danger-soft: #fef2f2;
+    --ui-warning: #b4690e;
+    --ui-warning-soft: #fffbeb;
+    --ui-success: #157a4c;
+    --ui-success-soft: #ecfdf5;
+    --ui-scrim: rgba(12, 24, 22, 0.46);
+    --ui-ring: rgba(15, 118, 110, 0.55);
+  }
+}
+
+/* Reka UI overlay & content smooth transitions (avoid transform translate collision with Tailwind v4 translate) */
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ui-dialog-in {
+  from { opacity: 0; scale: 0.96; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes ui-popover-in {
+  from { opacity: 0; scale: 0.97; }
+  to { opacity: 1; scale: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ui-fade-in {
+    from { opacity: 1; }
+    to { opacity: 1; }
+  }
+  @keyframes ui-dialog-in {
+    from { opacity: 1; scale: 1; }
+    to { opacity: 1; scale: 1; }
+  }
+  @keyframes ui-popover-in {
+    from { opacity: 1; scale: 1; }
+    to { opacity: 1; scale: 1; }
+  }
+}

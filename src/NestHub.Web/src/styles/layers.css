@@ -1,0 +1,7 @@
+/*
+ * Global cascade layer order. Imported first in main.ts and portal/index.css.
+ * Tailwind's properties/theme/base layers sit below nh.* so Tailwind preflight never
+ * overrides Portal styles, while Tailwind's components/utilities sit above nh.* so utility
+ * classes always win predictably in Admin, Auth, Dialogs, and UI primitives without !important.
+ */
+@layer properties, theme, base, nh.reset, nh.tokens, nh.base, nh.layout, nh.components, nh.nav, nh.theme, nh.state, components, utilities;

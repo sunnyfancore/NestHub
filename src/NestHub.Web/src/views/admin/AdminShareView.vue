@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Delete, Plus, Refresh } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { Copy, ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiCheckbox, UiDialog, UiEmpty, UiInput, UiSelect, UiSpinner, UiTextarea } from '@/components/ui'
+import { confirmDialog, toast } from '@/composables/useFeedback'
+import { copyText } from '@/lib/utils'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getAdminCategories } from '@/api/admin'
 import { createShareLink, deleteShareLink, getShareLinks, type ShareLinkItem } from '@/api/share'
-import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import type { AdminCategoryItem } from '@/types/models'
 
 const loading = ref(false)
@@ -19,15 +20,27 @@ const now = ref(Date.now())
 let loadSequence = 0
 let expiryTimer: ReturnType<typeof setInterval> | undefined
 
-const form = ref({
-  categoryId: '',
-  password: '',
-  note: '',
-  expireAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-  neverExpires: false,
-})
+// datetime-local 需要本地时间，提交时再转成 UTC。
+function localExpiry(days: number) {
+  const time = new Date(Date.now() + days * 86400000)
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
 
-const categoryOptions = computed(() => categories.value)
+function initialForm() {
+  return { categoryId: '', password: '', note: '', expireAt: localExpiry(7), neverExpires: false }
+}
+
+const form = ref(initialForm())
+const preset = ref<number | null>(7)
+function selectExpiry(days: number) {
+  preset.value = days
+  form.value.expireAt = localExpiry(days)
+}
+
+const categoryOptions = computed(() => categories.value.map(item => ({
+  label: item.parentName ? `${item.parentName} / ${item.name}` : item.name,
+  value: item.id,
+})))
 
 async function load() {
   const sequence = ++loadSequence
@@ -51,12 +64,19 @@ async function load() {
 async function submit() {
   if (saving.value || !ready.value) return
   if (!form.value.categoryId) {
-    ElMessage.warning('请选择要分享的分类。')
+    toast.warning('请选择要分享的分类。')
     return
   }
 
-  if (form.value.password.trim() && form.value.password.trim().length < 6) { ElMessage.warning('访问密码至少 6 位。'); return }
-  if (!form.value.neverExpires && (!form.value.expireAt || !Number.isFinite(new Date(form.value.expireAt).getTime()) || new Date(form.value.expireAt).getTime() <= Date.now())) { ElMessage.warning('请选择未来的过期时间。'); return }
+  if (form.value.password.trim() && form.value.password.trim().length < 6) {
+    toast.warning('访问密码至少 6 位。')
+    return
+  }
+  const expiry = new Date(form.value.expireAt)
+  if (!form.value.neverExpires && !(expiry.getTime() > Date.now())) {
+    toast.warning('请选择未来的过期时间。')
+    return
+  }
   saving.value = true
 
   try {
@@ -64,21 +84,15 @@ async function submit() {
       categoryId: form.value.categoryId,
       password: form.value.password || undefined,
       note: form.value.note || undefined,
-      expireAt: form.value.neverExpires ? undefined : new Date(form.value.expireAt).toISOString(),
+      expireAt: form.value.neverExpires ? undefined : expiry.toISOString(),
       neverExpires: form.value.neverExpires,
     })
-    ElMessage.success('分享链接已创建。')
+    toast.success('分享链接已创建。')
     dialogVisible.value = false
-    form.value = {
-      categoryId: '',
-      password: '',
-      note: '',
-      expireAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-      neverExpires: false,
-    }
+    form.value = initialForm()
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '创建分享失败。')
+    toast.error(error?.response?.data?.message || '创建分享失败。')
   } finally {
     saving.value = false
   }
@@ -88,41 +102,39 @@ async function remove(item: ShareLinkItem) {
   if (removing.value.includes(item.id)) return
   removing.value.push(item.id)
   try {
-  const confirmed = await ElMessageBox.confirm('撤销后，此链接将无法继续访问。确认撤销？', '撤销分享', { type: 'warning' }).then(() => true, () => false)
-  if (!confirmed) return
-
-  try {
+    const confirmed = await confirmDialog({
+      title: '撤销分享', message: '撤销后，此链接将无法继续访问。确认撤销？', confirmText: '撤销', variant: 'danger',
+    })
+    if (!confirmed) return
     await deleteShareLink(item.id)
     ++loadSequence
     loading.value = false
     shares.value = shares.value.filter(share => share.id !== item.id)
-    ElMessage.success('分享已撤销。')
+    toast.success('分享已撤销。')
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '删除分享失败。')
+    toast.error(error?.response?.data?.message || '删除分享失败。')
+  } finally {
+    removing.value = removing.value.filter(id => id !== item.id)
   }
-  } finally { removing.value = removing.value.filter(id => id !== item.id) }
 }
 
 async function copy(item: ShareLinkItem) {
   now.value = Date.now()
-  if (expired(item)) { ElMessage.warning('分享已过期，请重新创建。'); return }
-  const text = `${window.location.origin}/share/${item.shareCode}`
-  try {
-    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text)
-    else {
-      const input = document.createElement('textarea'); input.value = text; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.append(input); input.select()
-      try { if (!document.execCommand('copy')) throw new Error('copy') } finally { input.remove() }
-    }
-    ElMessage.success(item.hasPassword ? '链接已复制，请单独告知接收者访问密码。' : '分享链接已复制。')
-  } catch { ElMessage.warning('无法自动复制，请从分享地址中手动复制。') }
+  if (expired(item)) { toast.warning('分享已过期，请重新创建。'); return }
+  if (await copyText(shareUrl(item))) {
+    toast.success(item.hasPassword ? '链接已复制，请单独告知接收者访问密码。' : '分享链接已复制。')
+  } else {
+    toast.warning('无法自动复制，请从分享地址中手动复制。')
+  }
 }
-function beforeClose(done: () => void) { if (!saving.value) done() }
+
 function shareUrl(item: ShareLinkItem) { return `${window.location.origin}/share/${item.shareCode}` }
 function date(value: string) { return new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : value + 'Z') }
 function expired(item: ShareLinkItem) { return item.expireAt ? date(item.expireAt).getTime() <= now.value : false }
 function openCreate() {
-  form.value = { categoryId: '', password: '', note: '', expireAt: new Date(Date.now() + 7 * 86400000).toISOString(), neverExpires: false }
+  form.value = initialForm()
+  preset.value = 7
   dialogVisible.value = true
 }
 
@@ -131,115 +143,110 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
 </script>
 
 <template>
-  <div class="admin-page">
-    <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
-    <p class="share-help">分享选定分类及其子分类，内容随原分类更新。默认 7 天有效；受保护的分享需单独告知访问密码，密码不会再次显示。</p>
-    <div class="admin-toolbar">
-      <el-button type="primary" :disabled="!ready || !categories.length || saving" @click="openCreate">
-        <el-icon><Plus /></el-icon>
-        创建分享
-      </el-button>
-      <el-button :loading="loading" @click="load">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
-    </div>
+  <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">书签分享</h1>
+      <div class="flex flex-wrap gap-2">
+        <UiButton variant="primary" :disabled="!ready || !categories.length || saving" @click="openCreate"><Plus class="size-4" />创建分享</UiButton>
+        <UiButton :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
+      </div>
+    </header>
+    <UiAlert variant="info" title="分享选定分类及其子分类，内容随原分类更新。"
+      description="链接默认 7 天有效。访问密码不会再次显示，请单独告知接收者。" />
+    <UiAlert v-if="loadError" variant="warning" :title="loadError">
+      <template #action><UiButton size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
+    </UiAlert>
+    <UiAlert v-if="ready && !categories.length" title="还没有可分享的分类，请先在分类管理中创建分类。" />
+    <section class="relative min-h-24 overflow-hidden rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
+      <UiSpinner v-if="loading" overlay label="正在加载分享" />
+      <div v-if="shares.length" class="hidden max-h-[65vh] overflow-x-auto md:block">
+        <table class="w-full text-left text-sm whitespace-nowrap tabular-nums">
+          <thead class="sticky top-0 z-10 bg-[var(--ui-subtle)]/70 text-xs text-[var(--ui-text-muted)] backdrop-blur-md [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium">
+            <tr>
+              <th scope="col">分类与分享地址</th>
+              <th scope="col">状态</th>
+              <th scope="col">访问方式</th>
+              <th scope="col">创建时间</th>
+              <th scope="col">过期时间</th>
+              <th scope="col">备注</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--ui-border)] [&_td]:px-4 [&_td]:py-3">
+            <tr v-for="row in shares" :key="row.id" class="transition-colors hover:bg-[var(--ui-hover)]">
+              <td class="max-w-72">
+                <p class="truncate font-medium" :title="row.categoryName || '分类已删除'">{{ row.categoryName || '分类已删除' }}</p>
+                <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" class="block truncate text-[var(--ui-accent)] hover:underline" :title="shareUrl(row)">{{ shareUrl(row) }}</a>
+              </td>
+              <td><UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge></td>
+              <td><UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge></td>
+              <td class="text-xs text-[var(--ui-text-muted)]">{{ date(row.createdAt).toLocaleString() }}</td>
+              <td class="text-xs">{{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}</td>
+              <td class="max-w-48 truncate" :title="row.note || ''">{{ row.note || '—' }}</td>
+              <td>
+                <div class="flex">
+                  <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] w-8"><ExternalLink class="size-4" /></a>
+                  <UiButton size="icon" variant="ghost" aria-label="复制分享链接" title="复制分享链接" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" /></UiButton>
+                  <UiButton size="icon" variant="ghost" class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" aria-label="撤销分享" title="撤销分享" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" /></UiButton>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-    <p v-if="ready && !categories.length" class="share-help">还没有可分享的分类，请先在分类管理中创建分类。</p>
-    <div class="share-mobile-list" v-loading="loading">
-      <article v-for="item in shares" :key="item.id" class="share-mobile-card">
-        <div class="share-card-heading"><h2>{{ item.categoryName || '分类已删除' }}</h2><el-tag :type="expired(item) ? 'info' : 'success'">{{ expired(item) ? '已过期' : '有效' }}</el-tag></div>
-        <p class="share-card-access">{{ item.hasPassword ? '密码保护' : '公开链接' }} · {{ item.expireAt ? `到期 ${date(item.expireAt).toLocaleString()}` : '长期有效' }}</p>
-        <a class="share-card-url" :href="shareUrl(item)" target="_blank" rel="noopener noreferrer">{{ shareUrl(item) }}</a>
-        <p v-if="item.note" class="share-card-note">{{ item.note }}</p>
-        <div class="share-card-actions"><el-button :disabled="expired(item) || removing.includes(item.id)" @click="copy(item)">复制链接</el-button><el-button type="danger" plain :loading="removing.includes(item.id)" @click="remove(item)">撤销分享</el-button></div>
-      </article>
-      <el-empty v-if="ready && !shares.length && !loading" description="暂无分享，创建后即可发送给朋友" :image-size="64" />
-    </div>
-    <el-table class="share-desktop-table" v-loading="loading" :data="shares">
-      <el-table-column label="分享地址" min-width="220" show-overflow-tooltip><template #default="{ row }"><a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer">{{ shareUrl(row) }}</a></template></el-table-column>
-      <el-table-column prop="categoryName" label="分类名称" min-width="180" />
-      <el-table-column prop="createdAt" label="创建时间" width="180">
-        <template #default="{ row }">
-          {{ new Date(row.createdAt).toLocaleString() }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="expireAt" label="过期时间" width="180">
-        <template #default="{ row }">
-          {{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="访问方式" width="110"><template #default="{ row }">{{ row.hasPassword ? '密码保护' : '公开链接' }}</template></el-table-column>
-      <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="expired(row) ? 'info' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</el-tag></template></el-table-column>
-      <el-table-column prop="note" label="备注" min-width="180" />
-      <el-table-column label="操作" width="180" fixed="right">
-        <template #default="{ row }">
-          <el-button text :disabled="expired(row)" @click="copy(row)">复制</el-button>
-          <el-button text type="danger" :loading="removing.includes(row.id)" aria-label="撤销分享" title="撤销分享" @click="remove(row)">
-            <el-icon><Delete /></el-icon>
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+      <div v-if="shares.length" class="grid gap-3 p-3 md:hidden">
+        <article v-for="row in shares" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="truncate font-semibold">{{ row.categoryName || '分类已删除' }}</h2>
+            <UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge>
+            <UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge>
+          </div>
+          <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" class="block truncate text-[var(--ui-accent)] hover:underline" :title="shareUrl(row)">{{ shareUrl(row) }}</a>
+          <div class="space-y-1 text-xs text-[var(--ui-text-muted)]">
+            <p>创建于 {{ date(row.createdAt).toLocaleString() }}</p>
+            <p>{{ row.expireAt ? '到期于 ' + date(row.expireAt).toLocaleString() : '不过期' }}</p>
+            <p v-if="row.note" class="break-all">{{ row.note }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] border border-[var(--ui-border)] px-3 text-[13px]"><ExternalLink class="size-4" />打开</a>
+            <UiButton size="sm" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" />复制</UiButton>
+            <UiButton size="sm" variant="danger-outline" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" />撤销</UiButton>
+          </div>
+        </article>
+      </div>
+      <UiEmpty v-if="ready && !shares.length && !loading && !loadError" title="暂无分享" description="创建分享后，即可将链接发给朋友。" />
+    </section>
 
-    <el-dialog v-model="dialogVisible" class="nesthub-editor-dialog" :before-close="beforeClose" title="创建分享" width="520px" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
-      <el-form label-position="top" :disabled="saving">
-        <el-form-item label="分享分类">
-          <el-select v-model="form.categoryId" placeholder="请选择分类" style="width: 100%">
-            <el-option
-              v-for="item in categoryOptions"
-              :key="item.id"
-              :label="item.parentName ? `${item.parentName} / ${item.name}` : item.name"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="长期分享"><el-checkbox v-model="form.neverExpires">不过期（主动撤销前一直有效）</el-checkbox></el-form-item>
-        <el-form-item v-if="!form.neverExpires" label="过期时间">
-          <el-date-picker
-            v-model="form.expireAt"
-            type="datetime"
-            placeholder="默认 7 天有效"
-            style="width: 100%"
-
-          />
-        </el-form-item>
-        <el-form-item label="访问密码">
-          <el-input v-model="form.password" type="password" show-password maxlength="32" autocomplete="new-password" placeholder="6—32 位；留空表示公开分享" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.note" type="textarea" :rows="3" maxlength="255" placeholder="仅自己可见，不会展示给访问者" />
-        </el-form-item>
-      </el-form>
-
+    <UiDialog v-model:open="dialogVisible" title="创建分享" :prevent-close="saving" :close-on-backdrop="false">
+      <div class="space-y-4 text-sm">
+        <div class="space-y-2">
+          <p class="font-medium">分享分类</p>
+          <UiSelect v-model="form.categoryId" :options="categoryOptions" :disabled="saving" placeholder="请选择分类" aria-label="分享分类" />
+        </div>
+        <UiCheckbox v-model="form.neverExpires" :disabled="saving" label="不过期（主动撤销前一直有效）" />
+        <div v-if="!form.neverExpires" class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="share-expiry" class="mr-auto font-medium">过期时间</label>
+            <UiButton v-for="days in [1, 7, 30]" :key="days" size="xs" class="rounded-full" :disabled="saving"
+              :variant="preset === days ? 'primary' : 'outline'" :aria-pressed="preset === days" @click="selectExpiry(days)">{{ days }} 天</UiButton>
+          </div>
+          <input id="share-expiry" v-model="form.expireAt" type="datetime-local" :disabled="saving" @input="preset = null"
+            class="h-9 w-full min-w-0 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 shadow-2xs focus:border-[var(--ui-accent)] focus:ring-2 focus:ring-[var(--ui-ring)] focus:outline-none" />
+        </div>
+        <div class="space-y-2">
+          <label for="share-password" class="block font-medium">访问密码（可选）</label>
+          <UiInput id="share-password" v-model="form.password" type="password" show-password :disabled="saving" :maxlength="32" autocomplete="new-password" placeholder="6 至 32 位，留空表示公开分享" />
+        </div>
+        <div class="space-y-2">
+          <label for="share-note" class="block font-medium">备注</label>
+          <UiTextarea id="share-note" v-model="form.note" :disabled="saving" :maxlength="255" placeholder="仅自己可见，不会展示给访问者" />
+        </div>
+      </div>
       <template #footer>
-        <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">创建</el-button>
+        <UiButton :disabled="saving" @click="dialogVisible = false">取消</UiButton>
+        <UiButton variant="primary" :loading="saving" @click="submit">创建分享</UiButton>
       </template>
-    </el-dialog>
+    </UiDialog>
   </div>
 </template>
-
-<style scoped>
-.share-help { margin:0;color:#64796d;font-size:13px;line-height:1.8; }
-.share-mobile-list { display:none; }
-.share-mobile-card { padding:16px;border:1px solid #dfe8e2;border-radius:14px;background:#fff;min-width:0; }
-.share-card-heading { display:flex;align-items:center;justify-content:space-between;gap:12px; }
-.share-card-heading h2 { margin:0;font-size:16px;overflow-wrap:anywhere; }
-.share-card-access,.share-card-note { font-size:12px;color:#64796d;line-height:1.7;overflow-wrap:anywhere; }
-.share-card-url { display:block;padding:10px 12px;background:#f5f8f6;border-radius:8px;font-size:12px;overflow-wrap:anywhere;color:#127565; }
-.share-card-actions { display:flex;gap:8px;margin-top:14px; }
-.share-card-actions :deep(.el-button) { flex:1;margin:0; }
-@media(max-width:760px) { .share-mobile-list { display:grid;gap:12px; }.share-desktop-table { display:none; } }
-.admin-page {
-  display: grid;
-  gap: 16px;
-}
-
-.admin-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-</style>

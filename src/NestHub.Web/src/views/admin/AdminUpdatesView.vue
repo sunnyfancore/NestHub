@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { AlertTriangle, Check, Clock3, Copy, Download, ExternalLink, Loader2, RefreshCw, Save, Wifi } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiInput } from '@/components/ui'
+import { confirmDialog, toast } from '@/composables/useFeedback'
+import { copyText } from '@/lib/utils'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/api/http'
 
 interface UpdateStatus {
@@ -28,6 +31,7 @@ async function loadNetwork() {
   try { network.value = (await http.get('/system-updates/network')).data; networkReady.value = true }
   catch { networkError.value = true; networkMessage.value = '下载设置读取失败，请刷新重试。' }
 }
+// test 为 true 时只测试连接，保存成功后强制刷新版本信息。
 async function configureNetwork(test: boolean) {
   if (networkBusy.value || !networkReady.value) return
   networkBusy.value = true; networkMessage.value = ''; networkError.value = false
@@ -101,7 +105,7 @@ function consume(result: UpdateStatus) {
     if (result.updateState === 'success') {
       info.value!.hasUpdate = info.value!.currentRevision !== info.value!.latestRevision
       hint.value = '更新完成，请刷新页面使用新版。'
-      ElMessage.success('应用更新完成。')
+      toast.success('应用更新完成。')
     }
     return true
   }
@@ -166,8 +170,11 @@ async function poll() {
 }
 async function apply() {
   if (!info.value?.updateEnabled || !info.value.hasUpdate || updating.value || uncertain.value) return
-  try { await ElMessageBox.confirm('更新期间应用会短暂重启，数据库与上传文件保留。建议先完成数据备份。', '更新到最新版', { confirmButtonText: '开始更新', cancelButtonText: '取消', type: 'warning' }) }
-  catch { return }
+  const confirmed = await confirmDialog({
+    title: '更新到最新版', message: '更新期间应用会短暂重启，数据库与上传文件保留。建议先完成数据备份。',
+    confirmText: '开始更新', variant: 'warning',
+  })
+  if (!confirmed || disposed) return
   baseline = info.value.updateStartedAt || info.value.updateTaskUpdatedAt || ''
   requestedAt = Date.now()
   updating.value = true
@@ -195,93 +202,144 @@ async function apply() {
 }
 onMounted(() => { void check(); void loadNetwork() })
 onBeforeUnmount(() => { disposed = true; if (timer) clearTimeout(timer); clearInterval(elapsedTimer) })
-</script>
 
-<template>
-  <div class="updates-page">
-    <section class="update-card">
-      <div class="update-heading"><div><span class="update-eyebrow">版本与维护</span><h2>应用更新</h2><p>查看版本、跟踪更新进度，保持导航稳定运行。</p></div><span class="update-status" :class="{ 'is-running': updating, 'is-error': failed, 'is-complete': completed }">{{ statusTitle }}</span></div>
-      <el-alert v-if="checkError" :title="checkError" type="warning" :closable="false" show-icon />
-      <div class="version-grid">
-        <div><span>当前版本</span><strong>{{ revision(info?.currentRevision) }}</strong></div>
-        <div><span>最新版本</span><strong>{{ info?.latestRevision ? revision(info.latestRevision) : '待检查' }}</strong></div>
-      </div>
-      <p v-if="info?.publishedAt" class="published">最近发布：{{ new Date(info.publishedAt).toLocaleString('zh-CN') }}</p>
-      <el-alert v-if="info && !info.updateEnabled" title="后台更新尚未启用" type="warning" :closable="false" show-icon
-        :description="info.disabledReason || '当前运行容器缺少更新配置。请按下方说明补齐 Compose 并重新创建容器，单独下载应用包不会启用此功能。'" />
-      <div class="update-actions">
-        <el-button :loading="checking" :disabled="updating" @click="check(true)">检查更新</el-button>
-        <el-button type="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking" @click="apply">{{ info && !info.updateEnabled ? '需先配置更新服务' : updating ? '更新中' : '更新到最新版' }}</el-button>
-        <el-button v-if="uncertain" @click="resume">继续查看进度</el-button>
-        <el-button v-if="hint === '更新完成，请刷新页面使用新版。'" @click="reloadPage">刷新页面</el-button>
-      </div>
-      <div v-if="updating || uncertain || localFailure || info?.updateState" class="update-progress" role="status" aria-live="polite">
-        <div class="progress-caption">{{ updating ? '当前更新任务' : '最近一次更新' }}</div>
-        <ol class="update-stages"><li v-for="(label, index) in stageNames" :key="label" :class="{ active: updating && stage === index, done: stage > index, failed: failed && stage === index }">{{ label }}</li></ol>
-        <p v-if="startedAt">已用时 {{ Math.floor(elapsed / 60) }} 分 {{ elapsed % 60 }} 秒<span v-if="info?.updateState === 'pulling' && info.downloadedBytes"> · 已下载 {{ size(info.downloadedBytes) }}<template v-if="info.totalBytes"> / 应用包总大小 {{ size(info.totalBytes) }}</template></span></p>
-        <p v-if="updating && elapsed > 60 && info?.updateState === 'pulling'">当前耗时在应用包下载，应用仍可正常访问；代理速度和应用包大小会影响下载时间。</p>
-        <p v-if="updating && info?.updateState === 'replacing'">正在重启应用，短暂断开属正常现象，恢复后继续获取进度。</p>
-      </div>
-      <p v-if="hint || info?.updateMessage" class="update-hint" :class="{ 'is-error': failed }" role="status">{{ hint || info?.updateMessage }}</p>
-      <p v-else-if="info && !info.hasUpdate">{{ info.currentRevision && info.currentRevision !== 'local' ? (info.latestRevision ? '当前无需更新。' : '应用包尚未发布，首次发布完成后即可检测更新。') : '本地构建请先使用正式 Docker 镜像。' }}</p>
-    </section>
-    <section class="setup-card network-card">
-      <h3>下载网络</h3>
-      <p>选择应用包下载通道，保存后立即生效，无需修改 Compose 或重启容器。</p>
-      <fieldset :disabled="!networkReady || networkBusy || updating || uncertain">
-        <legend>应用包加速</legend>
-        <div class="network-presets"><button v-for="preset in networkPresets" :key="preset.label" type="button" :aria-pressed="network.mirrorUrl === preset.url" :class="{ selected: network.mirrorUrl === preset.url }" @click="network.mirrorUrl = preset.url">{{ preset.label }}</button></div>
-        <label for="update-mirror">自定义加速地址</label>
-        <input id="update-mirror" v-model="network.mirrorUrl" placeholder="https://加速服务地址，留空为直连" autocomplete="off" />
-        <small>预设为第三方附件加速服务，当前可用性请先测试；只加速清单和 ZIP，不代理 GitHub API。所有应用包仍校验 SHA-256。</small>
-        <label for="update-proxy">服务器网络代理（可选）</label>
-        <input id="update-proxy" v-model="network.proxyUrl" placeholder="http://192.168.1.10:7890 或 socks5://192.168.1.10:1080" autocomplete="off" />
-        <small>常用端口：Clash / Mihomo HTTP 7890、SOCKS5 7891，V2Ray SOCKS5 1080。需填写服务器能访问的实际代理 IP；容器内 127.0.0.1 指容器自身。留空使用服务器默认网络。</small>
-        <div class="update-actions"><el-button :loading="networkBusy" @click="configureNetwork(true)">测试连接</el-button><el-button type="primary" :loading="networkBusy" @click="configureNetwork(false)">保存下载设置</el-button></div>
-      </fieldset>
-      <p v-if="networkMessage" role="status" class="update-hint" :class="{ 'is-error': networkError }">{{ networkMessage }}</p>
-    </section>
-    <details class="setup-card" :open="!!info && !info.updateEnabled"><summary>部署配置与更新说明</summary>
-      <h3>首次启用后台更新</h3>
-      <p>后台下载应用包、校验并重启应用。数据库、上传文件和配置保持在挂载目录中，新版本启动失败会自动恢复旧版本。</p>
-      <pre>environment:
+const composeConfig = `environment:
   Updates__Enabled: "true"
   # 可选：访问 GitHub 的代理
   # Updates__ProxyUrl: http://代理地址:端口
 volumes:
-  - ./data/app:/app/AppData</pre>
-      <p>旧版首次需要更新一次基础镜像，安装应用启动器。之后日常更新无需 Docker socket、Watchtower 或额外更新容器。</p>
-      <p>下载网络可在上方设置并保存到 AppData/updates/network.json。页面保存的配置优先于环境变量，随数据挂载保留。</p>
-      <p>挂载目录需要允许容器用户（UID 1654）写入。应用版本保存在 AppData/updates，重建容器后仍会使用已更新版本。运行环境大版本升级时仍需更新基础镜像。</p>
-      <p><a href="https://github.com/sunnyfancore/NestHub/blob/main/docs/docker-deployment.md" target="_blank" rel="noopener noreferrer">查看完整部署说明</a></p>
+  - ./data/app:/app/AppData`
+async function copyConfig() {
+  if (await copyText(composeConfig)) toast.success('部署配置已复制。')
+  else toast.warning('复制失败，请手动复制配置。')
+}
+
+const statusVariant = computed(() => {
+  if (uncertain.value || disconnected.value || checkError.value) return 'warning'
+  if (failed.value) return 'danger'
+  if (updating.value || info.value?.hasUpdate) return 'accent'
+  if (completed.value || info.value?.latestRevision) return 'success'
+  return 'default'
+})
+const networkDisabled = computed(() => !networkReady.value || networkBusy.value || updating.value || uncertain.value)
+
+function stepStyle(index: number) {
+  if (stage.value === index && failed.value) return 'bg-[var(--ui-danger-soft)] text-[var(--ui-danger)]'
+  if (stage.value === index && (uncertain.value || disconnected.value)) return 'bg-[var(--ui-warning-soft)] text-[var(--ui-warning)]'
+  if (index < stage.value || info.value?.updateState === 'success') return 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
+  if (stage.value === index && updating.value) return 'bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]'
+  return 'bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]'
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-5xl space-y-5 text-sm text-[var(--ui-text)]">
+    <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">应用更新</h1>
+    <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs space-y-4 p-4 sm:p-6">
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base font-semibold">版本与维护</h2>
+        <UiBadge :variant="statusVariant" dot>{{ statusTitle }}</UiBadge>
+      </header>
+      <UiAlert v-if="checkError" :title="checkError" variant="warning" />
+      <div class="grid grid-cols-2 gap-3">
+        <div class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-4">
+          <p class="text-xs text-[var(--ui-text-muted)]">当前版本</p>
+          <p class="mt-1 font-mono text-lg font-semibold" :title="info?.currentRevision">{{ info ? revision(info.currentRevision) : '待检查' }}</p>
+        </div>
+        <div class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-4">
+          <p class="text-xs text-[var(--ui-text-muted)]">最新版本</p>
+          <p class="mt-1 font-mono text-lg font-semibold" :title="info?.latestRevision">{{ info?.latestRevision ? revision(info.latestRevision) : '待检查' }}</p>
+        </div>
+      </div>
+      <p v-if="info?.publishedAt" class="text-xs text-[var(--ui-text-muted)]">最近发布于 {{ new Date(info.publishedAt).toLocaleString('zh-CN') }}</p>
+      <UiAlert v-if="info && !info.updateEnabled" title="后台更新尚未启用" variant="warning"
+        :description="info.disabledReason || '当前运行容器缺少更新配置。请按下方说明补齐 Compose 并重新创建容器，单独下载应用包不会启用此功能。'" />
+      <div class="flex flex-wrap gap-2">
+        <UiButton :loading="checking" :disabled="updating" @click="check(true)"><RefreshCw v-if="!checking" class="size-4" />检查更新</UiButton>
+        <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking || networkBusy" @click="apply">
+          <Download v-if="!updating" class="size-4" />{{ info && !info.updateEnabled ? '需先配置更新服务' : updating ? '更新中' : '更新到最新版' }}
+        </UiButton>
+        <UiButton v-if="uncertain" @click="resume">继续查看进度</UiButton>
+        <UiButton v-if="hint === '更新完成，请刷新页面使用新版。'" @click="reloadPage">刷新页面</UiButton>
+      </div>
+      <div v-if="updating || uncertain || localFailure || info?.updateState" class="space-y-4 border-t border-[var(--ui-border)] pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-medium">{{ updating ? '当前更新任务' : '最近一次更新' }}</h3>
+          <div v-if="startedAt" class="flex flex-wrap items-center gap-2 text-xs text-[var(--ui-text-muted)] tabular-nums">
+            <Clock3 class="size-3.5" />已用时 {{ Math.floor(elapsed / 60) }} 分 {{ elapsed % 60 }} 秒
+            <span v-if="info?.updateState === 'pulling' && info.downloadedBytes != null">
+              已下载 {{ size(info.downloadedBytes) }}<template v-if="info.totalBytes"> / {{ size(info.totalBytes) }}</template>
+            </span>
+          </div>
+        </div>
+        <ol class="grid grid-cols-5 text-center text-xs text-[var(--ui-text-muted)]" aria-label="更新进度">
+          <li v-for="(label, index) in stageNames" :key="label" class="relative flex flex-col items-center gap-2" :aria-current="index === stage ? 'step' : undefined">
+            <span v-if="index" aria-hidden="true" class="absolute top-4 right-[calc(50%+1rem)] h-px w-[calc(100%-2rem)]"
+              :class="index <= stage ? 'bg-[var(--ui-accent)]' : 'bg-[var(--ui-border)]'" />
+            <span class="grid size-8 place-items-center rounded-full font-medium" :class="stepStyle(index)">
+              <AlertTriangle v-if="index === stage && (failed || uncertain || disconnected)" class="size-4" />
+              <Check v-else-if="index < stage || info?.updateState === 'success'" class="size-4" />
+              <Loader2 v-else-if="updating && index === stage" class="size-4 animate-spin" />
+              <template v-else>{{ index + 1 }}</template>
+            </span>
+            <span :class="{ 'font-semibold text-[var(--ui-text)]': index === stage }">{{ label }}</span>
+          </li>
+        </ol>
+        <p v-if="updating && elapsed > 60 && info?.updateState === 'pulling'" class="text-[var(--ui-text-muted)]">正在下载应用包，应用仍可正常访问。代理速度和应用包大小会影响下载时间。</p>
+        <p v-if="updating && info?.updateState === 'replacing'" class="text-[var(--ui-text-muted)]">正在重启应用，短暂断开属正常现象，恢复后继续获取进度。</p>
+      </div>
+      <UiAlert v-if="hint || info?.updateMessage" :title="hint || info?.updateMessage || ''"
+        :variant="failed ? 'danger' : uncertain || disconnected ? 'warning' : completed ? 'success' : 'info'" />
+      <p v-else-if="info && !info.hasUpdate" class="text-[var(--ui-text-muted)]">{{ info.currentRevision && info.currentRevision !== 'local' ? (info.latestRevision ? '当前无需更新。' : '应用包尚未发布，首次发布完成后即可检测更新。') : '本地构建请先使用正式 Docker 镜像。' }}</p>
+    </section>
+
+    <section class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs space-y-4 p-4 sm:p-6">
+      <header>
+        <h2 class="text-base font-semibold">下载网络</h2>
+        <p class="mt-1 text-[var(--ui-text-muted)]">选择应用包下载通道，保存后立即生效，无需修改 Compose 或重启容器。</p>
+      </header>
+      <fieldset :disabled="networkDisabled" class="min-w-0 space-y-4">
+        <legend class="mb-2 font-medium">应用包加速</legend>
+        <div class="flex flex-wrap gap-2">
+          <UiButton v-for="preset in networkPresets" :key="preset.label" size="sm" class="rounded-full"
+            :variant="network.mirrorUrl === preset.url ? 'primary' : 'outline'" :aria-pressed="network.mirrorUrl === preset.url"
+            @click="network.mirrorUrl = preset.url">{{ preset.label }}</UiButton>
+        </div>
+        <div class="space-y-2">
+          <label for="update-mirror" class="block font-medium">自定义加速地址</label>
+          <UiInput id="update-mirror" v-model="network.mirrorUrl" placeholder="https://加速服务地址，留空为直连" autocomplete="off" />
+          <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">第三方服务仅加速清单和 ZIP，不代理 GitHub API。请先测试可用性，所有应用包仍校验 SHA-256。</p>
+        </div>
+        <div class="space-y-2">
+          <label for="update-proxy" class="block font-medium">服务器网络代理（可选）</label>
+          <UiInput id="update-proxy" v-model="network.proxyUrl" placeholder="http://192.168.1.10:7890 或 socks5://192.168.1.10:1080" autocomplete="off" />
+          <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">Clash / Mihomo 常用 HTTP 7890、SOCKS5 7891，V2Ray 常用 SOCKS5 1080。请填写服务器能访问的代理 IP，容器内 127.0.0.1 指向容器自身。留空使用服务器默认网络。</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <UiButton :loading="networkBusy" @click="configureNetwork(true)"><Wifi v-if="!networkBusy" class="size-4" />测试连接</UiButton>
+          <UiButton variant="primary" :loading="networkBusy" @click="configureNetwork(false)"><Save v-if="!networkBusy" class="size-4" />保存下载设置</UiButton>
+        </div>
+      </fieldset>
+      <UiAlert v-if="networkMessage" :variant="networkError ? 'danger' : 'success'" :title="networkMessage" />
+    </section>
+
+    <details class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-4 sm:p-6" :open="!!info && !info.updateEnabled">
+      <summary class="cursor-pointer text-base font-semibold">部署配置与更新说明</summary>
+      <div class="mt-4 space-y-3 leading-relaxed text-[var(--ui-text-muted)] [overflow-wrap:anywhere]">
+        <h3 class="font-semibold text-[var(--ui-text)]">首次启用后台更新</h3>
+        <p>后台下载应用包、校验并重启应用。数据库、上传文件和配置保持在挂载目录中，新版本启动失败会自动恢复旧版本。</p>
+        <div class="rounded-xl bg-[var(--ui-subtle)] p-4">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span class="font-medium">Docker Compose</span>
+            <UiButton size="sm" @click="copyConfig"><Copy class="size-4" />复制配置</UiButton>
+          </div>
+          <pre class="overflow-x-auto text-xs leading-6 text-[var(--ui-text)]"><code>{{ composeConfig }}</code></pre>
+        </div>
+        <p>旧版首次需要更新一次基础镜像，安装应用启动器。之后日常更新无需 Docker socket、Watchtower 或额外更新容器。</p>
+        <p>上方下载网络设置保存在 AppData/updates/network.json，优先于环境变量，随数据挂载保留。</p>
+        <p>挂载目录需要允许容器用户（UID 1654）写入。应用版本保存在 AppData/updates，重建容器后仍会使用已更新版本。运行环境大版本升级时仍需更新基础镜像。</p>
+        <a class="inline-flex items-center gap-1 text-[var(--ui-accent)] hover:underline" href="https://github.com/sunnyfancore/NestHub/blob/main/docs/docker-deployment.md" target="_blank" rel="noopener noreferrer">查看完整部署说明<ExternalLink class="size-4" /></a>
+      </div>
     </details>
   </div>
 </template>
-
-<style scoped>
-.updates-page{display:grid;gap:20px;max-width:900px}
-.network-card h3{margin-top:0}.network-card fieldset{border:0;padding:0;margin:0;min-width:0}.network-card legend{font-size:13px;color:#36564b;margin-bottom:10px}.network-presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}.network-presets button{padding:9px 14px;background:#f6f9f7;color:#516461;border:1px solid #dfe8e5;border-radius:9px;cursor:pointer}.network-presets button.selected{background:#e0f2eb;color:#127565;border-color:#168575}.network-card label{display:block;margin:16px 0 8px;font-size:13px;color:#36564b}.network-card input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #dfe8e5;border-radius:9px;background:var(--el-bg-color);color:var(--el-text-color-primary);font:inherit;font-size:13px}.network-card input:focus-visible,.network-presets button:focus-visible{outline:2px solid #168575;outline-offset:2px}.network-card small{display:block;line-height:1.7;color:#68778c;font-size:12px;margin-top:8px}.network-card fieldset:disabled{opacity:.6}.network-presets button:disabled{cursor:default}
-.update-card,.setup-card{padding:30px;border:1px solid #e5e9ef;border-radius:18px;background:#fff}
-.update-card{background:radial-gradient(ellipse at 100% 0,#edf2ff,transparent 65%),#fff}
-.update-eyebrow{font-size:11px;letter-spacing:.18em;color:#687e9e}
-h2{margin:12px 0;font-size:26px;color:#243247}p{font-size:14px;color:#68778c;line-height:1.8}
-.version-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:28px 0 12px}
-.version-grid div{display:grid;gap:10px;padding:20px;background:#f4f6fa;border-radius:12px}
-.version-grid span{font-size:12px;color:#718096}.version-grid strong{font-size:22px;color:#2c3b51}
-.update-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}.update-actions :deep(.el-button){margin-left:0}
-.update-hint{color:#5265d8}h3{margin-top:0;color:#2c3b51}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:16px;background:#f4f6fa;border-radius:10px;color:#465670}
-@media(max-width:640px){.update-card,.setup-card{padding:20px}.version-grid{gap:10px}}
-.update-progress{margin-top:22px;padding:16px;background:#f4f6fa;border-radius:12px}
-.update-stages{display:flex;flex-wrap:wrap;gap:10px;list-style:none;margin:0;padding:0}
-.update-stages li{font-size:12px;padding:6px 10px;border-radius:8px;color:#66758a;background:#e9edf3}
-.update-stages .active{background:#e0e9ff;color:#304fa1;font-weight:600}.update-stages .done{background:#e2f3ed;color:#21705b}
-.progress-caption{font-size:12px;font-weight:600;color:#516461;margin-bottom:12px}.updates-page{max-width:1040px}.update-card{background:#fff;border-color:var(--el-border-color-light);box-shadow:0 4px 24px #25443205}
-.update-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}.update-heading h2{color:#263e3b;font-size:24px}.update-heading p{margin-bottom:0}
-.update-eyebrow{color:#57796e;letter-spacing:.08em}.update-status{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid #dfe8e5;border-radius:99px;background:#f5f8f7;color:#516461;font-size:12px;white-space:nowrap}
-.update-status::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.update-status.is-running{color:#127565;background:#edf7f4}.update-status.is-error{color:#a53d3d;background:#fff2f2;border-color:#efd4d4}.update-status.is-complete{color:#21705b;background:#eaf6ef}
-.version-grid strong{font-family:ui-monospace,Consolas,monospace;font-size:24px;color:#263e3b}.version-grid div{border:1px solid #e6eeea;background:#f8faf9}.published{font-size:12px}
-.update-progress{background:#f7faf8;border:1px solid #e2ece6}.update-stages{gap:8px}.update-stages li{flex:1;text-align:center;background:#edf2ef;white-space:nowrap}.update-stages .active{background:#e0f2eb;color:#127565}.update-stages .failed{color:#a53d3d;background:#fce8e8}
-.update-hint{padding:10px 12px;border-left:3px solid #168575;background:#f4f9f6;border-radius:0 8px 8px 0;color:#516461;font-size:13px;overflow-wrap:anywhere}.update-hint.is-error{border-color:#b44747;background:#fff5f5;color:#9c3838}
-.setup-card{padding:20px 24px}.setup-card summary{cursor:pointer;color:#36564b;font-size:14px;font-weight:600}.setup-card summary:focus-visible{outline:2px solid #168575;outline-offset:5px}.setup-card h3{margin-top:22px;font-size:15px}.setup-card pre{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:600px){.update-card{padding:20px 16px}.update-heading{flex-direction:column;gap:12px}.update-heading h2{font-size:22px}.version-grid{gap:10px;margin-top:22px}.version-grid div{padding:14px 12px}.version-grid strong{font-size:20px}.update-stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.update-actions{gap:8px}.update-actions .el-button{margin-left:0}.setup-card{padding:16px}.update-heading p{font-size:13px}}
-</style>

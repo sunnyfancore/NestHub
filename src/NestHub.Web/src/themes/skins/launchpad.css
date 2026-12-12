@@ -1,0 +1,147 @@
+/* launchpad · 起始页: calm start page, hero search and app-style icon tiles. */
+@layer nh.theme {
+  :root[data-portal-theme="launchpad"] {
+    --nh-content-max: 1160px;
+    --nh-icon-box: 52px;
+    --nh-icon-img: 30px;
+    --nh-card-pad: 18px 10px 14px;
+    --nh-grid-gap: 16px;
+  }
+
+  @media (min-width: 1161px) {
+    :root[data-portal-theme="launchpad"] .portal-page {
+      --nh-grid-template: repeat(auto-fill, minmax(124px, 1fr));
+    }
+
+    :root[data-portal-theme="launchpad"] .portal-searchbar {
+      height: auto;
+      padding-block: 40px 28px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    :root[data-portal-theme="launchpad"] .portal-page {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-card-pad: 14px 6px 12px;
+      --nh-icon-box: 46px;
+    }
+  }
+
+  @media (max-width: 360px) {
+    :root[data-portal-theme="launchpad"] .portal-page {
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  :root[data-portal-theme="launchpad"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 50%;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-sidebar__link {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-sidebar__link::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-sidebar__link-icon {
+    border-radius: 50%;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-searchbar__inner {
+    width: min(720px, 100%);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-search-shell {
+    height: 56px;
+    border-color: transparent;
+    background: var(--nh-surface-raised);
+    box-shadow: 0 10px 32px color-mix(in srgb, var(--nh-accent) 12%, transparent), var(--nh-shadow-1);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-search-engine-btn {
+    padding-left: 22px;
+    border-right-color: transparent;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-search-submit {
+    width: 56px;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-content {
+    gap: 30px;
+  }
+
+  /* Transparent sections keep an invisible gutter so paint containment never clips shadows or focus rings. */
+  :root[data-portal-theme="launchpad"] .portal-section {
+    margin: -8px -10px -22px;
+    padding: 8px 10px 22px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-section__head {
+    justify-content: center;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-section__title h2 {
+    color: var(--nh-text-secondary);
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-child-tabs {
+    justify-content: center;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-child-tab {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--nh-card) 70%, transparent);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__main {
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    text-align: center;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__icon {
+    border-radius: 16px;
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-2);
+    font-size: 22px;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__copy {
+    width: 100%;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__copy strong {
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-card__copy p {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="launchpad"] .portal-card:hover {
+      border-color: transparent;
+      background: var(--nh-card);
+      transform: translateY(-3px);
+    }
+
+    :root[data-portal-theme="launchpad"] .portal-card:hover .portal-card__icon {
+      transform: translateY(-1px) scale(1.06);
+    }
+  }
+}

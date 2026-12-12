@@ -1,0 +1,165 @@
+/*
+ * NestHub design token contract (--nh-*).
+ * :root holds the default2 light palette; tokens/palettes.css overrides colours per theme,
+ * theme skins override shape/layout tokens. Every colour pair below meets WCAG AA:
+ *   --nh-text / --nh-text-secondary / --nh-text-muted on --nh-surface, --nh-card, --nh-bg  >= 4.5:1
+ *   --nh-accent-ink on --nh-surface, --nh-card, --nh-accent-soft                          >= 4.5:1
+ *   --nh-text-on-accent on --nh-accent                                                    >= 4.5:1
+ *   --nh-sidebar-text / -muted on --nh-sidebar-bg, -active-text on -active-bg             >= 4.5:1
+ */
+@layer nh.tokens {
+  :root,
+  .theme-preview {
+    color-scheme: light;
+
+    /* Canvas & surfaces */
+    --nh-bg: #f6f7f9;
+    --nh-bg-image: none;
+    --nh-bg-size: auto;
+    --nh-header-bg: var(--nh-bg);
+    --nh-surface: #ffffff;
+    --nh-surface-raised: #ffffff;
+    --nh-surface-sunken: #f1f3f7;
+    --nh-card: #f8f9fb;
+    --nh-card-hover: #ffffff;
+    --nh-overlay: rgb(12 17 31 / 0.45);
+
+    /* Text */
+    --nh-text: #12192d;
+    --nh-text-secondary: #3d4659;
+    --nh-text-muted: #5b6477;
+
+    /* Lines */
+    --nh-border: #e3e7ee;
+    --nh-border-strong: #cdd3de;
+
+    /* Accent (fill) / accent-ink (text) / text-on-accent */
+    --nh-accent: #2946a6;
+    --nh-accent-2: #5a6fd0;
+    --nh-accent-hover: #213a8c;
+    --nh-accent-soft: #edf1fc;
+    --nh-accent-ink: #2946a6;
+    --nh-text-on-accent: #ffffff;
+    --nh-focus: #2946a6;
+
+    /* Status */
+    --nh-danger: #c0303d;
+    --nh-danger-soft: #fdeced;
+    --nh-success: #1b7549;
+    --nh-warning: #8f5f00;
+
+    /* Navigation */
+    --nh-sidebar-bg: #ffffff;
+    --nh-sidebar-text: #3d4659;
+    --nh-sidebar-muted: #5b6477;
+    --nh-sidebar-hover: #f1f3f8;
+    --nh-sidebar-active-bg: #edf1fc;
+    --nh-sidebar-active-text: #2946a6;
+    --nh-sidebar-border: #e3e7ee;
+
+    /* Elevation */
+    --nh-shadow-1: 0 1px 2px rgb(18 25 45 / 0.05);
+    --nh-shadow-2: 0 4px 14px rgb(18 25 45 / 0.07);
+    --nh-shadow-3: 0 14px 36px rgb(18 25 45 / 0.14), 0 2px 6px rgb(18 25 45 / 0.06);
+
+    /* Shape */
+    --nh-radius-xs: 4px;
+    --nh-radius-sm: 8px;
+    --nh-radius-md: 10px;
+    --nh-radius-lg: 14px;
+    --nh-radius-xl: 20px;
+    --nh-radius-pill: 999px;
+    --nh-radius-card: 10px;
+    --nh-radius-section: 14px;
+    --nh-radius-control: 12px;
+
+    /* Typography */
+    --nh-font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI Variable", "Segoe UI", -apple-system, system-ui, sans-serif;
+    --nh-font-display: var(--nh-font-sans);
+    --nh-font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+
+    /* Motion */
+    --nh-dur-fast: 120ms;
+    --nh-dur-base: 180ms;
+    --nh-dur-slow: 260ms;
+    --nh-ease: cubic-bezier(0.2, 0, 0, 1);
+    --nh-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* Decoration */
+    --nh-particle-glyph: "✦";
+    --nh-particle-color: var(--nh-accent);
+
+    /* Layout */
+    --nh-sidebar-width: 220px;
+    --nh-rail-width: 84px;
+    --nh-header-height: 72px;
+    --nh-content-max: 1320px;
+    --nh-content-pad: 28px;
+    --nh-section-pad: 20px 22px 22px;
+    --nh-grid-min: 210px;
+    --nh-grid-gap: 12px;
+    --nh-card-pad: 10px 14px;
+    --nh-card-min-height: 60px;
+    --nh-icon-box: 38px;
+    --nh-icon-img: 22px;
+
+    /* Legacy aliases (--p-*) for components not yet migrated. */
+    --p-bg: var(--nh-bg);
+    --p-panel: var(--nh-surface-raised);
+    --p-card: var(--nh-card);
+    --p-ink: var(--nh-text);
+    --p-muted: var(--nh-text-muted);
+    --p-line: var(--nh-border);
+    --p-accent: var(--nh-accent-ink);
+    --p-soft: var(--nh-accent-soft);
+    --p-hover: var(--nh-card-hover);
+    --p-sidebar: var(--nh-sidebar-bg);
+    --p-side-ink: var(--nh-sidebar-text);
+    --p-side-muted: var(--nh-sidebar-muted);
+    --p-selected: var(--nh-sidebar-active-bg);
+    --p-selected-ink: var(--nh-sidebar-active-text);
+    --p-shadow: var(--nh-shadow-1);
+    --p-radius: var(--nh-radius-section);
+    --text-muted: var(--nh-text-muted);
+    --text-main: var(--nh-text);
+  }
+
+  /* Unthemed surfaces (share, auth) in dark mode: default2 dark. Admin always stays light. */
+  html.dark:root:where(:not([data-surface="admin"]):not([data-admin-workspace])) {
+    color-scheme: dark;
+    --nh-bg: #10141d;
+    --nh-surface: #171c27;
+    --nh-surface-raised: #1d2330;
+    --nh-surface-sunken: #131822;
+    --nh-card: #1c2230;
+    --nh-card-hover: #232a3a;
+    --nh-text: #e6ebf5;
+    --nh-text-secondary: #c3cad8;
+    --nh-text-muted: #9aa4b6;
+    --nh-border: #2a3243;
+    --nh-border-strong: #3a4459;
+    --nh-accent: #a4b9ff;
+    --nh-accent-2: #7f95e8;
+    --nh-accent-hover: #bccbff;
+    --nh-accent-soft: #232d4a;
+    --nh-accent-ink: #a4b9ff;
+    --nh-text-on-accent: #10183a;
+    --nh-focus: #a4b9ff;
+    --nh-sidebar-bg: #151a24;
+    --nh-sidebar-text: #c3cad8;
+    --nh-sidebar-muted: #9aa4b6;
+    --nh-sidebar-hover: #1f2633;
+    --nh-sidebar-active-bg: #232d4a;
+    --nh-sidebar-active-text: #bccbff;
+    --nh-sidebar-border: #232a38;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root,
+    .theme-preview {
+      --nh-dur-fast: 0ms;
+      --nh-dur-base: 0ms;
+      --nh-dur-slow: 0ms;
+    }
+  }
+}

@@ -1,0 +1,149 @@
+/*
+ * Decorative layers. GPU-composited: only transform and opacity animate; nothing here
+ * receives pointer events. Skins pick glyphs/colours via --nh-particle-glyph / --nh-particle-color
+ * and may swap animation names (e.g. rise instead of fall).
+ */
+@layer nh.components {
+  /* ── Falling / rising particles ── */
+  .theme-particles {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    color: var(--nh-particle-color);
+    pointer-events: none;
+    contain: strict;
+  }
+
+  .theme-particles__trail {
+    position: absolute;
+    top: -30px;
+    will-change: transform, opacity;
+    animation: nh-particle-fall var(--particle-time, 14s) var(--particle-delay, 0s) linear infinite;
+  }
+
+  .theme-particles__glyph {
+    display: block;
+    font-size: var(--particle-size, 12px);
+    line-height: 1;
+    animation: nh-twinkle 3.8s var(--particle-delay, 0s) ease-in-out infinite;
+  }
+
+  /* Glyph may come from markup or, when the span is empty, from the active theme. */
+  .theme-particles__glyph:empty::before {
+    content: var(--nh-particle-glyph);
+  }
+
+  /* ── Sakura starfall ── */
+  .sakura-starfall {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+  }
+
+  .sakura-starfall__trail {
+    position: absolute;
+    top: -32px;
+    will-change: transform, opacity;
+    animation: nh-starfall var(--fall-time, 15s) var(--fall-delay, 0s) linear infinite;
+  }
+
+  .sakura-starfall__star {
+    display: block;
+    color: var(--nh-particle-color);
+    font-size: var(--star-size, 12px);
+    line-height: 1;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--nh-particle-color) 55%, transparent);
+    animation: nh-twinkle var(--twinkle-time, 3.6s) var(--fall-delay, 0s) ease-in-out infinite;
+  }
+
+  .sakura-starfall__trail:nth-child(3n) .sakura-starfall__star {
+    color: var(--nh-accent-2);
+  }
+
+  /* ── Ambient light (inside .portal-main, behind content) ── */
+  .theme-ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+  }
+
+  .theme-ambient span {
+    position: absolute;
+    top: 12vh;
+    right: -140px;
+    width: min(36vw, 520px);
+    height: min(36vw, 520px);
+    min-width: 240px;
+    min-height: 240px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent) 16%, transparent), transparent);
+    will-change: transform, opacity;
+    animation: nh-soft-flow 16s ease-in-out infinite alternate;
+  }
+
+  .theme-ambient span + span {
+    top: auto;
+    right: auto;
+    bottom: -160px;
+    left: 8vw;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent-2) 14%, transparent), transparent);
+    animation-delay: -8s;
+    animation-direction: alternate-reverse;
+  }
+
+  @media (max-width: 760px) {
+    .theme-particles__trail:nth-child(n + 7),
+    .sakura-starfall__trail:nth-child(n + 9),
+    .theme-ambient span + span {
+      display: none;
+    }
+  }
+
+  @keyframes nh-particle-fall {
+    0% { opacity: 0; transform: translate3d(0, -30px, 0) rotate(0deg); }
+    12%, 80% { opacity: 0.4; }
+    100% { opacity: 0; transform: translate3d(var(--particle-drift, 40px), calc(100vh + 60px), 0) rotate(100deg); }
+  }
+
+  @keyframes nh-particle-rise {
+    0% { opacity: 0; transform: translate3d(0, calc(100vh + 30px), 0); }
+    12%, 80% { opacity: 0.4; }
+    100% { opacity: 0; transform: translate3d(var(--particle-drift, 40px), -60px, 0); }
+  }
+
+  @keyframes nh-starfall {
+    0% { opacity: 0; transform: translate3d(0, -32px, 0) rotate(-20deg); }
+    12% { opacity: 0.55; }
+    48% { opacity: 0.45; transform: translate3d(calc(var(--star-drift, 30px) * 0.3), 48vh, 0) rotate(55deg); }
+    82% { opacity: 0.55; }
+    100% { opacity: 0; transform: translate3d(var(--star-drift, 30px), calc(100vh + 64px), 0) rotate(150deg); }
+  }
+
+  @keyframes nh-twinkle {
+    0%, 100% { opacity: 0.5; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+
+  @keyframes nh-sway {
+    0%, 100% { opacity: 0.65; transform: translateX(-6px) scale(0.85); }
+    50% { opacity: 1; transform: translateX(6px) scale(1.1); }
+  }
+
+  @keyframes nh-soft-flow {
+    from { opacity: 0.45; transform: translate3d(0, -20px, 0) scale(0.85); }
+    to { opacity: 1; transform: translate3d(-80px, 70px, 0) scale(1.15); }
+  }
+
+  @keyframes nh-scan {
+    0% { opacity: 0; transform: translate3d(0, -120px, 0); }
+    12%, 70% { opacity: 0.7; }
+    100% { opacity: 0; transform: translate3d(0, calc(100vh + 120px), 0); }
+  }
+}

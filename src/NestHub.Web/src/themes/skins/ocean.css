@@ -1,0 +1,85 @@
+/* ocean · 海洋: deep-navy navigation, pill controls, tide light and rising bubbles. */
+@layer nh.theme {
+  :root[data-portal-theme="ocean"] {
+    --nh-grid-min: 220px;
+    --nh-icon-box: 40px;
+    --nh-icon-img: 24px;
+    --nh-particle-color: var(--nh-accent-2);
+  }
+
+  :root[data-portal-theme="ocean"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 50%;
+    background: linear-gradient(140deg, color-mix(in srgb, var(--nh-accent) 75%, var(--nh-accent-2)), var(--nh-accent));
+  }
+
+  :root[data-portal-theme="ocean"] .portal-sidebar__link {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-sidebar__link::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="ocean"] .portal-sidebar__link.is-active {
+    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 24%, transparent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-sidebar__link-icon {
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.06);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-sidebar__child-link {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-search-shell {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-search-engine-btn {
+    border-radius: var(--nh-radius-pill) 0 0 var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-search-submit {
+    border-radius: 0 var(--nh-radius-pill) var(--nh-radius-pill) 0;
+  }
+
+  :root[data-portal-theme="ocean"] .portal-section__title h2 {
+    padding-bottom: 4px;
+    background: linear-gradient(90deg, var(--nh-accent-2), var(--nh-accent)) no-repeat 0 100% / 28px 3px;
+  }
+
+  :root[data-portal-theme="ocean"] .portal-child-tab {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-card__icon {
+    border-radius: 50%;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="ocean"] .portal-card:hover {
+      box-shadow: 0 10px 24px color-mix(in srgb, var(--nh-accent) 14%, transparent);
+      transform: translateY(-3px);
+    }
+  }
+
+  /* Bubbles rise and sway instead of falling. */
+  :root[data-portal-theme="ocean"] .theme-particles__trail {
+    animation-name: nh-particle-rise;
+  }
+
+  :root[data-portal-theme="ocean"] .theme-particles__glyph {
+    animation-name: nh-sway;
+    animation-duration: 4s;
+  }
+
+  :root[data-portal-theme="ocean"] .theme-ambient span {
+    width: min(55vw, 760px);
+    height: min(55vw, 760px);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent-2) 22%, transparent), transparent);
+    animation-duration: 18s;
+  }
+}

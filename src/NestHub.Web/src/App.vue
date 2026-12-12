@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { defineAsyncComponent } from 'vue'
+import { useFeedbackState } from '@/composables/useFeedback'
+
+const UiToaster = defineAsyncComponent(() => import('@/components/ui/UiToaster.vue'))
+const { toasts, confirmState } = useFeedbackState()
 </script>
 
 <template>
-  <el-config-provider :locale="zhCn">
-    <RouterView />
-  </el-config-provider>
+  <RouterView />
+  <UiToaster v-if="toasts.length > 0 || confirmState.open" />
 </template>

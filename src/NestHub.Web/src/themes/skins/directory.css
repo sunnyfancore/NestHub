@@ -1,0 +1,116 @@
+/* directory · 网址簿: dense classic link directory, ruled headings, text-first links. */
+@layer nh.theme {
+  :root[data-portal-theme="directory"] {
+    --nh-sidebar-width: 208px;
+    --nh-content-max: 1400px;
+    --nh-content-pad: 24px;
+    --nh-section-pad: 16px 18px 14px;
+    --nh-grid-min: 156px;
+    --nh-grid-gap: 2px 14px;
+    --nh-card-pad: 7px 8px;
+    --nh-card-min-height: 38px;
+    --nh-icon-box: 22px;
+    --nh-icon-img: 16px;
+  }
+
+  :root[data-portal-theme="directory"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 4px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-sidebar__link {
+    min-height: 40px;
+    margin-bottom: 1px;
+    border-radius: 3px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-sidebar__link-icon {
+    width: 20px;
+    font-size: 12px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-sidebar__link::before {
+    left: 0;
+    border-radius: 0;
+  }
+
+  :root[data-portal-theme="directory"] .portal-search-shell {
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="directory"] .portal-content {
+    gap: 14px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-section {
+    box-shadow: none;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-section__head {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    background:
+      linear-gradient(var(--nh-accent), var(--nh-accent)) no-repeat 0 100% / 40px 2px,
+      linear-gradient(var(--nh-border), var(--nh-border)) no-repeat 0 100% / 100% 2px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-section__title h2 {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  :root[data-portal-theme="directory"] .portal-child-tabs {
+    margin-bottom: 10px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-child-tab {
+    min-height: 30px;
+    padding: 4px 10px;
+    border-color: transparent;
+    font-size: 13px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-card {
+    gap: 8px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  :root[data-portal-theme="directory"] .portal-card__main {
+    gap: 8px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-card__icon {
+    background: transparent;
+    font-size: 13px;
+  }
+
+  :root[data-portal-theme="directory"] .portal-card__copy strong {
+    color: var(--nh-accent-ink);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+
+  :root[data-portal-theme="directory"] .portal-card__copy p {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="directory"] .portal-card:hover {
+      border-color: transparent;
+      background: var(--nh-surface-sunken);
+      box-shadow: none;
+      transform: none;
+    }
+
+    :root[data-portal-theme="directory"] .portal-card:hover .portal-card__copy strong {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    :root[data-portal-theme="directory"] .portal-card:hover .portal-card__icon {
+      transform: none;
+    }
+  }
+}

@@ -1,0 +1,147 @@
+/* Category sections, child tabs, link grid and empty/error feedback. */
+@layer nh.components {
+  .portal-section {
+    position: relative;
+    padding: var(--nh-section-pad);
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-section);
+    background: var(--nh-surface);
+    box-shadow: var(--nh-shadow-1);
+    scroll-margin-top: calc(var(--nh-header-height) + 16px);
+    /* Skip layout/paint for off-screen sections on very long portals. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 240px;
+  }
+
+  .portal-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .portal-section__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 28px;
+  }
+
+  .portal-section__drag {
+    flex: 1;
+    min-width: 0;
+    cursor: grab;
+  }
+
+  .portal-section__title h2 {
+    margin: 0;
+    color: var(--nh-text);
+    font-family: var(--nh-font-display);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Child category tabs ── */
+  .portal-child-tabs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 16px;
+    padding: 2px 0 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .portal-child-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-child-tab {
+    flex-shrink: 0;
+    max-width: 240px;
+    min-height: 36px;
+    padding: 7px 14px;
+    overflow: hidden;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-sm);
+    background: transparent;
+    color: var(--nh-text-muted);
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-child-tab:hover {
+    background: var(--nh-surface-sunken);
+    color: var(--nh-text);
+  }
+
+  .portal-child-tab.is-active {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 32%, transparent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-weight: 650;
+  }
+
+  .portal-child-tab:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  /* ── Link grid (column template is token driven, see responsive.css) ── */
+  .portal-grid {
+    display: grid;
+    grid-template-columns: var(--nh-grid-template, repeat(auto-fill, minmax(min(var(--nh-grid-min), 100%), 1fr)));
+    gap: var(--nh-grid-gap);
+  }
+
+  /* ── Feedback (error / empty) ── */
+  .portal-feedback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 240px;
+    padding: 32px 20px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-section);
+    background: var(--nh-surface);
+    color: var(--nh-text);
+    text-align: center;
+  }
+
+  .portal-feedback :is(h2, p, strong) {
+    margin: 0;
+  }
+
+  .portal-feedback h2 {
+    font-family: var(--nh-font-display);
+    font-size: 18px;
+  }
+
+  .portal-feedback p {
+    max-width: 420px;
+    color: var(--nh-text-muted);
+    font-size: 13px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+
+  .portal-feedback > :is(.el-icon, .ui-icon, .portal-feedback__icon) {
+    color: var(--nh-accent-ink);
+    font-size: 32px;
+  }
+}

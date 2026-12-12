@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ArrowLeft, Compass, Lock, Mail } from 'lucide-vue-next'
+import { UiButton, UiInput } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -14,14 +16,18 @@ const loginForm = ref({
 })
 
 async function submit() {
+  if (loading.value) return
+  if (!loginForm.value.email.trim() || !loginForm.value.password) {
+    toast.warning('请填写邮箱和密码。')
+    return
+  }
   loading.value = true
-
   try {
     await authStore.login(loginForm.value)
-    ElMessage.success('欢迎回来。')
+    toast.success('欢迎回来。')
     await router.push('/')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '请求失败，请稍后重试。')
+    toast.error(error?.response?.data?.message || '请求失败，请稍后重试。')
   } finally {
     loading.value = false
   }
@@ -29,142 +35,86 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-shell">
-    <section class="auth-copy">
-      <span class="auth-badge">
-        <span class="brand-dot" />
-        NestHub 导航门户
-      </span>
-      <h1>把导航站当成首页，而不是只做一个书签表。</h1>
-      <p>
-        登录后可以管理您的导航分类和链接，打造属于自己的导航门户。
-      </p>
+  <main class="min-h-dvh bg-[var(--ui-canvas)] text-[var(--ui-text)] grid lg:grid-cols-[1.1fr_0.9fr]">
+    <section class="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16">
+      <div class="max-w-xl">
+        <div
+          class="inline-flex items-center gap-2 rounded-full border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ui-accent)] shadow-2xs"
+        >
+          <Compass class="size-3.5" />
+          <span>NestHub 导航门户</span>
+        </div>
+        <h1 class="mt-6 text-3xl font-bold tracking-tight sm:text-5xl leading-[1.12]">
+          把导航站当成首页，<br class="hidden sm:inline" />而不是只做一个书签表。
+        </h1>
+        <p class="mt-5 text-base leading-relaxed text-[var(--ui-text-muted)]">
+          登录后即可管理你的分类、链接、主题外观与同步书签，打造专属的高效起始页。
+        </p>
+      </div>
     </section>
 
-    <section class="auth-panel panel-card">
-      <div class="auth-panel__header">
-        <div>
-          <h2>登录</h2>
-          <p>使用已有账号进入导航站。</p>
+    <section class="flex items-center justify-center p-6 sm:p-10">
+      <div
+        class="w-full max-w-md rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-7 sm:p-8 shadow-sm"
+      >
+        <div class="mb-6">
+          <h2 class="m-0 text-2xl font-bold tracking-tight">登录账号</h2>
+          <p class="m-0 mt-1.5 text-sm text-[var(--ui-text-muted)]">使用已有邮箱和密码进入导航站。</p>
+        </div>
+
+        <form class="space-y-4" @submit.prevent="submit">
+          <div class="space-y-1.5">
+            <label for="login-email" class="block text-[13px] font-medium text-[var(--ui-text)]">邮箱</label>
+            <UiInput
+              id="login-email"
+              v-model="loginForm.email"
+              type="email"
+              autocomplete="email"
+              placeholder="name@example.com"
+            >
+              <template #prefix><Mail class="size-4" /></template>
+            </UiInput>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label for="login-password" class="block text-[13px] font-medium text-[var(--ui-text)]">密码</label>
+              <button
+                type="button"
+                class="text-xs font-medium text-[var(--ui-accent)] hover:underline cursor-pointer"
+                @click="router.push('/reset-password')"
+              >
+                忘记密码？
+              </button>
+            </div>
+            <UiInput
+              id="login-password"
+              v-model="loginForm.password"
+              type="password"
+              show-password
+              autocomplete="current-password"
+              placeholder="请输入密码"
+            >
+              <template #prefix><Lock class="size-4" /></template>
+            </UiInput>
+          </div>
+
+          <UiButton type="submit" variant="primary" size="lg" class="w-full mt-2" :loading="loading">
+            登录
+          </UiButton>
+        </form>
+
+        <div class="mt-6 border-t border-[var(--ui-border)] pt-4 flex justify-center">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 text-[13px] text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] transition-colors cursor-pointer"
+            @click="router.push('/')"
+          >
+            <ArrowLeft class="size-3.5" />
+            <span>返回门户首页</span>
+          </button>
         </div>
       </div>
-
-      <el-form label-position="top" class="auth-form" @submit.prevent="submit">
-        <el-form-item label="邮箱">
-          <el-input v-model="loginForm.email" @keyup.enter="submit" />
-        </el-form-item>
-        <el-form-item label="密码">
-          <el-input v-model="loginForm.password" type="password" show-password @keyup.enter="submit" />
-        </el-form-item>
-
-        <el-button type="primary" class="auth-submit" :loading="loading" @click="submit">
-          登录
-        </el-button>
-
-        <div class="auth-links">
-          <el-button text @click="router.push('/reset-password')">忘记密码？</el-button>
-          <el-button text @click="router.push('/')">返回门户首页</el-button>
-        </div>
-      </el-form>
     </section>
-  </div>
+  </main>
 </template>
-
-<style scoped>
-.auth-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  align-items: stretch;
-}
-
-.auth-copy {
-  padding: 64px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.auth-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: rgba(91, 154, 255, 0.12);
-  color: #5b9aff;
-  font-weight: 700;
-}
-
-.auth-copy h1 {
-  margin: 24px 0 0;
-  font-size: clamp(36px, 4vw, 62px);
-  line-height: 1.02;
-  letter-spacing: -0.05em;
-}
-
-.auth-copy p {
-  margin: 20px 0 0;
-  max-width: 640px;
-  color: var(--text-muted);
-  font-size: 18px;
-}
-
-.auth-panel {
-  margin: 24px;
-  padding: 32px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.auth-panel__header {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: start;
-  margin-bottom: 24px;
-}
-
-.auth-panel__header h2 {
-  margin: 0;
-  font-size: 28px;
-}
-
-.auth-panel__header p {
-  margin: 8px 0 0;
-  color: var(--text-muted);
-}
-
-.auth-form {
-  display: grid;
-  gap: 8px;
-}
-
-.auth-submit {
-  width: 100%;
-  height: 48px;
-}
-
-.auth-links {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-@media (max-width: 960px) {
-  .auth-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-copy {
-    padding: 32px 24px 8px;
-  }
-
-  .auth-panel {
-    margin: 16px;
-    padding: 24px;
-  }
-}
-</style>

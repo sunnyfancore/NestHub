@@ -1,0 +1,182 @@
+/* Sticky search header: hamburger, engine selector, field, submit and view toggle. */
+@layer nh.components {
+  .portal-searchbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    height: var(--nh-header-height);
+    padding: 12px 28px;
+    /* Same canvas as .portal-page, viewport-anchored so gradients/grids continue seamlessly. */
+    background-color: var(--nh-header-bg);
+    background-image: var(--nh-bg-image);
+    background-size: var(--nh-bg-size, auto);
+    background-attachment: fixed;
+  }
+
+  .portal-hamburger {
+    display: none;
+    place-items: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-md);
+    background: var(--nh-surface-raised);
+    color: var(--nh-text-secondary);
+    font-size: 18px;
+  }
+
+  .portal-hamburger:hover {
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-searchbar__inner {
+    width: min(680px, 100%);
+    min-width: 0;
+  }
+
+  .portal-search-shell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 46px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-control);
+    background: var(--nh-surface);
+    box-shadow: var(--nh-shadow-1);
+    transition:
+      border-color var(--nh-dur-base) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-search-shell:focus-within {
+    border-color: var(--nh-accent-ink);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--nh-accent-ink) 18%, transparent),
+      var(--nh-shadow-2);
+  }
+
+  .portal-search-engine-btn {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 0 12px 0 16px;
+    border: 0;
+    border-right: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-control) 0 0 var(--nh-radius-control);
+    background: transparent;
+    color: var(--nh-accent-ink);
+    font-size: 14px;
+    font-weight: 650;
+    white-space: nowrap;
+    transition: background-color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-search-engine-btn:hover {
+    background: var(--nh-accent-soft);
+  }
+
+  .portal-search-field {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 14px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--nh-text);
+    font-size: 15px;
+  }
+
+  .portal-search-field::placeholder {
+    color: var(--nh-text-muted);
+    opacity: 1;
+  }
+
+  .portal-search-field:focus-visible {
+    outline: none;
+  }
+
+  .portal-search-submit {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 46px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0 var(--nh-radius-control) var(--nh-radius-control) 0;
+    background: transparent;
+    color: var(--nh-accent-ink);
+    font-size: 16px;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-search-submit:hover {
+    background: var(--nh-accent-soft);
+  }
+
+  :is(.portal-hamburger, .portal-search-engine-btn, .portal-search-submit):focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: -2px;
+  }
+
+  /* ── 我的视图 / 公共视图 ── */
+  .portal-viewbar {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: flex-end;
+  }
+
+  .portal-view-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 36px;
+    padding: 4px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-surface-raised);
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .portal-view-toggle span {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: var(--nh-radius-pill);
+    font-weight: 500;
+    line-height: 1.3;
+    transition:
+      background-color var(--nh-dur-base) var(--nh-ease),
+      color var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-view-toggle span.is-active {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-weight: 650;
+  }
+
+  .portal-view-toggle:hover span:not(.is-active) {
+    color: var(--nh-text);
+  }
+
+  .portal-view-toggle:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+}

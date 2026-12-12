@@ -1,0 +1,368 @@
+/*
+ * Theme palettes: 11 themes x light/dark colour tokens.
+ * Each block targets the live document (:root[data-portal-theme]) and admin previews
+ * (.theme-preview[data-portal-theme], .is-dark for the dark variant).
+ * neon / blackgold are dark-only: their single palette applies in both schemes.
+ * --nh-bg values must match ThemeDef.bg in src/themes/registry.ts (boot BG map).
+ */
+@layer nh.tokens {
+  /* Shared dark-scheme semantics; theme blocks below may refine them. */
+  html.dark:root[data-portal-theme],
+  html.dark:root:where(:not([data-surface="admin"]):not([data-admin-workspace])),
+  :root[data-portal-theme="neon"],
+  :root[data-portal-theme="blackgold"],
+  .theme-preview.is-dark[data-portal-theme],
+  .theme-preview[data-portal-theme="neon"],
+  .theme-preview[data-portal-theme="blackgold"] {
+    color-scheme: dark;
+    --nh-overlay: rgb(0 0 0 / 0.62);
+    --nh-danger: #ff8d94;
+    --nh-danger-soft: #3b1d22;
+    --nh-success: #6fd39c;
+    --nh-warning: #f0c46a;
+    --nh-shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
+    --nh-shadow-2: 0 6px 18px rgb(0 0 0 / 0.32);
+    --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+  }
+
+  /* ── default2 · 经典 (cohesive indigo) ── */
+  :root[data-portal-theme="default2"],
+  .theme-preview[data-portal-theme="default2"] {
+    color-scheme: light;
+    --nh-bg: #f6f7f9;
+    --nh-bg-image:
+      linear-gradient(rgb(18 25 45 / 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(18 25 45 / 0.045) 1px, transparent 1px);
+    --nh-bg-size: 24px 24px;
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #f1f3f7;
+    --nh-card: #f8f9fb; --nh-card-hover: #ffffff;
+    --nh-text: #12192d; --nh-text-secondary: #3d4659; --nh-text-muted: #5b6477;
+    --nh-border: #e3e7ee; --nh-border-strong: #cdd3de;
+    --nh-accent: #2946a6; --nh-accent-2: #5a6fd0; --nh-accent-hover: #213a8c;
+    --nh-accent-soft: #edf1fc; --nh-accent-ink: #2946a6; --nh-text-on-accent: #ffffff; --nh-focus: #2946a6;
+    --nh-sidebar-bg: #ffffff; --nh-sidebar-text: #3d4659; --nh-sidebar-muted: #5b6477;
+    --nh-sidebar-hover: #f1f3f8; --nh-sidebar-active-bg: #edf1fc; --nh-sidebar-active-text: #2946a6; --nh-sidebar-border: #e3e7ee;
+    --nh-radius-card: 10px; --nh-radius-section: 14px; --nh-radius-control: 12px;
+    --nh-particle-glyph: "✦";
+  }
+  html.dark:root[data-portal-theme="default2"],
+  .theme-preview.is-dark[data-portal-theme="default2"] {
+    --nh-bg: #10141d;
+    --nh-bg-image:
+      linear-gradient(rgb(226 232 244 / 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(226 232 244 / 0.035) 1px, transparent 1px);
+    --nh-surface: #171c27; --nh-surface-raised: #1d2330; --nh-surface-sunken: #131822;
+    --nh-card: #1c2230; --nh-card-hover: #232a3a;
+    --nh-text: #e6ebf5; --nh-text-secondary: #c3cad8; --nh-text-muted: #9aa4b6;
+    --nh-border: #2a3243; --nh-border-strong: #3a4459;
+    --nh-accent: #a4b9ff; --nh-accent-2: #7f95e8; --nh-accent-hover: #bccbff;
+    --nh-accent-soft: #232d4a; --nh-accent-ink: #a4b9ff; --nh-text-on-accent: #10183a; --nh-focus: #a4b9ff;
+    --nh-sidebar-bg: #151a24; --nh-sidebar-text: #c3cad8; --nh-sidebar-muted: #9aa4b6;
+    --nh-sidebar-hover: #1f2633; --nh-sidebar-active-bg: #232d4a; --nh-sidebar-active-text: #bccbff; --nh-sidebar-border: #232a38;
+  }
+
+  /* ── ocean · 海洋 ── */
+  :root[data-portal-theme="ocean"],
+  .theme-preview[data-portal-theme="ocean"] {
+    color-scheme: light;
+    --nh-bg: #eef5fa;
+    --nh-bg-image: radial-gradient(120% 60% at 100% 0%, rgb(70 185 223 / 0.14), transparent 60%);
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #e8f1f8;
+    --nh-card: #fbfdff; --nh-card-hover: #f1f8fd;
+    --nh-text: #16324a; --nh-text-secondary: #36536b; --nh-text-muted: #4f667b;
+    --nh-border: #d6e3ee; --nh-border-strong: #b9cddd;
+    --nh-accent: #176792; --nh-accent-2: #2aa3c9; --nh-accent-hover: #10557a;
+    --nh-accent-soft: #e2f0fa; --nh-accent-ink: #145f87; --nh-text-on-accent: #ffffff; --nh-focus: #176792;
+    --nh-sidebar-bg: #102a3f; --nh-sidebar-text: #d7e6f2; --nh-sidebar-muted: #a3bacd;
+    --nh-sidebar-hover: #183851; --nh-sidebar-active-bg: #1f4862; --nh-sidebar-active-text: #c4e8ff; --nh-sidebar-border: #1b3a52;
+    --nh-radius-card: 14px; --nh-radius-section: 18px; --nh-radius-control: 16px;
+    --nh-particle-glyph: "○";
+  }
+  html.dark:root[data-portal-theme="ocean"],
+  .theme-preview.is-dark[data-portal-theme="ocean"] {
+    --nh-bg: #0d1b27;
+    --nh-bg-image: radial-gradient(120% 60% at 100% 0%, rgb(70 185 223 / 0.12), transparent 60%);
+    --nh-surface: #12232f; --nh-surface-raised: #172b39; --nh-surface-sunken: #0f202c;
+    --nh-card: #162a38; --nh-card-hover: #1c3343;
+    --nh-text: #e2eef7; --nh-text-secondary: #bfd2e1; --nh-text-muted: #93abbf;
+    --nh-border: #233c4f; --nh-border-strong: #31506a;
+    --nh-accent: #7cc4ec; --nh-accent-2: #46b9df; --nh-accent-hover: #9ad3f3;
+    --nh-accent-soft: #173a50; --nh-accent-ink: #8ecbf0; --nh-text-on-accent: #062033; --nh-focus: #8ecbf0;
+    --nh-sidebar-bg: #0a1822; --nh-sidebar-text: #d2e3f0; --nh-sidebar-muted: #93abbf;
+    --nh-sidebar-hover: #13283a; --nh-sidebar-active-bg: #173a50; --nh-sidebar-active-text: #b8e2fb; --nh-sidebar-border: #142634;
+  }
+
+  /* ── neon · 霓虹 (dark-only) ── */
+  :root[data-portal-theme="neon"],
+  html.dark:root[data-portal-theme="neon"],
+  .theme-preview[data-portal-theme="neon"],
+  .theme-preview.is-dark[data-portal-theme="neon"] {
+    color-scheme: dark;
+    --nh-bg: #0e0d18;
+    --nh-bg-image:
+      radial-gradient(80% 50% at 100% 0%, rgb(255 95 210 / 0.12), transparent 60%),
+      radial-gradient(70% 50% at 0% 100%, rgb(94 242 200 / 0.1), transparent 60%),
+      linear-gradient(rgb(140 120 255 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(140 120 255 / 0.05) 1px, transparent 1px);
+    --nh-bg-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    --nh-surface: #15131f; --nh-surface-raised: #1b1829; --nh-surface-sunken: #110f1b;
+    --nh-card: #19162a; --nh-card-hover: #211d37;
+    --nh-text: #f0edfa; --nh-text-secondary: #cfc8e6; --nh-text-muted: #a69fc2;
+    --nh-border: #2d2844; --nh-border-strong: #4a4070;
+    --nh-accent: #5ef2c8; --nh-accent-2: #ff5fd2; --nh-accent-hover: #8af6d8;
+    --nh-accent-soft: #12302a; --nh-accent-ink: #6ff5cf; --nh-text-on-accent: #04241b; --nh-focus: #5ef2c8;
+    --nh-sidebar-bg: #0b0a13; --nh-sidebar-text: #ddd7f2; --nh-sidebar-muted: #a69fc2;
+    --nh-sidebar-hover: #191630; --nh-sidebar-active-bg: #133028; --nh-sidebar-active-text: #7ff7d4; --nh-sidebar-border: #221e33;
+    --nh-shadow-2: 0 6px 20px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(94 242 200 / 0.04);
+    --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.6), 0 0 24px rgb(94 242 200 / 0.08);
+    --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
+    --nh-particle-glyph: "✧";
+  }
+
+  /* ── paper · 纸笺 ── */
+  :root[data-portal-theme="paper"],
+  .theme-preview[data-portal-theme="paper"] {
+    color-scheme: light;
+    --nh-bg: #f4efe6;
+    --nh-bg-image: radial-gradient(90% 70% at 50% 0%, rgb(255 252 246 / 0.8), transparent 70%);
+    --nh-surface: #fffcf6; --nh-surface-raised: #fffdf9; --nh-surface-sunken: #f1e9dc;
+    --nh-card: #fffdf8; --nh-card-hover: #fbf4e8;
+    --nh-text: #3a3026; --nh-text-secondary: #5a4d3e; --nh-text-muted: #6d5f50;
+    --nh-border: #e6dccb; --nh-border-strong: #d3c4ab;
+    --nh-accent: #8a5a24; --nh-accent-2: #b98a4c; --nh-accent-hover: #714818;
+    --nh-accent-soft: #f3e8d6; --nh-accent-ink: #7f5220; --nh-text-on-accent: #ffffff; --nh-focus: #8a5a24;
+    --nh-sidebar-bg: #352f27; --nh-sidebar-text: #efe6d6; --nh-sidebar-muted: #c6b79f;
+    --nh-sidebar-hover: #423a30; --nh-sidebar-active-bg: #54473a; --nh-sidebar-active-text: #f5dcae; --nh-sidebar-border: #463d32;
+    --nh-radius-card: 6px; --nh-radius-section: 8px; --nh-radius-control: 8px;
+    --nh-font-display: Georgia, "Noto Serif SC", "Songti SC", SimSun, serif;
+    --nh-particle-glyph: "·";
+  }
+  html.dark:root[data-portal-theme="paper"],
+  .theme-preview.is-dark[data-portal-theme="paper"] {
+    --nh-bg: #1d1a16;
+    --nh-bg-image: radial-gradient(90% 70% at 50% 0%, rgb(224 184 120 / 0.06), transparent 70%);
+    --nh-surface: #26221c; --nh-surface-raised: #2c2720; --nh-surface-sunken: #211d18;
+    --nh-card: #2b2620; --nh-card-hover: #342e26;
+    --nh-text: #efe6d8; --nh-text-secondary: #d3c6b2; --nh-text-muted: #b0a28c;
+    --nh-border: #3e362c; --nh-border-strong: #54493b;
+    --nh-accent: #e0b878; --nh-accent-2: #b98a4c; --nh-accent-hover: #ecc890;
+    --nh-accent-soft: #3d3122; --nh-accent-ink: #e6c088; --nh-text-on-accent: #2a1d0b; --nh-focus: #e0b878;
+    --nh-sidebar-bg: #1a1713; --nh-sidebar-text: #e9dfcf; --nh-sidebar-muted: #b0a28c;
+    --nh-sidebar-hover: #28231d; --nh-sidebar-active-bg: #3d3122; --nh-sidebar-active-text: #f0cf98; --nh-sidebar-border: #2a251f;
+  }
+
+  /* ── sakura · 樱糖 ── */
+  :root[data-portal-theme="sakura"],
+  .theme-preview[data-portal-theme="sakura"] {
+    color-scheme: light;
+    --nh-bg: #fff4f8;
+    --nh-bg-image: radial-gradient(70% 50% at 92% 0%, rgb(248 205 227 / 0.7), transparent 60%);
+    --nh-surface: #fffafc; --nh-surface-raised: #ffffff; --nh-surface-sunken: #fdeaf2;
+    --nh-card: #ffffff; --nh-card-hover: #fff1f7;
+    --nh-text: #4a2840; --nh-text-secondary: #6b4560; --nh-text-muted: #7f5a74;
+    --nh-border: #f3d6e4; --nh-border-strong: #e8b9cf;
+    --nh-accent: #b5306f; --nh-accent-2: #a878d4; --nh-accent-hover: #9c2760;
+    --nh-accent-soft: #fde3ef; --nh-accent-ink: #a82c67; --nh-text-on-accent: #ffffff; --nh-focus: #b5306f;
+    --nh-sidebar-bg: #fff0f6; --nh-sidebar-text: #5e3a53; --nh-sidebar-muted: #7a5670;
+    --nh-sidebar-hover: #fde3ef; --nh-sidebar-active-bg: #f9cfe3; --nh-sidebar-active-text: #85204f; --nh-sidebar-border: #f3d6e4;
+    --nh-radius-card: 16px; --nh-radius-section: 22px; --nh-radius-control: 22px;
+    --nh-particle-glyph: "✦";
+  }
+  html.dark:root[data-portal-theme="sakura"],
+  .theme-preview.is-dark[data-portal-theme="sakura"] {
+    --nh-bg: #211823;
+    --nh-bg-image: radial-gradient(70% 50% at 92% 0%, rgb(98 59 83 / 0.6), transparent 60%);
+    --nh-surface: #2b1f2d; --nh-surface-raised: #322434; --nh-surface-sunken: #261b28;
+    --nh-card: #332536; --nh-card-hover: #3d2c40;
+    --nh-text: #fbe9f3; --nh-text-secondary: #e3c7d7; --nh-text-muted: #c4a3b8;
+    --nh-border: #4a3449; --nh-border-strong: #634561;
+    --nh-accent: #f5a3cd; --nh-accent-2: #c9a3f0; --nh-accent-hover: #f9bddb;
+    --nh-accent-soft: #4a2d42; --nh-accent-ink: #f7b2d6; --nh-text-on-accent: #3a0f26; --nh-focus: #f5a3cd;
+    --nh-sidebar-bg: #271b29; --nh-sidebar-text: #f3dce9; --nh-sidebar-muted: #c4a3b8;
+    --nh-sidebar-hover: #352638; --nh-sidebar-active-bg: #5a3550; --nh-sidebar-active-text: #ffd4eb; --nh-sidebar-border: #33243a;
+  }
+
+  /* ── lime · 青柠 (#c9f36b is a fill only; ink on it is always #1f2b14) ── */
+  :root[data-portal-theme="lime"],
+  .theme-preview[data-portal-theme="lime"] {
+    color-scheme: light;
+    --nh-bg: #f4f5ef;
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #edf1e5;
+    --nh-card: #ffffff; --nh-card-hover: #f8fbf1;
+    --nh-text: #1f2619; --nh-text-secondary: #424c3a; --nh-text-muted: #59654f;
+    --nh-border: #e0e5d6; --nh-border-strong: #c5cfb5;
+    --nh-accent: #c9f36b; --nh-accent-2: #9fd14a; --nh-accent-hover: #d6f88a;
+    --nh-accent-soft: #ecf5d8; --nh-accent-ink: #3d6619; --nh-text-on-accent: #1f2b14; --nh-focus: #3d6619;
+    --nh-sidebar-bg: #1f251c; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a9b79c;
+    --nh-sidebar-hover: #2d3528; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #2c3427;
+    --nh-radius-card: 16px; --nh-radius-section: 22px; --nh-radius-control: 14px;
+    --nh-particle-glyph: "❋";
+  }
+  html.dark:root[data-portal-theme="lime"],
+  .theme-preview.is-dark[data-portal-theme="lime"] {
+    --nh-bg: #161b15;
+    --nh-surface: #1d241b; --nh-surface-raised: #232b21; --nh-surface-sunken: #1a2018;
+    --nh-card: #222b20; --nh-card-hover: #2a3527;
+    --nh-text: #e8eedf; --nh-text-secondary: #c6d1b8; --nh-text-muted: #a3b293;
+    --nh-border: #334030; --nh-border-strong: #485a42;
+    --nh-accent: #c9f36b; --nh-accent-2: #9fd14a; --nh-accent-hover: #d6f88a;
+    --nh-accent-soft: #2e3d22; --nh-accent-ink: #bfe874; --nh-text-on-accent: #1f2b14; --nh-focus: #c9f36b;
+    --nh-sidebar-bg: #12160f; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a3b293;
+    --nh-sidebar-hover: #1f261b; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #1e251a;
+  }
+
+  /* ── blackgold · 曜金 (dark-only) ── */
+  :root[data-portal-theme="blackgold"],
+  html.dark:root[data-portal-theme="blackgold"],
+  .theme-preview[data-portal-theme="blackgold"],
+  .theme-preview.is-dark[data-portal-theme="blackgold"] {
+    color-scheme: dark;
+    --nh-bg: #121212;
+    --nh-bg-image:
+      radial-gradient(60% 45% at 85% 0%, rgb(212 180 108 / 0.1), transparent 65%),
+      radial-gradient(50% 40% at 0% 100%, rgb(140 109 50 / 0.08), transparent 65%);
+    --nh-surface: #1b1a18; --nh-surface-raised: #22201d; --nh-surface-sunken: #161513;
+    --nh-card: #1f1d1a; --nh-card-hover: #272420;
+    --nh-text: #f2ece0; --nh-text-secondary: #d2c8b4; --nh-text-muted: #aea48f;
+    --nh-border: #34302a; --nh-border-strong: #4d4536;
+    --nh-accent: #d4b46c; --nh-accent-2: #8c6d32; --nh-accent-hover: #e2c584;
+    --nh-accent-soft: #2f2818; --nh-accent-ink: #dcc07e; --nh-text-on-accent: #1d1606; --nh-focus: #d4b46c;
+    --nh-sidebar-bg: #0f0f0e; --nh-sidebar-text: #e3dccd; --nh-sidebar-muted: #aea48f;
+    --nh-sidebar-hover: #1d1b18; --nh-sidebar-active-bg: #2f2818; --nh-sidebar-active-text: #e8cd8f; --nh-sidebar-border: #2a2722;
+    --nh-shadow-2: 0 6px 20px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(212 180 108 / 0.05);
+    --nh-shadow-3: 0 20px 48px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(212 180 108 / 0.08);
+    --nh-radius-card: 8px; --nh-radius-section: 14px; --nh-radius-control: 8px;
+    --nh-font-display: "Cormorant Garamond", Georgia, "Noto Serif SC", serif;
+    --nh-particle-glyph: "✧";
+  }
+
+  /* ── liquid · 流光 (translucent surfaces; menus stay opaque) ── */
+  :root[data-portal-theme="liquid"],
+  .theme-preview[data-portal-theme="liquid"] {
+    color-scheme: light;
+    --nh-bg: #eaf2f8;
+    --nh-bg-image:
+      radial-gradient(55% 45% at 92% 4%, rgb(117 201 233 / 0.32), transparent 65%),
+      radial-gradient(50% 45% at 4% 82%, rgb(184 161 236 / 0.26), transparent 65%);
+    --nh-surface: rgb(255 255 255 / 0.68); --nh-surface-raised: #fbfdff; --nh-surface-sunken: rgb(230 240 248 / 0.8);
+    --nh-card: rgb(255 255 255 / 0.74); --nh-card-hover: rgb(255 255 255 / 0.92);
+    --nh-header-bg: rgb(244 249 253 / 0.72);
+    --nh-text: #1f3a52; --nh-text-secondary: #3e5a72; --nh-text-muted: #4e6880;
+    --nh-border: rgb(150 185 212 / 0.42); --nh-border-strong: #b5cadb;
+    --nh-accent: #2f6a99; --nh-accent-2: #8e7bd6; --nh-accent-hover: #255982;
+    --nh-accent-soft: #e1eef9; --nh-accent-ink: #2b6491; --nh-text-on-accent: #ffffff; --nh-focus: #2f6a99;
+    --nh-sidebar-bg: rgb(246 250 255 / 0.7); --nh-sidebar-text: #2f4a62; --nh-sidebar-muted: #4e6880;
+    --nh-sidebar-hover: rgb(47 106 153 / 0.08); --nh-sidebar-active-bg: #dcebf8; --nh-sidebar-active-text: #245a86; --nh-sidebar-border: rgb(255 255 255 / 0.6);
+    --nh-shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 2px 8px rgb(59 108 142 / 0.05);
+    --nh-shadow-2: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 8px 24px rgb(59 108 142 / 0.1);
+    --nh-radius-card: 14px; --nh-radius-section: 20px; --nh-radius-control: 18px;
+    --nh-particle-glyph: "◦";
+  }
+  html.dark:root[data-portal-theme="liquid"],
+  .theme-preview.is-dark[data-portal-theme="liquid"] {
+    --nh-bg: #0f1a26;
+    --nh-bg-image:
+      radial-gradient(55% 45% at 92% 4%, rgb(70 150 210 / 0.22), transparent 65%),
+      radial-gradient(50% 45% at 4% 82%, rgb(150 120 230 / 0.18), transparent 65%);
+    --nh-surface: rgb(24 38 54 / 0.7); --nh-surface-raised: #182636; --nh-surface-sunken: rgb(19 33 48 / 0.8);
+    --nh-card: rgb(30 46 64 / 0.72); --nh-card-hover: rgb(38 58 80 / 0.85);
+    --nh-header-bg: rgb(15 26 38 / 0.72);
+    --nh-text: #e3eef8; --nh-text-secondary: #c0d2e2; --nh-text-muted: #9bb2c6;
+    --nh-border: rgb(150 190 230 / 0.16); --nh-border-strong: #34506a;
+    --nh-accent: #8cc8f5; --nh-accent-2: #b19cf0; --nh-accent-hover: #a9d6f8;
+    --nh-accent-soft: #1b3650; --nh-accent-ink: #9bd0f7; --nh-text-on-accent: #062038; --nh-focus: #8cc8f5;
+    --nh-sidebar-bg: rgb(16 28 42 / 0.7); --nh-sidebar-text: #d5e4f2; --nh-sidebar-muted: #9bb2c6;
+    --nh-sidebar-hover: rgb(140 200 245 / 0.08); --nh-sidebar-active-bg: #1d3a55; --nh-sidebar-active-text: #bfe3fc; --nh-sidebar-border: rgb(150 190 230 / 0.1);
+    --nh-shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 8px rgb(0 0 0 / 0.25);
+    --nh-shadow-2: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+
+  /* ── directory · 网址簿 ── */
+  :root[data-portal-theme="directory"],
+  .theme-preview[data-portal-theme="directory"] {
+    color-scheme: light;
+    --nh-bg: #f5f8fa;
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef3f6;
+    --nh-card: #ffffff; --nh-card-hover: #f2f7fb;
+    --nh-text: #1f3442; --nh-text-secondary: #3f5666; --nh-text-muted: #566b7b;
+    --nh-border: #dce5eb; --nh-border-strong: #c3d1db;
+    --nh-accent: #1a5f8c; --nh-accent-2: #3d87b8; --nh-accent-hover: #144c71;
+    --nh-accent-soft: #e7f1f8; --nh-accent-ink: #1a5f8c; --nh-text-on-accent: #ffffff; --nh-focus: #1a5f8c;
+    --nh-sidebar-bg: #f9fbfc; --nh-sidebar-text: #2f4858; --nh-sidebar-muted: #566b7b;
+    --nh-sidebar-hover: #eef4f8; --nh-sidebar-active-bg: #e3eff7; --nh-sidebar-active-text: #164f75; --nh-sidebar-border: #dce5eb;
+    --nh-radius-card: 6px; --nh-radius-section: 6px; --nh-radius-control: 6px;
+    --nh-particle-glyph: "·";
+  }
+  html.dark:root[data-portal-theme="directory"],
+  .theme-preview.is-dark[data-portal-theme="directory"] {
+    --nh-bg: #121a21;
+    --nh-surface: #17222b; --nh-surface-raised: #1c2833; --nh-surface-sunken: #141e26;
+    --nh-card: #17222b; --nh-card-hover: #1e2c37;
+    --nh-text: #dce7ef; --nh-text-secondary: #b8c7d3; --nh-text-muted: #93a6b5;
+    --nh-border: #26343f; --nh-border-strong: #364956;
+    --nh-accent: #6cb6e6; --nh-accent-2: #3d87b8; --nh-accent-hover: #8cc6ec;
+    --nh-accent-soft: #183244; --nh-accent-ink: #7fc0ea; --nh-text-on-accent: #04202f; --nh-focus: #7fc0ea;
+    --nh-sidebar-bg: #141d25; --nh-sidebar-text: #cfdce6; --nh-sidebar-muted: #93a6b5;
+    --nh-sidebar-hover: #1c2833; --nh-sidebar-active-bg: #183244; --nh-sidebar-active-text: #a6d5f3; --nh-sidebar-border: #202c36;
+  }
+
+  /* ── workspace · 效率台 ── */
+  :root[data-portal-theme="workspace"],
+  .theme-preview[data-portal-theme="workspace"] {
+    color-scheme: light;
+    --nh-bg: #f2f4f8;
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eceff5;
+    --nh-card: #ffffff; --nh-card-hover: #f7f8fd;
+    --nh-text: #1f2940; --nh-text-secondary: #414c66; --nh-text-muted: #59647d;
+    --nh-border: #dfe4ee; --nh-border-strong: #c7cfde;
+    --nh-accent: #4b55c4; --nh-accent-2: #7a83e0; --nh-accent-hover: #3c46a6;
+    --nh-accent-soft: #ecedfb; --nh-accent-ink: #444fb8; --nh-text-on-accent: #ffffff; --nh-focus: #4b55c4;
+    --nh-sidebar-bg: #1c2436; --nh-sidebar-text: #d4dcec; --nh-sidebar-muted: #9eabc4;
+    --nh-sidebar-hover: #262f45; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #273049;
+    --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
+    --nh-particle-glyph: "+";
+  }
+  html.dark:root[data-portal-theme="workspace"],
+  .theme-preview.is-dark[data-portal-theme="workspace"] {
+    --nh-bg: #12151f;
+    --nh-surface: #181c28; --nh-surface-raised: #1e2331; --nh-surface-sunken: #151924;
+    --nh-card: #1b2030; --nh-card-hover: #222839;
+    --nh-text: #e3e7f3; --nh-text-secondary: #c2c8da; --nh-text-muted: #9aa2b9;
+    --nh-border: #2a3042; --nh-border-strong: #3a4259;
+    --nh-accent: #a7b0ff; --nh-accent-2: #7a83e0; --nh-accent-hover: #bec5ff;
+    --nh-accent-soft: #262c4d; --nh-accent-ink: #b2baff; --nh-text-on-accent: #161a40; --nh-focus: #a7b0ff;
+    --nh-sidebar-bg: #0e1119; --nh-sidebar-text: #cfd6e8; --nh-sidebar-muted: #9aa2b9;
+    --nh-sidebar-hover: #1a1f2d; --nh-sidebar-active-bg: #3b45a8; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #1b2030;
+  }
+
+  /* ── launchpad · 起始页 ── */
+  :root[data-portal-theme="launchpad"],
+  .theme-preview[data-portal-theme="launchpad"] {
+    color-scheme: light;
+    --nh-bg: #f7f8f4;
+    --nh-bg-image: radial-gradient(70% 45% at 50% 0%, rgb(159 211 176 / 0.22), transparent 70%);
+    --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef2ec;
+    --nh-card: #ffffff; --nh-card-hover: #f4f8f2;
+    --nh-text: #213528; --nh-text-secondary: #3f5547; --nh-text-muted: #56695c;
+    --nh-border: #dfe7df; --nh-border-strong: #c4d2c5;
+    --nh-accent: #3b6a4f; --nh-accent-2: #7fb08f; --nh-accent-hover: #2f5740;
+    --nh-accent-soft: #e6f0e8; --nh-accent-ink: #356046; --nh-text-on-accent: #ffffff; --nh-focus: #3b6a4f;
+    --nh-sidebar-bg: #eff3ee; --nh-sidebar-text: #35503f; --nh-sidebar-muted: #54675a;
+    --nh-sidebar-hover: #e3ebe2; --nh-sidebar-active-bg: #d9e8dc; --nh-sidebar-active-text: #2a5139; --nh-sidebar-border: #dde6dc;
+    --nh-radius-card: 18px; --nh-radius-section: 22px; --nh-radius-control: 28px;
+    --nh-particle-glyph: "✦";
+  }
+  html.dark:root[data-portal-theme="launchpad"],
+  .theme-preview.is-dark[data-portal-theme="launchpad"] {
+    --nh-bg: #121813;
+    --nh-bg-image: radial-gradient(70% 45% at 50% 0%, rgb(80 140 100 / 0.16), transparent 70%);
+    --nh-surface: #18201a; --nh-surface-raised: #1e2720; --nh-surface-sunken: #151c16;
+    --nh-card: #1c251e; --nh-card-hover: #233026;
+    --nh-text: #e3ede5; --nh-text-secondary: #c0cfc3; --nh-text-muted: #98ab9c;
+    --nh-border: #2a372d; --nh-border-strong: #3a4c3e;
+    --nh-accent: #9fd3b0; --nh-accent-2: #6aa57e; --nh-accent-hover: #b6e0c3;
+    --nh-accent-soft: #22382a; --nh-accent-ink: #a8dab8; --nh-text-on-accent: #0e2416; --nh-focus: #9fd3b0;
+    --nh-sidebar-bg: #141b15; --nh-sidebar-text: #d3e2d6; --nh-sidebar-muted: #98ab9c;
+    --nh-sidebar-hover: #1d261f; --nh-sidebar-active-bg: #26402f; --nh-sidebar-active-text: #c4ebd0; --nh-sidebar-border: #1c241d;
+  }
+}

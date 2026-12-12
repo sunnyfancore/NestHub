@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
-import { ElMessage } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { Check, Eye, Monitor, Moon, Save, Smartphone, Sun } from 'lucide-vue-next'
 import { getAdminThemes } from '@/api/admin'
 import { getSiteSettings, updateSiteSettings } from '@/api/site'
+import { UiBadge, UiButton, UiSelect, UiSpinner } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
+import { cn } from '@/lib/utils'
 import type { AdminThemeOption, SaveSiteSettingsRequest } from '@/types/models'
-import { themeOptions, resolveTheme } from '@/themes'
+import { themes as themeDefs, resolveTheme, type NavLayout } from '@/themes'
+import { writeThemeSnapshot } from '@/themes/boot'
+
+type ThemeCard = AdminThemeOption & { nav: NavLayout; scheme: 'both' | 'dark-only' }
 
 const ready = ref(false)
 const loadError = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const CACHE_KEY = 'nesthub-portal-cache'
-const themes = ref<AdminThemeOption[]>([])
+const themes = ref<ThemeCard[]>([])
+const previewScheme = ref<'light' | 'dark'>('light')
+const navLabels: Record<NavLayout, string> = { directory: '目录导航', groups: '分组导航', index: '索引导航', rail: '图标侧栏' }
 const form = ref<SaveSiteSettingsRequest>({
   title: '',
   subtitle: '',
@@ -23,9 +31,23 @@ const form = ref<SaveSiteSettingsRequest>({
   themeName: 'default2',
   mobileThemeName: 'default2',
 })
+/** 最近一次从服务端读取或保存成功的主题，用于判断是否有未保存修改。 */
+const saved = ref({ pc: '', mobile: '' })
+
+const themeOptions = computed(() => themes.value.map(theme => ({ label: theme.title, value: theme.name })))
+const dirty = computed(() => ready.value && (form.value.themeName !== saved.value.pc || form.value.mobileThemeName !== saved.value.mobile))
 
 function previewTheme(name: string) {
   window.open(`/?preview=${name}`, '_blank')
+}
+
+/** 仅深色主题始终以深色预览，其余主题跟随预览模式切换。 */
+function isPreviewDark(theme: ThemeCard) {
+  return theme.scheme === 'dark-only' || previewScheme.value === 'dark'
+}
+
+function rememberSaved() {
+  saved.value = { pc: form.value.themeName || '', mobile: form.value.mobileThemeName || '' }
 }
 
 async function load() {
@@ -34,10 +56,13 @@ async function load() {
 
   try {
     const available = await getAdminThemes()
-    themes.value = themeOptions.map(option => ({ ...available.find(theme => theme.name === option.name)!, ...option })).filter(theme => theme.version)
+    themes.value = themeDefs
+      .map(def => ({ ...available.find(theme => theme.name === def.name)!, name: def.name, title: def.title, nav: def.nav, scheme: def.scheme }))
+      .filter(theme => theme.version)
     form.value = await getSiteSettings()
     form.value.themeName = resolveTheme(form.value.themeName)
     form.value.mobileThemeName = resolveTheme(form.value.mobileThemeName)
+    rememberSaved()
     ready.value = true
   } catch (error: any) {
     loadError.value = error?.response?.data?.message || '获取主题信息失败。'
@@ -53,429 +78,515 @@ async function submit() {
   try {
     form.value = await updateSiteSettings(form.value)
     localStorage.removeItem(CACHE_KEY)
-    ElMessage.success('主题设置已保存。')
+    writeThemeSnapshot(form.value.themeName, form.value.mobileThemeName)
+    rememberSaved()
+    toast.success('主题设置已保存。')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '主题设置保存失败。')
+    toast.error(error?.response?.data?.message || '主题设置保存失败。')
   } finally {
     saving.value = false
   }
 }
 
 onMounted(load)
+
+const segmentClass = (active: boolean) => cn(
+  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+  active
+    ? 'bg-[var(--ui-bg)] text-[var(--ui-text)] shadow-[0_1px_2px_rgba(17,32,30,0.08),0_0_0_1px_var(--ui-border)]'
+    : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
+)
 </script>
 
 <template>
-  <div class="admin-page" v-loading="loading">
+  <div class="relative grid gap-5">
     <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
-    <div v-if="ready" class="theme-config">
-      <el-form inline>
-        <el-form-item label="PC 主题">
-          <el-select v-model="form.themeName" style="width: 220px">
-            <el-option
-              v-for="theme in themes"
-              :key="theme.name"
-              :label="theme.title"
-              :value="theme.name"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="手机主题">
-          <el-select v-model="form.mobileThemeName" style="width: 220px">
-            <el-option
-              v-for="theme in themes"
-              :key="`${theme.name}-mobile`"
-              :label="theme.title"
-              :value="theme.name"
-            />
-          </el-select>
-        </el-form-item>
-        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
-      </el-form>
+
+    <div v-if="loading && !ready" class="flex min-h-60 items-center justify-center rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)]">
+      <UiSpinner label="正在加载主题…" />
     </div>
 
-    <div v-if="ready" class="theme-grid">
-      <article v-for="theme in themes" :key="theme.name" class="theme-card">
-        <div class="theme-card__thumb" @click="previewTheme(theme.name)">
-          <div class="theme-preview" :class="`theme-preview--${theme.name}`">
-            <aside class="theme-preview__sidebar">
-              <div class="theme-preview__brand">
-                <i></i>
-                <b></b>
-              </div>
-              <div class="theme-preview__nav-list">
-                <div class="theme-preview__nav is-active"></div>
-                <div class="theme-preview__nav"></div>
-                <div class="theme-preview__nav short"></div>
-                <div class="theme-preview__nav"></div>
-                <div class="theme-preview__nav short"></div>
-              </div>
-            </aside>
-            <main class="theme-preview__main">
-              <div class="theme-preview__top">
-                <div class="theme-preview__search"></div>
-                <div class="theme-preview__switch"></div>
-              </div>
-              <div class="theme-preview__content">
-                <section class="theme-preview__section">
-                  <div class="theme-preview__heading"></div>
-                  <div class="theme-preview__grid">
-                    <span v-for="item in 18" :key="item" class="theme-preview__link">
-                      <i></i>
-                      <b></b>
-                    </span>
-                  </div>
-                </section>
-                <section class="theme-preview__section lower">
-                  <div class="theme-preview__heading"></div>
-                  <div class="theme-preview__grid">
-                    <span v-for="item in 12" :key="item" class="theme-preview__link">
-                      <i></i>
-                      <b></b>
-                    </span>
-                  </div>
-                </section>
-              </div>
-            </main>
-          </div>
+    <template v-if="ready">
+      <!-- Configuration bar -->
+      <section
+        aria-label="主题配置"
+        class="z-20 lg:sticky lg:top-[76px] flex flex-col gap-4 rounded-2xl border border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-surface)_92%,transparent)] p-4 shadow-[0_1px_2px_rgba(17,32,30,0.04),0_12px_32px_-24px_rgba(17,32,30,0.35)] backdrop-blur-md sm:p-5 lg:flex-row lg:items-end"
+      >
+        <div class="grid min-w-0 flex-1 gap-4 sm:grid-cols-2">
+          <label class="grid min-w-0 gap-1.5">
+            <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
+              <Monitor class="size-3.5" aria-hidden="true" />PC 主题
+            </span>
+            <UiSelect v-model="form.themeName" :options="themeOptions" aria-label="PC 主题" placeholder="选择 PC 主题" />
+          </label>
+          <label class="grid min-w-0 gap-1.5">
+            <span class="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-muted)]">
+              <Smartphone class="size-3.5" aria-hidden="true" />手机主题
+            </span>
+            <UiSelect v-model="form.mobileThemeName" :options="themeOptions" aria-label="手机主题" placeholder="选择手机主题" />
+          </label>
         </div>
-        <div class="theme-card__body">
-          <h3>{{ theme.title }} <span class="theme-card__version">v{{ theme.version }}</span></h3>
-          <p>{{ theme.description }}</p>
-          <div class="theme-card__actions">
-            <el-button size="small" @click="previewTheme(theme.name)">预览</el-button>
-            <el-button size="small" type="primary" plain @click="form.themeName = theme.name">应用为 PC 主题</el-button>
-          </div>
+        <div class="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+          <UiBadge v-if="dirty" variant="warning" dot>有未保存的更改</UiBadge>
+          <UiBadge v-else variant="success">
+            <Check class="size-3" aria-hidden="true" />已同步
+          </UiBadge>
+          <UiButton variant="primary" :loading="saving" @click="submit">
+            <Save v-if="!saving" class="size-4" aria-hidden="true" />保存设置
+          </UiButton>
         </div>
-      </article>
-    </div>
+      </section>
+
+      <!-- Gallery header -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-[var(--ui-text)]">主题库</h2>
+          <p class="mt-0.5 text-[13px] text-[var(--ui-text-subtle)]">共 {{ themes.length }} 款主题，缩略图实时使用主题配色渲染，点击可在新窗口预览。</p>
+        </div>
+        <div class="inline-flex items-center gap-0.5 rounded-lg bg-[var(--ui-subtle)] p-0.5 ring-1 ring-inset ring-[var(--ui-border)]" role="group" aria-label="预览配色">
+          <button type="button" :class="segmentClass(previewScheme === 'light')" :aria-pressed="previewScheme === 'light'" @click="previewScheme = 'light'">
+            <Sun class="size-3.5" aria-hidden="true" />浅色
+          </button>
+          <button type="button" :class="segmentClass(previewScheme === 'dark')" :aria-pressed="previewScheme === 'dark'" @click="previewScheme = 'dark'">
+            <Moon class="size-3.5" aria-hidden="true" />深色
+          </button>
+        </div>
+      </div>
+
+      <!-- Theme gallery -->
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-4">
+        <article
+          v-for="theme in themes"
+          :key="theme.name"
+          :class="cn(
+            'group/card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ui-surface)] transition-[border-color,box-shadow] duration-200',
+            form.themeName === theme.name || form.mobileThemeName === theme.name
+              ? 'border-[var(--ui-accent)] shadow-[0_0_0_3px_var(--ui-ring)]'
+              : 'border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] hover:shadow-[0_10px_28px_-18px_rgba(17,32,30,0.3)]',
+          )"
+        >
+          <div class="p-2 pb-0">
+            <button
+              type="button"
+              class="theme-card__thumb relative block aspect-[16/10] w-full cursor-pointer overflow-hidden rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-0 transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] focus-visible:ring-offset-2"
+              :aria-label="`在新窗口预览 ${theme.title}`"
+              @click="previewTheme(theme.name)"
+            >
+              <span
+                class="theme-preview"
+                :class="{ 'is-dark': isPreviewDark(theme) }"
+                :data-portal-theme="theme.name"
+                :data-portal-nav="theme.nav"
+                aria-hidden="true"
+              >
+                <span class="theme-preview__sidebar">
+                  <span class="theme-preview__brand"><i></i><b></b></span>
+                  <span class="theme-preview__nav-list">
+                    <template v-for="item in 5" :key="item">
+                      <span class="theme-preview__nav" :class="{ 'is-active': item === 1 }"><i></i><b></b></span>
+                      <template v-if="item === 1">
+                        <span class="theme-preview__child is-active"></span>
+                        <span class="theme-preview__child"></span>
+                      </template>
+                    </template>
+                  </span>
+                </span>
+                <span class="theme-preview__main">
+                  <span class="theme-preview__top">
+                    <span class="theme-preview__search"><i></i></span>
+                  </span>
+                  <span class="theme-preview__content">
+                    <span v-for="section in 2" :key="section" class="theme-preview__section">
+                      <span class="theme-preview__heading"></span>
+                      <span class="theme-preview__grid">
+                        <span v-for="item in (section === 1 ? 8 : 4)" :key="item" class="theme-preview__link"><i></i><b></b></span>
+                      </span>
+                    </span>
+                  </span>
+                </span>
+              </span>
+              <span class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all duration-200 group-hover/card:bg-black/[0.18] group-hover/card:opacity-100" aria-hidden="true">
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-[#11201e] shadow-lg">
+                  <Eye class="size-3.5" />新窗口预览
+                </span>
+              </span>
+            </button>
+          </div>
+
+          <div class="flex flex-1 flex-col gap-3 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <h3 class="min-w-0 truncate text-[15px] font-semibold text-[var(--ui-text)]">{{ theme.title }}</h3>
+              <span class="shrink-0 pt-0.5 font-mono text-[11px] text-[var(--ui-text-subtle)]">v{{ theme.version }}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <UiBadge variant="outline" class="rounded-md px-2 text-[11px]">{{ navLabels[theme.nav] }}</UiBadge>
+              <UiBadge v-if="theme.scheme === 'dark-only'" class="rounded-md bg-[#1f2329] px-2 text-[11px] text-[#eef1f5]">
+                <Moon class="size-3" aria-hidden="true" />仅深色
+              </UiBadge>
+              <UiBadge v-if="form.themeName === theme.name" variant="accent" class="rounded-md px-2 text-[11px]">
+                <Monitor class="size-3" aria-hidden="true" />当前 PC
+              </UiBadge>
+              <UiBadge v-if="form.mobileThemeName === theme.name" variant="accent" class="rounded-md px-2 text-[11px]">
+                <Smartphone class="size-3" aria-hidden="true" />当前手机
+              </UiBadge>
+            </div>
+            <p class="line-clamp-2 text-[13px] leading-relaxed text-[var(--ui-text-muted)]">{{ theme.description }}</p>
+            <div class="mt-auto flex flex-wrap gap-2 border-t border-[var(--ui-border)] pt-3">
+              <UiButton size="xs" variant="ghost" @click="previewTheme(theme.name)">
+                <Eye class="size-3.5" aria-hidden="true" />预览
+              </UiButton>
+              <div class="ml-auto flex flex-wrap gap-2">
+                <UiButton
+                  size="xs"
+                  :variant="form.themeName === theme.name ? 'secondary' : 'outline'"
+                  :disabled="form.themeName === theme.name"
+                  @click="form.themeName = theme.name"
+                >
+                  <Check v-if="form.themeName === theme.name" class="size-3.5" aria-hidden="true" />
+                  <Monitor v-else class="size-3.5" aria-hidden="true" />设为 PC
+                </UiButton>
+                <UiButton
+                  size="xs"
+                  :variant="form.mobileThemeName === theme.name ? 'secondary' : 'outline'"
+                  :disabled="form.mobileThemeName === theme.name"
+                  @click="form.mobileThemeName = theme.name"
+                >
+                  <Check v-if="form.mobileThemeName === theme.name" class="size-3.5" aria-hidden="true" />
+                  <Smartphone v-else class="size-3.5" aria-hidden="true" />设为手机
+                </UiButton>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.admin-page {
-  display: grid;
-  gap: 18px;
+.theme-card__thumb:hover .theme-preview {
+  transform: scale(1.015);
 }
 
-.theme-config,
-.theme-card {
-  padding: 20px;
-  background: #fff;
-  border-radius: 10px;
-  border: 1px solid #e8ecf0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.theme-card__thumb {
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border-radius: 8px;
-  background: #f0f2f5;
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.theme-card__thumb:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 36px rgba(20, 31, 48, 0.12);
-}
-
+/* ── Live preview: every colour/shape comes from the theme's --nh-* tokens ── */
 .theme-preview {
-  --preview-bg: #eef0f4;
-  --preview-sidebar: rgba(255, 255, 255, 0.78);
-  --preview-panel: #fff;
-  --preview-card: #f6f7f9;
-  --preview-accent: #ff4d55;
-  --preview-muted: #dfe4ec;
-  --preview-line: #c9d1dd;
-  --preview-gap: 10px;
+  display: grid;
+  grid-template-columns: 26% minmax(0, 1fr);
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-columns: 86px var(--preview-gap) minmax(0, 1fr);
-  padding: 14px;
-  background:
-    radial-gradient(circle at 78% 12%, rgba(255, 255, 255, 0.36), transparent 28%),
-    var(--preview-bg);
+  overflow: hidden;
+  background-color: var(--nh-bg);
+  background-image: var(--nh-bg-image);
+  background-size: var(--nh-bg-size, auto);
+  color: var(--nh-text);
+  text-align: left;
+}
+
+.theme-preview i,
+.theme-preview b {
+  display: block;
+  flex-shrink: 0;
 }
 
 .theme-preview__sidebar {
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  grid-column: 1;
-  min-height: 100%;
-  padding: 12px 9px;
-  border-radius: 6px;
-  background: var(--preview-sidebar);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 8px;
+  border-right: 1px solid var(--nh-sidebar-border);
+  background: var(--nh-sidebar-bg);
 }
 
 .theme-preview__brand {
-  display: grid;
-  grid-template-columns: 18px 1fr;
+  display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .theme-preview__brand i {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--preview-accent);
+  width: 16px;
+  height: 16px;
+  border-radius: calc(var(--nh-radius-control) / 3);
+  background: var(--nh-accent);
 }
 
 .theme-preview__brand b {
-  width: 42px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--preview-line);
+  width: 60%;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--nh-sidebar-text) 70%, transparent);
 }
 
 .theme-preview__nav-list {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .theme-preview__nav {
-  width: 74px;
-  height: 11px;
-  border-radius: 4px;
-  background: var(--preview-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: calc(var(--nh-radius-card) / 2);
 }
 
-.theme-preview__nav.short {
-  width: 54px;
+.theme-preview__nav i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nh-sidebar-text) 55%, transparent);
+}
+
+.theme-preview__nav b {
+  width: 62%;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nh-sidebar-text) 38%, transparent);
 }
 
 .theme-preview__nav.is-active {
-  width: 76px;
-  height: 18px;
-  background: color-mix(in srgb, var(--preview-accent) 18%, transparent);
+  background: var(--nh-sidebar-active-bg);
+}
+
+.theme-preview__nav.is-active :is(i, b) {
+  background: var(--nh-sidebar-active-text);
+}
+
+.theme-preview__child {
+  display: none;
+  height: 4px;
+  margin: 2px 0 2px 16px;
+  width: 50%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nh-sidebar-text) 30%, transparent);
+}
+
+.theme-preview__child.is-active {
+  background: var(--nh-sidebar-active-text);
 }
 
 .theme-preview__main {
-  grid-column: 3;
-  display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
+  padding: 8px 10px;
 }
 
 .theme-preview__top {
-  position: relative;
   display: flex;
-  align-items: flex-start;
   justify-content: center;
-  min-width: 0;
 }
 
 .theme-preview__search {
-  width: 62%;
-  height: 26px;
-  border-radius: 6px;
-  background: var(--preview-panel);
-  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 68%;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--nh-border);
+  border-radius: calc(var(--nh-radius-control) / 2);
+  background: var(--nh-surface);
 }
 
-.theme-preview__switch {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 54px;
-  height: 14px;
-  border-radius: 5px;
-  background: var(--preview-panel);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
-}
-
-.theme-preview__switch::before {
-  content: '';
-  display: block;
-  width: 27px;
-  height: 10px;
-  margin: 2px;
-  border-radius: 4px;
-  background: var(--preview-accent);
+.theme-preview__search i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nh-accent-ink);
 }
 
 .theme-preview__content {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
 }
 
 .theme-preview__section {
-  min-width: 0;
-  padding: 9px;
-  border-radius: 6px;
-  background: var(--preview-panel);
-}
-
-.theme-preview__section.lower {
-  opacity: 0.92;
+  display: block;
+  padding: 6px;
+  border: 1px solid var(--nh-border);
+  border-radius: calc(var(--nh-radius-section) / 2);
+  background: var(--nh-surface);
 }
 
 .theme-preview__heading {
-  width: 64px;
-  height: 8px;
-  margin-bottom: 8px;
-  border-radius: 4px;
-  background: var(--preview-line);
+  display: block;
+  width: 30%;
+  height: 5px;
+  margin-bottom: 5px;
+  border-radius: 3px;
+  background: var(--nh-text);
+  opacity: 0.75;
 }
 
 .theme-preview__grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 7px 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
 }
 
 .theme-preview__link {
-  display: grid;
-  grid-template-columns: 13px 1fr;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  height: 22px;
+  gap: 3px;
   min-width: 0;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: var(--preview-card);
+  height: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--nh-border);
+  border-radius: calc(var(--nh-radius-card) / 2.5);
+  background: var(--nh-card);
 }
 
 .theme-preview__link i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--preview-accent);
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--nh-accent);
 }
 
 .theme-preview__link b {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--nh-text-muted);
+  opacity: 0.6;
+}
+
+/* Rail: icon-only column. */
+.theme-preview[data-portal-nav="rail"] {
+  grid-template-columns: 11% minmax(0, 1fr);
+}
+
+.theme-preview[data-portal-nav="rail"] .theme-preview__sidebar {
+  align-items: center;
+  padding-inline: 4px;
+}
+
+.theme-preview[data-portal-nav="rail"] :is(.theme-preview__brand b, .theme-preview__nav b) {
+  display: none;
+}
+
+.theme-preview[data-portal-nav="rail"] .theme-preview__nav {
+  justify-content: center;
+  width: 18px;
+  padding: 0;
+}
+
+.theme-preview[data-portal-nav="rail"] .theme-preview__nav i {
+  width: 8px;
+  height: 8px;
+}
+
+/* Groups: parent tiles with nested children; open sections. */
+.theme-preview[data-portal-nav="groups"] .theme-preview__nav {
+  height: 17px;
+}
+
+.theme-preview[data-portal-nav="groups"] .theme-preview__nav i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.theme-preview[data-portal-nav="groups"] .theme-preview__child {
   display: block;
+}
+
+.theme-preview[data-portal-nav="groups"] .theme-preview__section {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.theme-preview[data-portal-nav="groups"] .theme-preview__link {
+  height: 18px;
+}
+
+/* Index: ruled index list, hero search and app-style tiles. */
+.theme-preview[data-portal-nav="index"] .theme-preview__nav {
+  border-radius: 2px;
+  box-shadow: 0 3px 0 -2px color-mix(in srgb, var(--nh-sidebar-text) 18%, transparent);
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__child {
+  display: block;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__top {
+  padding: 6px 0 4px;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__search {
+  height: 20px;
+  border-radius: 999px;
+  box-shadow: var(--nh-shadow-2);
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__section {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__heading {
+  margin-inline: auto;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__link {
+  flex-direction: column;
+  justify-content: center;
+  height: 22px;
+  border-color: transparent;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__link i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.theme-preview[data-portal-nav="index"] .theme-preview__link b {
+  flex: none;
   width: 70%;
-  height: 5px;
-  border-radius: 4px;
-  background: var(--preview-line);
 }
 
-.theme-preview--lime {
-  --preview-bg: #f4f5ef;
-  --preview-sidebar: #20251e;
-  --preview-panel: #e6edda;
-  --preview-card: #fff;
-  --preview-accent: #c9f36b;
-  --preview-muted: #3c4633;
-  --preview-line: #899879;
+/* Directory: dense text links. */
+.theme-preview[data-portal-theme="directory"] .theme-preview__grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
-.theme-preview--lime .theme-preview__sidebar { border-radius: 12px; }
-.theme-preview--lime .theme-preview__section { border-radius: 14px; }
-.theme-preview--lime .theme-preview__link { border-radius: 9px; }
-
-.theme-preview--ocean {
-  --preview-bg: #f0f4f8;
-  --preview-sidebar: #0a2540;
-  --preview-panel: #fff;
-  --preview-card: #f8fbff;
-  --preview-accent: #3b82f6;
-  --preview-muted: #2d4f7a;
-  --preview-line: #9cb6d0;
+.theme-preview[data-portal-theme="directory"] .theme-preview__link {
+  border-color: transparent;
+  background: transparent;
 }
 
-.theme-preview--nord {
-  --preview-bg: #eceff4;
-  --preview-sidebar: #3b4252;
-  --preview-panel: #e5e9f0;
-  --preview-card: #edf1f6;
-  --preview-accent: #88c0d0;
-  --preview-muted: #4c566a;
-  --preview-line: #9aa8bb;
+.theme-preview[data-portal-theme="directory"] .theme-preview__link b {
+  background: var(--nh-accent-ink);
 }
 
-.theme-preview--glass {
-  --preview-bg: linear-gradient(135deg, #ede7f6 0%, #e3f2fd 50%, #e0f2f1 100%);
-  --preview-sidebar: rgba(255, 255, 255, 0.5);
-  --preview-panel: rgba(255, 255, 255, 0.56);
-  --preview-card: rgba(255, 255, 255, 0.68);
-  --preview-accent: #7c4dff;
-  --preview-muted: rgba(124, 77, 255, 0.22);
-  --preview-line: rgba(74, 85, 104, 0.38);
+.theme-preview {
+  transition: transform 0.3s ease;
 }
 
-.theme-preview--neon {
-  --preview-bg: #0a0618;
-  --preview-sidebar: #080416;
-  --preview-panel: #110d24;
-  --preview-card: #17102f;
-  --preview-accent: #00f5ff;
-  --preview-muted: #1e1550;
-  --preview-line: #7b61ff;
-}
+@media (prefers-reduced-motion: reduce) {
+  .theme-preview {
+    transition: none;
+  }
 
-.theme-preview--paper {
-  --preview-bg: #f5f0e8;
-  --preview-sidebar: #3a3220;
-  --preview-panel: #faf7f2;
-  --preview-card: #fffdf9;
-  --preview-accent: #c4903c;
-  --preview-muted: #4a4030;
-  --preview-line: #cbb998;
-}
-
-.theme-card__thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.theme-card__body h3 {
-  margin: 16px 0 8px;
-}
-
-.theme-card__version {
-  font-size: 12px;
-  color: #999;
-  font-weight: 400;
-}
-
-.theme-card__body p {
-  margin: 0 0 12px;
-  color: #7b8798;
-  line-height: 1.6;
-  font-size: 13px;
-}
-
-.theme-card__actions {
-  display: flex;
-  gap: 8px;
-}
-
-@media (max-width: 1100px) {
-  .theme-grid {
-    grid-template-columns: 1fr;
+  .theme-card__thumb:hover .theme-preview {
+    transform: none;
   }
 }
-.theme-preview--directory { --preview-bg:#f5f7fa; --preview-sidebar:#263747; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#2563a6; --preview-muted:#2563a6; --preview-line:#2563a655; }
-.theme-preview--workspace { --preview-bg:#f3f5f8; --preview-sidebar:#253047; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#5265d8; --preview-muted:#5265d8; --preview-line:#5265d855; }
-.theme-preview--launchpad { --preview-bg:#f8f7f4; --preview-sidebar:#283c32; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#537862; --preview-muted:#537862; --preview-line:#53786255; }
-.theme-preview--blackgold { --preview-bg:#141413; --preview-sidebar:#f0e9da; --preview-panel:#22211e; --preview-card:#22211e; --preview-accent:#d5b87c; --preview-muted:#d5b87c; --preview-line:#d5b87c55; }
-.theme-preview--liquid { --preview-bg:#edf5fa; --preview-sidebar:#294458; --preview-panel:#ffffffaa; --preview-card:#ffffffaa; --preview-accent:#5086b3; --preview-muted:#5086b3; --preview-line:#5086b355; }
-
-/* Preview palettes mirror the portal surfaces. */
-.theme-preview--default2 {--preview-bg:#f3f5f7; --preview-sidebar:#ffffff; --preview-panel:#ffffff; --preview-card:#f9fafc; --preview-accent:#cb3d52; --preview-muted:#647184; --preview-line:#e1e6ed; }
-.theme-preview--ocean {--preview-bg:#eff5fa; --preview-sidebar:#132d42; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#176792; --preview-muted:#5b7287; --preview-line:#dbe6ee; }
-.theme-preview--neon {--preview-bg:#11101c; --preview-sidebar:#141220; --preview-panel:#1b192b; --preview-card:#211e33; --preview-accent:#77e0c0; --preview-muted:#afa8c7; --preview-line:#39344e; }
-.theme-preview--paper {--preview-bg:#f4f0e8; --preview-sidebar:#373229; --preview-panel:#fffcf7; --preview-card:#fffdf9; --preview-accent:#866031; --preview-muted:#786b59; --preview-line:#e5dccf; }
-.theme-preview--lime {--preview-bg:#f4f5ef; --preview-sidebar:#20251e; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#c9f36b; --preview-muted:#65735c; --preview-line:#dfe6d8; }
-.theme-preview--blackgold {--preview-bg:#18191b; --preview-sidebar:#202123; --preview-panel:#232426; --preview-card:#242527; --preview-accent:#d4b779; --preview-muted:#b8b2a6; --preview-line:#3c3b36; }
-.theme-preview--liquid {--preview-bg:#ecf3f8; --preview-sidebar:#f6faff; --preview-panel:#f9fcff; --preview-card:#ffffff; --preview-accent:#326d9b; --preview-muted:#597086; --preview-line:#d5e2ed; }
-.theme-preview--directory {--preview-bg:#f5f8fa; --preview-sidebar:#f8fbfc; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#1f6695; --preview-muted:#607585; --preview-line:#dce6eb; }
-.theme-preview--workspace {--preview-bg:#f2f5f9; --preview-sidebar:#202a3c; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#4f5eb7; --preview-muted:#64738a; --preview-line:#dfe5ee; }
-.theme-preview--launchpad {--preview-bg:#f7f8f5; --preview-sidebar:#f0f4ef; --preview-panel:#ffffff; --preview-card:#ffffff; --preview-accent:#3f6c51; --preview-muted:#65776c; --preview-line:#dfe7df; }
-.theme-preview--sakura {--preview-bg:#fff3f8;--preview-sidebar:#f8cde3;--preview-panel:#fffafd;--preview-card:#ffffff;--preview-accent:#b93877;--preview-muted:#806075;--preview-line:#f0d5e4;}
 </style>

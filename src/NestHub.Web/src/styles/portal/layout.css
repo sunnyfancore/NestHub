@@ -1,0 +1,266 @@
+/* Portal shell: grid frame, scroll container, footer and floating action surfaces. */
+@layer nh.layout {
+  .portal-page {
+    --nh-nav-width: var(--nh-sidebar-width);
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--nh-nav-width) minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--nh-text);
+    background-color: var(--nh-bg);
+    background-image: var(--nh-bg-image);
+    background-size: var(--nh-bg-size, auto);
+    font-family: var(--nh-font-sans);
+  }
+
+  .portal-main {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .portal-content {
+    flex: 1 0 auto;
+    display: grid;
+    align-content: start;
+    gap: 22px;
+    width: 100%;
+    max-width: var(--nh-content-max);
+    margin-inline: auto;
+    padding: var(--nh-content-pad) var(--nh-content-pad) 100px;
+  }
+
+  .portal-footer {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: var(--nh-content-max);
+    margin: 0 auto;
+    padding: 4px 20px calc(10px + env(safe-area-inset-bottom, 0px));
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    line-height: 1.7;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .portal-footer a {
+    color: var(--nh-accent-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .portal-footer p {
+    margin: 0.4em 0;
+  }
+
+  .portal-footer img {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  /* ── Floating action surfaces ── */
+  .portal-right-rail {
+    position: fixed;
+    right: 18px;
+    bottom: 100px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: calc(100dvh - 140px);
+    padding: 6px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-xl);
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-2);
+  }
+
+  .portal-right-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-right-rail :is(.portal-mobile-tools-toggle, .portal-mobile-view-switch) {
+    display: none;
+  }
+
+  .portal-right-rail .portal-rail-exit {
+    margin-top: 6px;
+  }
+
+  .portal-back-top {
+    position: fixed;
+    right: 24px;
+    bottom: 48px;
+    z-index: 40;
+  }
+
+  .portal-bottom-dock {
+    position: fixed;
+    left: calc(var(--nh-nav-width) + (100vw - var(--nh-nav-width)) / 2);
+    bottom: 24px;
+    z-index: 40;
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-3);
+    transform: translateX(-50%);
+  }
+}
+
+@layer nh.components {
+  /* Native circular icon button (replaces el-button circle). */
+  .portal-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--nh-text-muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-icon-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  .portal-icon-btn:hover {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-icon-btn:active {
+    transform: scale(0.94);
+  }
+
+  .portal-icon-btn:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  .portal-icon-btn :is(.el-icon, .ui-icon) {
+    font-size: inherit;
+  }
+
+  .portal-right-rail .portal-icon-btn {
+    border-radius: var(--nh-radius-md);
+  }
+
+  .portal-right-rail .portal-rail-exit:hover {
+    background: var(--nh-danger-soft);
+    color: var(--nh-danger);
+  }
+
+  .portal-back-top {
+    border-color: var(--nh-border);
+    border-radius: var(--nh-radius-lg);
+    background: var(--nh-surface-raised);
+    box-shadow: var(--nh-shadow-2);
+  }
+
+  /* Native text buttons (replace el-button inside .portal-feedback). */
+  .portal-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 18px;
+    border: 1px solid var(--nh-border-strong);
+    border-radius: var(--nh-radius-control);
+    background: var(--nh-surface-raised);
+    color: var(--nh-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-btn:hover {
+    border-color: var(--nh-accent-ink);
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-btn:active {
+    transform: translateY(1px);
+  }
+
+  .portal-btn:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  .portal-btn--primary {
+    border-color: var(--nh-accent);
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+  }
+
+  .portal-btn--primary:hover {
+    border-color: var(--nh-accent-hover);
+    background: var(--nh-accent-hover);
+    color: var(--nh-text-on-accent);
+  }
+
+  .portal-btn:disabled,
+  .portal-btn[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .portal-btn.is-loading,
+  .portal-btn[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  .portal-btn.is-loading::before,
+  .portal-btn[aria-busy="true"]::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: nh-spin 0.8s linear infinite;
+  }
+
+  @keyframes nh-spin {
+    to { transform: rotate(360deg); }
+  }
+}

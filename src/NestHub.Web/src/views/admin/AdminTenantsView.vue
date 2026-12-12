@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { Ban, Building2, CheckCircle2, KeyRound, Link2, Pencil, Plus, RefreshCw, Search } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSpinner } from '@/components/ui'
+import { confirmDialog, toast } from '@/composables/useFeedback'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { createTenant, getTenants, resetTenantPassword, toggleTenantActive, updateTenant } from '@/api/super'
 import type { AdminTenant } from '@/types/models'
 
@@ -10,12 +11,24 @@ const tenants = ref<AdminTenant[]>([])
 const loadError = ref('')
 let loadSequence = 0
 const keyword = ref('')
+const statuses = ['全部', '启用中', '已停用'] as const
+const status = ref<typeof statuses[number]>('全部')
+const toggling = ref('')
 const filteredTenants = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase()
-  return tenants.value.filter(tenant => !query || `${tenant.name} ${tenant.email || ''} ${tenant.displayName || ''}`.toLocaleLowerCase().includes(query))
+  return tenants.value.filter(tenant => {
+    if (status.value !== '全部' && tenant.isActive !== (status.value === '启用中')) return false
+    return !query || `${tenant.name} ${tenant.email || ''} ${tenant.displayName || ''}`.toLocaleLowerCase().includes(query)
+  })
 })
 const activeCount = computed(() => tenants.value.filter(tenant => tenant.isActive).length)
 const linkCount = computed(() => tenants.value.reduce((count, tenant) => count + tenant.linkCount, 0))
+
+const metrics = computed(() => [
+  { label: '租户总数', value: tenants.value.length, icon: Building2 },
+  { label: '启用中', value: activeCount.value, icon: CheckCircle2 },
+  { label: '收藏链接', value: linkCount.value, icon: Link2 },
+])
 
 // ── Create tenant dialog ──
 const createDialogVisible = ref(false)
@@ -54,9 +67,10 @@ function openCreate() {
 }
 
 async function submitCreate() {
+  if (creating.value) return
   const { name, email, password } = createForm.value
   if (!name.trim() || !email.trim() || !password) {
-    ElMessage.warning('请填写所有必填项。')
+    toast.warning('请填写所有必填项。')
     return
   }
   creating.value = true
@@ -67,11 +81,11 @@ async function submitCreate() {
       displayName: createForm.value.displayName.trim() || undefined,
       password,
     })
-    ElMessage.success('租户已创建。')
+    toast.success('租户已创建。')
     createDialogVisible.value = false
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '创建租户失败。')
+    toast.error(error?.response?.data?.message || '创建租户失败。')
   } finally {
     creating.value = false
   }
@@ -84,21 +98,22 @@ function openEdit(tenant: AdminTenant) {
 }
 
 async function submitEdit() {
+  if (editing.value || !editTarget.value) return
   if (!editForm.value.name.trim()) {
-    ElMessage.warning('租户名称不能为空。')
+    toast.warning('租户名称不能为空。')
     return
   }
   editing.value = true
   try {
-    await updateTenant(editTarget.value!.id, {
+    await updateTenant(editTarget.value.id, {
       name: editForm.value.name.trim(),
       displayName: editForm.value.displayName.trim() || undefined,
     })
-    ElMessage.success('租户已更新。')
+    toast.success('租户已更新。')
     editDialogVisible.value = false
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '更新租户失败。')
+    toast.error(error?.response?.data?.message || '更新租户失败。')
   } finally {
     editing.value = false
   }
@@ -106,17 +121,25 @@ async function submitEdit() {
 
 async function handleToggleActive(tenant: AdminTenant) {
   if (tenant.isSuperAdmin) {
-    ElMessage.warning('不能禁用超级管理员。')
+    toast.warning('不能禁用超级管理员。')
     return
   }
   const action = tenant.isActive ? '停用' : '启用'
-  await ElMessageBox.confirm(`确认${action}租户「${tenant.name}」吗？`, `${action}租户`, { type: 'warning' })
+  if (toggling.value) return
+  const confirmed = await confirmDialog({
+    title: `${action}租户`, message: `确认${action}租户「${tenant.name}」吗？`,
+    confirmText: action, variant: tenant.isActive ? 'danger' : 'default',
+  })
+  if (!confirmed) return
+  toggling.value = tenant.id
   try {
     await toggleTenantActive(tenant.id)
-    ElMessage.success(`租户已${action}。`)
+    toast.success(`租户已${action}。`)
     await load()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || `${action}租户失败。`)
+    toast.error(error?.response?.data?.message || `${action}租户失败。`)
+  } finally {
+    toggling.value = ''
   }
 }
 
@@ -127,17 +150,18 @@ function openResetPassword(tenant: AdminTenant) {
 }
 
 async function submitResetPassword() {
+  if (resetting.value || !resetTarget.value?.email) return
   if (!newPassword.value) {
-    ElMessage.warning('请输入新密码。')
+    toast.warning('请输入新密码。')
     return
   }
   resetting.value = true
   try {
-    await resetTenantPassword(resetTarget.value!.id, newPassword.value)
-    ElMessage.success('密码已重置。')
+    await resetTenantPassword(resetTarget.value.id, newPassword.value)
+    toast.success('密码已重置。')
     resetDialogVisible.value = false
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '重置密码失败。')
+    toast.error(error?.response?.data?.message || '重置密码失败。')
   } finally {
     resetting.value = false
   }
@@ -152,203 +176,160 @@ onBeforeUnmount(() => { ++loadSequence })
 </script>
 
 <template>
-  <div class="admin-page tenant-page">
-    <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
-    <div class="tenant-overview">
-      <div class="tenant-stat"><span>租户总数</span><strong>{{ tenants.length }}</strong><small>独立的导航空间</small></div>
-      <div class="tenant-stat"><span>启用中</span><strong>{{ activeCount }}</strong><small>可正常访问的空间</small></div>
-      <div class="tenant-stat"><span>收藏链接</span><strong>{{ linkCount }}</strong><small>所有租户的链接总数</small></div>
-    </div>
-    <section class="tenant-directory">
-    <div class="tenant-directory__heading"><div><h2>租户列表</h2><p>管理导航空间、访问状态与登录账号。</p></div><span>{{ filteredTenants.length }} 个空间</span></div>
-    <div class="admin-toolbar">
-      <div class="admin-toolbar__left">
-        <el-input v-model="keyword" clearable placeholder="搜索名称或邮箱" aria-label="搜索租户" style="width: 240px" />
-        <el-button type="primary" @click="openCreate">
-          <i class="fa fa-plus" aria-hidden="true"></i>
-          创建租户
-        </el-button>
+  <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">租户管理</h1>
+      <div class="flex gap-2">
+        <UiButton variant="primary" @click="openCreate"><Plus class="size-4" />创建租户</UiButton>
+        <UiButton :loading="loading" @click="load"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
-      <el-button @click="load">
-        <i class="fa fa-refresh" aria-hidden="true"></i>
-        刷新
-      </el-button>
-    </div>
-
-    <div class="admin-mobile-records" v-loading="loading">
-      <article v-for="item in filteredTenants" :key="item.id" class="admin-record">
-        <div class="admin-record__heading"><h3>{{ item.name }}</h3><el-tag :type="item.isActive ? 'success' : 'danger'">{{ item.isActive ? '启用' : '停用' }}</el-tag></div>
-        <p class="admin-record__url">{{ item.email || '未设置邮箱' }}</p>
-        <dl class="admin-record__details"><div><dt>角色</dt><dd>{{ item.isSuperAdmin ? '超级管理员' : '普通租户' }}</dd></div><div><dt>链接</dt><dd>{{ item.linkCount }}</dd></div><div><dt>创建</dt><dd>{{ formatDate(item.createdAt) }}</dd></div></dl>
-        <div class="admin-record__actions"><el-button @click="openEdit(item)">编辑</el-button><el-button v-if="!item.isSuperAdmin" :type="item.isActive ? 'warning' : 'success'" plain @click="handleToggleActive(item)">{{ item.isActive ? '停用' : '启用' }}</el-button><el-button v-if="item.email" @click="openResetPassword(item)">重置密码</el-button></div>
+    </header>
+    <UiAlert v-if="loadError" variant="warning" :title="loadError">
+      <template #action><UiButton size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
+    </UiAlert>
+    <div class="grid grid-cols-3 gap-2 sm:gap-4">
+      <article v-for="metric in metrics" :key="metric.label" class="min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-3 sm:p-5">
+        <div class="flex flex-wrap-reverse items-center justify-between gap-1 text-xs text-[var(--ui-text-muted)] sm:text-sm">
+          {{ metric.label }}
+          <component :is="metric.icon" class="size-4 text-[var(--ui-accent)] sm:size-5" />
+        </div>
+        <p class="mt-2 text-xl font-semibold tracking-tight break-all tabular-nums sm:text-3xl">{{ metric.value }}</p>
       </article>
-      <el-empty v-if="!loading && !filteredTenants.length" description="暂无符合条件的租户" :image-size="64" />
     </div>
-    <el-table class="admin-desktop-records"
-      v-loading="loading"
-      :data="filteredTenants"
-      row-key="id"
-      :max-height="560"
-    >
-      <el-table-column prop="name" label="租户名称" min-width="140" show-overflow-tooltip />
-      <el-table-column prop="email" label="邮箱" min-width="180" show-overflow-tooltip>
-        <template #default="{ row }">
-          {{ row.email || '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="80">
-        <template #default="{ row }">
-          <el-tag :type="row.isActive ? 'success' : 'danger'" size="small">
-            {{ row.isActive ? '启用' : '停用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="超管" width="70">
-        <template #default="{ row }">
-          <el-tag v-if="row.isSuperAdmin" type="warning" size="small">是</el-tag>
-          <span v-else>-</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="linkCount" label="链接数" width="80" />
-      <el-table-column label="创建时间" width="170">
-        <template #default="{ row }">
-          {{ formatDate(row.createdAt) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="280" fixed="right">
-        <template #default="{ row }">
-          <el-button text type="primary" size="small" @click="openEdit(row)">
-            <i class="fa fa-edit" aria-hidden="true"></i>
-            编辑
-          </el-button>
-          <el-button
-            v-if="!row.isSuperAdmin"
-            text
-            :type="row.isActive ? 'warning' : 'success'"
-            size="small"
-            @click="handleToggleActive(row)"
-          >
-            <i class="fa" :class="row.isActive ? 'fa-ban' : 'fa-check'" aria-hidden="true"></i>
-            {{ row.isActive ? '停用' : '启用' }}
-          </el-button>
-          <el-button
-            v-if="row.email"
-            text
-            type="primary"
-            size="small"
-            @click="openResetPassword(row)"
-          >
-            <i class="fa fa-key" aria-hidden="true"></i>
-            重置密码
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <section class="overflow-hidden rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs">
+      <div class="flex flex-wrap items-center gap-2 border-b border-[var(--ui-border)] p-4 justify-between">
+        <UiInput v-model="keyword" clearable aria-label="搜索租户" placeholder="搜索名称或邮箱" class="sm:max-w-xs">
+          <template #prefix><Search class="size-4" /></template>
+        </UiInput>
+        <div role="group" aria-label="租户状态" class="flex rounded-xl bg-[var(--ui-subtle)] p-1">
+          <UiButton v-for="option in statuses" :key="option" size="sm" variant="ghost" :aria-pressed="status === option"
+            :class="status === option ? 'bg-[var(--ui-bg)] text-[var(--ui-accent)] shadow-xs' : ''" @click="status = option">{{ option }}</UiButton>
+        </div>
+      </div>
+      <div class="relative min-h-24">
+        <UiSpinner v-if="loading" overlay label="正在加载租户" />
+        <div v-if="filteredTenants.length" class="hidden max-h-[65vh] overflow-x-auto md:block">
+          <table class="w-full text-left text-sm whitespace-nowrap tabular-nums">
+            <thead class="sticky top-0 z-10 bg-[var(--ui-subtle)]/70 text-xs text-[var(--ui-text-muted)] backdrop-blur-md [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium">
+              <tr>
+                <th scope="col">租户名称</th>
+                <th scope="col">邮箱</th>
+                <th scope="col">状态</th>
+                <th scope="col">角色</th>
+                <th scope="col">链接数</th>
+                <th scope="col">创建时间</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--ui-border)] [&_td]:px-4 [&_td]:py-3">
+              <tr v-for="row in filteredTenants" :key="row.id" class="transition-colors hover:bg-[var(--ui-hover)]">
+                <td class="max-w-48">
+                  <p class="truncate font-medium" :title="row.name">{{ row.name }}</p>
+                  <p v-if="row.displayName" class="truncate text-xs text-[var(--ui-text-muted)]" :title="row.displayName">{{ row.displayName }}</p>
+                </td>
+                <td class="max-w-60 truncate" :title="row.email || ''">{{ row.email || '未设置邮箱' }}</td>
+                <td><UiBadge dot :variant="row.isActive ? 'success' : 'danger'">{{ row.isActive ? '启用' : '停用' }}</UiBadge></td>
+                <td><UiBadge v-if="row.isSuperAdmin" variant="warning">超级管理员</UiBadge><span v-else class="text-xs text-[var(--ui-text-muted)]">普通租户</span></td>
+                <td>{{ row.linkCount }}</td>
+                <td class="text-xs text-[var(--ui-text-muted)]">{{ formatDate(row.createdAt) }}</td>
+                <td>
+                  <div class="flex">
+                    <UiButton size="icon" variant="ghost" aria-label="编辑" title="编辑" @click="openEdit(row)"><Pencil class="size-4" /></UiButton>
+                    <UiButton v-if="!row.isSuperAdmin" size="icon" variant="ghost" :class="row.isActive ? 'hover:text-[var(--ui-danger)]' : 'text-[var(--ui-success)]'"
+                      :title="row.isActive ? '停用租户' : '启用租户'" :aria-label="row.isActive ? '停用租户' : '启用租户'"
+                      :loading="toggling === row.id" :disabled="!!toggling" @click="handleToggleActive(row)">
+                      <component :is="row.isActive ? Ban : CheckCircle2" v-if="toggling !== row.id" class="size-4" />
+                    </UiButton>
+                    <UiButton size="icon" variant="ghost" aria-label="重置密码" title="重置密码" v-if="row.email" @click="openResetPassword(row)"><KeyRound class="size-4" /></UiButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="filteredTenants.length" class="grid gap-3 p-3 md:hidden">
+          <article v-for="row in filteredTenants" :key="row.id" class="min-w-0 space-y-3 rounded-xl border border-[var(--ui-border)] p-3 text-sm tabular-nums">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="truncate font-semibold">{{ row.name }}</h2>
+              <UiBadge dot :variant="row.isActive ? 'success' : 'danger'">{{ row.isActive ? '启用' : '停用' }}</UiBadge>
+              <UiBadge v-if="row.isSuperAdmin" variant="warning">超级管理员</UiBadge>
+            </div>
+            <div class="space-y-1 break-all text-[var(--ui-text-muted)]">
+              <p v-if="row.displayName">{{ row.displayName }}</p>
+              <p>{{ row.email || '未设置邮箱' }}</p>
+              <p class="text-xs">{{ row.linkCount }} 条链接 · 创建于 {{ formatDate(row.createdAt) }}</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <UiButton size="sm" @click="openEdit(row)"><Pencil class="size-4" />编辑</UiButton>
+              <UiButton v-if="!row.isSuperAdmin" size="sm" :variant="row.isActive ? 'danger-outline' : 'outline'"
+                :title="row.isActive ? '停用租户' : '启用租户'" :aria-label="row.isActive ? '停用租户' : '启用租户'"
+                :loading="toggling === row.id" :disabled="!!toggling" @click="handleToggleActive(row)">
+                <component :is="row.isActive ? Ban : CheckCircle2" v-if="toggling !== row.id" class="size-4" />{{ row.isActive ? '停用' : '启用' }}
+              </UiButton>
+              <UiButton size="sm" v-if="row.email" @click="openResetPassword(row)"><KeyRound class="size-4" />重置密码</UiButton>
+            </div>
+          </article>
+        </div>
+        <UiEmpty v-if="!loading && !loadError && !filteredTenants.length" title="暂无符合条件的租户" />
+      </div>
     </section>
 
-    <!-- Create tenant dialog -->
-    <el-dialog v-model="createDialogVisible" title="创建租户" width="480" :close-on-click-modal="false">
-      <el-form label-position="top">
-        <el-form-item label="租户名称" required>
-          <el-input v-model="createForm.name" placeholder="请输入租户名称" />
-        </el-form-item>
-        <el-form-item label="邮箱" required>
-          <el-input v-model="createForm.email" placeholder="请输入登录邮箱" />
-        </el-form-item>
-        <el-form-item label="显示名称">
-          <el-input v-model="createForm.displayName" placeholder="可选，默认与租户名称相同" />
-        </el-form-item>
-        <el-form-item label="密码" required>
-          <el-input v-model="createForm.password" type="password" show-password placeholder="请输入密码" />
-        </el-form-item>
-      </el-form>
+    <UiDialog v-model:open="createDialogVisible" title="创建租户" max-width="460px" :prevent-close="creating" :close-on-backdrop="false">
+      <form id="tenant-create" class="space-y-4 text-sm" @submit.prevent="submitCreate">
+        <div class="space-y-2">
+          <label for="create-name" class="block font-medium">租户名称</label>
+          <UiInput id="create-name" v-model="createForm.name" :disabled="creating" placeholder="请输入租户名称" />
+        </div>
+        <div class="space-y-2">
+          <label for="create-email" class="block font-medium">邮箱</label>
+          <UiInput id="create-email" v-model="createForm.email" :disabled="creating" type="email" placeholder="请输入登录邮箱" />
+        </div>
+        <div class="space-y-2">
+          <label for="create-displayName" class="block font-medium">显示名称（可选）</label>
+          <UiInput id="create-displayName" v-model="createForm.displayName" :disabled="creating" placeholder="默认与租户名称相同" />
+        </div>
+        <div class="space-y-2">
+          <label for="create-password" class="block font-medium">密码</label>
+          <UiInput id="create-password" v-model="createForm.password" :disabled="creating" type="password" show-password autocomplete="new-password" placeholder="请输入密码" />
+        </div>
+      </form>
       <template #footer>
-        <el-button @click="createDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="submitCreate">确认创建</el-button>
+        <UiButton :disabled="creating" @click="createDialogVisible = false">取消</UiButton>
+        <UiButton variant="primary" type="submit" form="tenant-create" :loading="creating">确认创建</UiButton>
       </template>
-    </el-dialog>
+    </UiDialog>
 
-    <!-- Edit tenant dialog -->
-    <el-dialog v-model="editDialogVisible" title="编辑租户" width="420" :close-on-click-modal="false">
-      <p class="edit-target-info">
-        租户：<strong>{{ editTarget?.name }}</strong>
-        <template v-if="editTarget?.email">（{{ editTarget?.email }}）</template>
-      </p>
-      <el-form label-position="top">
-        <el-form-item label="租户名称" required>
-          <el-input v-model="editForm.name" placeholder="请输入租户名称" />
-        </el-form-item>
-        <el-form-item label="显示名称">
-          <el-input v-model="editForm.displayName" placeholder="可选，用于前端显示" />
-        </el-form-item>
-      </el-form>
+    <UiDialog v-model:open="editDialogVisible" title="编辑租户" max-width="460px" :prevent-close="editing" :close-on-backdrop="false"
+      :description="[editTarget?.name, editTarget?.email].filter(Boolean).join(' · ')">
+      <form id="tenant-edit" class="space-y-4 text-sm" @submit.prevent="submitEdit">
+        <div class="space-y-2">
+          <label for="edit-name" class="block font-medium">租户名称</label>
+          <UiInput id="edit-name" v-model="editForm.name" :disabled="editing" placeholder="请输入租户名称" />
+        </div>
+        <div class="space-y-2">
+          <label for="edit-displayName" class="block font-medium">显示名称（可选）</label>
+          <UiInput id="edit-displayName" v-model="editForm.displayName" :disabled="editing" placeholder="用于前端显示" />
+        </div>
+      </form>
       <template #footer>
-        <el-button @click="editDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="editing" @click="submitEdit">保存</el-button>
+        <UiButton :disabled="editing" @click="editDialogVisible = false">取消</UiButton>
+        <UiButton variant="primary" type="submit" form="tenant-edit" :loading="editing">保存</UiButton>
       </template>
-    </el-dialog>
+    </UiDialog>
 
-    <!-- Reset password dialog -->
-    <el-dialog v-model="resetDialogVisible" title="重置密码" width="420" :close-on-click-modal="false">
-      <p class="reset-target-info">
-        正在为租户 <strong>{{ resetTarget?.name }}</strong>
-        <template v-if="resetTarget?.email">（{{ resetTarget?.email }}）</template>
-        重置密码。
-      </p>
-      <el-form label-position="top">
-        <el-form-item label="新密码" required>
-          <el-input v-model="newPassword" type="password" show-password placeholder="请输入新密码" />
-        </el-form-item>
-      </el-form>
+    <UiDialog v-model:open="resetDialogVisible" title="重置密码" max-width="460px" :prevent-close="resetting" :close-on-backdrop="false"
+      :description="[resetTarget?.name, resetTarget?.email].filter(Boolean).join(' · ')">
+      <form id="tenant-reset" class="space-y-4 text-sm" @submit.prevent="submitResetPassword">
+        <div class="space-y-2">
+          <label for="reset-newPassword" class="block font-medium">新密码</label>
+          <UiInput id="reset-newPassword" v-model="newPassword" :disabled="resetting" type="password" show-password autocomplete="new-password" placeholder="请输入新密码" />
+        </div>
+      </form>
       <template #footer>
-        <el-button @click="resetDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="resetting" @click="submitResetPassword">确认重置</el-button>
+        <UiButton :disabled="resetting" @click="resetDialogVisible = false">取消</UiButton>
+        <UiButton variant="primary" type="submit" form="tenant-reset" :loading="resetting">确认重置</UiButton>
       </template>
-    </el-dialog>
+    </UiDialog>
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: flex;
-  flex-direction: column;
-  height: auto;
-  gap: 16px;
-  overflow: visible;
-  min-width: 0;
-}
-
-.admin-page .el-table {
-  flex: none;
-  min-height: 0;
-}
-
-.admin-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.admin-toolbar__left {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.edit-target-info,
-.reset-target-info {
-  margin-bottom: 16px;
-  font-size: 14px;
-  color: #666;
-}
-
-@media (max-width: 760px) {
-  .admin-page {
-    height: auto;
-  }
-}
-</style>

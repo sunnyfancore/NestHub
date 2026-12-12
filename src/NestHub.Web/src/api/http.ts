@@ -1,62 +1,37 @@
 import axios from 'axios'
-import { AUTH_TOKEN_KEY } from '@/stores/auth'
+import { AUTH_TOKEN_KEY, useAuthStore } from '@/stores/auth'
 
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 15000,
 })
 
-let isRefreshing = false
-let refreshPromise: Promise<void> | null = null
-
-http.interceptors.request.use((config) => {
+// 同步捕获请求发出时的身份，禁止在切换账号后重放旧请求。
+http.interceptors.request.use(config => {
+  const auth = useAuthStore()
   const token = localStorage.getItem(AUTH_TOKEN_KEY)
-
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-
-  return config
-})
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return Object.assign(config, { sessionVersion: auth.sessionVersion })
+}, undefined, { synchronous: true })
 
 http.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config
-    if (error.response?.status === 401 && !originalRequest._retried) {
-      originalRequest._retried = true
-
-      if (!isRefreshing) {
-        isRefreshing = true
-        refreshPromise = axios.post('/api/auth/renew', null, {
-          headers: { Authorization: `Bearer ${localStorage.getItem(AUTH_TOKEN_KEY)}` },
-        }).then((res) => {
-          const newToken = res.data.token
-          localStorage.setItem(AUTH_TOKEN_KEY, newToken)
-          if (res.data.expiresAtUtc) {
-            localStorage.setItem('nesthub.expiresAt', res.data.expiresAtUtc)
-          }
-        }).catch(() => {
-          localStorage.removeItem(AUTH_TOKEN_KEY)
-          localStorage.removeItem('nesthub.expiresAt')
-          localStorage.removeItem('nesthub.isSuperAdmin')
-          localStorage.removeItem('nesthub-portal-cache')
-          localStorage.removeItem('nesthub.public-view')
-        }).finally(() => {
-          isRefreshing = false
-          refreshPromise = null
-        })
-      }
-
-      await refreshPromise
-
-      const newToken = localStorage.getItem(AUTH_TOKEN_KEY)
-      if (newToken) {
-        originalRequest.headers.Authorization = `Bearer ${newToken}`
-        return http(originalRequest)
-      }
+  response => response,
+  async error => {
+    const request = error.config
+    if (error.response?.status !== 401 || !request || request._retried ||
+        ['/auth/renew', '/auth/login', '/auth/request-reset', '/auth/confirm-reset'].includes(request.url)) {
+      throw error
     }
 
-    return Promise.reject(error)
+    const auth = useAuthStore()
+    const current = () => request.sessionVersion === auth.sessionVersion && auth.token &&
+      auth.token === localStorage.getItem(AUTH_TOKEN_KEY) && !request.signal?.aborted
+    if (!current() || !request.headers.Authorization) throw error
+
+    // 较晚返回的 401 可以直接使用同一会话已经更新的令牌。
+    if (request.headers.Authorization === `Bearer ${auth.token}` && !await auth.renewSession()) throw error
+    if (!current()) throw error
+    request._retried = true
+    return http(request)
   },
 )

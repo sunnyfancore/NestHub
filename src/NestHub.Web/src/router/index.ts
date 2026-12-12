@@ -1,5 +1,15 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import { AUTH_TOKEN_KEY } from '@/stores/auth'
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import { prefetchPortal } from '@/composables/usePortalResource'
+import { AUTH_TOKEN_KEY, useAuthStore } from '@/stores/auth'
+import { applySurface, resolveInitialTheme } from '@/themes/boot'
+import { loadThemeSkin, type SurfaceName } from '@/themes/registry'
+
+function resolveSurface(to: RouteLocationNormalized): SurfaceName {
+  if (to.path.startsWith('/admin')) return 'admin'
+  if (to.path.startsWith('/share/')) return 'share'
+  if (to.name === 'portal' || to.path === '/') return 'portal'
+  return 'auth'
+}
 
 const router = createRouter({
   history: createWebHistory(),
@@ -14,7 +24,15 @@ const router = createRouter({
     {
       path: '/',
       name: 'portal',
-      component: () => import('@/views/PortalView.vue'),
+      component: () => {
+        const preview = new URLSearchParams(window.location.search).get('preview')
+        const initialTheme = document.documentElement.dataset.portalTheme || resolveInitialTheme(preview)
+        void prefetchPortal()
+        return Promise.all([
+          import('@/views/PortalView.vue'),
+          loadThemeSkin(initialTheme),
+        ]).then(([mod]) => mod)
+      },
     },
     {
       path: '/login',
@@ -146,7 +164,23 @@ router.beforeEach((to) => {
     return { name: 'portal' }
   }
 
+  if (!to.path.startsWith('/share/')) {
+    const authStore = useAuthStore()
+    if (isAuthenticated && !authStore.token && !authStore.isRestoring) {
+      void authStore.restore()
+    }
+  }
+
   return true
+})
+
+router.afterEach((to) => {
+  const surface = resolveSurface(to)
+  if (surface !== 'portal') {
+    delete document.documentElement.dataset.portalTheme
+    delete document.documentElement.dataset.portalNav
+  }
+  applySurface(surface)
 })
 
 export { router }

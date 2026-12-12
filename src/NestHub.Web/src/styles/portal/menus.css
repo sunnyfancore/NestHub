@@ -1,0 +1,172 @@
+/* Opaque floating menus: search engine picker, search suggestions and context menus. */
+@layer nh.components {
+  .portal-engine-menu,
+  .portal-suggest,
+  .portal-context-menu {
+    z-index: 40;
+    max-height: min(420px, 60dvh);
+    padding: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-md);
+    background: var(--nh-surface-raised);
+    color: var(--nh-text);
+    box-shadow: var(--nh-shadow-3);
+  }
+
+  .portal-engine-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 4px;
+    width: 136px;
+  }
+
+  .portal-suggest {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    left: 0;
+  }
+
+  .portal-context-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 168px;
+    max-width: calc(100vw - 16px);
+    max-height: min(420px, calc(100dvh - 16px));
+    animation: nh-menu-in var(--nh-dur-fast) var(--nh-ease-out);
+  }
+
+  .portal-engine-menu__item,
+  .portal-suggest__item,
+  .portal-context-menu__item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: var(--nh-radius-sm);
+    background: transparent;
+    color: var(--nh-text);
+    font-size: 14px;
+    text-align: left;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-context-menu__item {
+    font-size: 13px;
+  }
+
+  .portal-engine-menu__item:hover,
+  .portal-suggest__item:hover,
+  .portal-context-menu__item:hover,
+  .portal-engine-menu__item.is-active,
+  .portal-suggest__item.is-active {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-engine-menu__item.is-active {
+    font-weight: 650;
+  }
+
+  .portal-engine-menu__item:focus-visible,
+  .portal-suggest__item:focus-visible,
+  .portal-context-menu__item:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: -2px;
+  }
+
+  .portal-context-menu__item.is-danger {
+    color: var(--nh-danger);
+  }
+
+  .portal-context-menu__item.is-danger:hover {
+    background: var(--nh-danger-soft);
+    color: var(--nh-danger);
+  }
+
+  .portal-context-menu__divider {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--nh-border);
+  }
+
+  /* ── Suggestions ── */
+  .portal-suggest__item {
+    gap: 10px;
+    padding-block: 9px;
+  }
+
+  .portal-suggest__icon {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--nh-radius-xs);
+    object-fit: contain;
+  }
+
+  .portal-suggest__icon-fallback {
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--nh-text-muted);
+    text-align: center;
+  }
+
+  .portal-suggest__title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: inherit;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-suggest__category {
+    flex-shrink: 0;
+    max-width: 30%;
+    overflow: hidden;
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-suggest__footer {
+    margin: 4px -6px -6px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--nh-border);
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    line-height: 1.6;
+    text-align: center;
+  }
+
+  /* ── Vue <transition> hooks ── */
+  .portal-engine-pop-enter-active,
+  .portal-engine-pop-leave-active,
+  .portal-suggest-enter-active,
+  .portal-suggest-leave-active {
+    transition:
+      opacity var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-engine-pop-enter-from,
+  .portal-engine-pop-leave-to,
+  .portal-suggest-enter-from,
+  .portal-suggest-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  @keyframes nh-menu-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  }
+}

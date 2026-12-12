@@ -1,0 +1,93 @@
+/* paper · 纸笺: leather-bound index, serif headings, ruled sheets and warm light. */
+@layer nh.theme {
+  :root[data-portal-theme="paper"] {
+    --nh-grid-gap: 10px;
+    --nh-section-pad: 22px 24px 24px;
+    --nh-particle-color: var(--nh-accent-2);
+  }
+
+  :root[data-portal-theme="paper"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 2px;
+    background: var(--nh-sidebar-active-text);
+    color: #2a2118;
+    font-family: var(--nh-font-display);
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link {
+    border-radius: 2px;
+    border-bottom-color: color-mix(in srgb, var(--nh-sidebar-text) 10%, transparent);
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link-text {
+    font-family: var(--nh-font-display);
+    letter-spacing: 0.04em;
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link.is-active {
+    box-shadow: inset 3px 0 0 var(--nh-sidebar-active-text);
+  }
+
+  :root[data-portal-theme="paper"] .portal-search-shell {
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="paper"] .portal-section {
+    box-shadow: 0 1px 0 var(--nh-border), 0 10px 24px -18px rgb(60 40 20 / 0.35);
+  }
+
+  :root[data-portal-theme="paper"] .portal-section__head {
+    padding-bottom: 10px;
+    border-bottom: 3px double var(--nh-border-strong);
+  }
+
+  :root[data-portal-theme="paper"] .portal-section__title h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  :root[data-portal-theme="paper"] .portal-child-tab {
+    border-color: transparent;
+    border-bottom-color: var(--nh-border);
+    border-radius: 0;
+  }
+
+  :root[data-portal-theme="paper"] .portal-child-tab.is-active {
+    border-color: transparent;
+    border-bottom-color: var(--nh-accent-ink);
+    background: transparent;
+  }
+
+  :root[data-portal-theme="paper"] .portal-card {
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="paper"] .portal-card__icon {
+    border-radius: 4px;
+    background: var(--nh-surface-sunken);
+  }
+
+  :root[data-portal-theme="paper"] .portal-card__copy p {
+    font-style: italic;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="paper"] .portal-card:hover {
+      box-shadow: 0 6px 16px -10px rgb(60 40 20 / 0.45);
+      transform: translateY(-1px);
+    }
+  }
+
+  :root[data-portal-theme="paper"] .theme-particles__glyph {
+    font-size: calc(var(--particle-size, 12px) * 1.6);
+  }
+
+  :root[data-portal-theme="paper"] .theme-ambient span {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent-2) 20%, transparent), transparent);
+    animation-duration: 22s;
+  }
+}

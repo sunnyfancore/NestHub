@@ -1,10 +1,8 @@
 import { createApp } from 'vue'
-import 'element-plus/es/components/message/style/css'
-import 'element-plus/es/components/message-box/style/css'
-import 'font-awesome/css/font-awesome.min.css'
-import './style.css'
-import './styles/portal-palette.css'
-import './styles/editor-dialogs.css'
+import './styles/layers.css'
+import './styles/base.css'
+import './styles/tokens/contract.css'
+import './styles/tokens/palettes.css'
 import App from './App.vue'
 import { router } from './router'
 import { pinia } from './stores'
@@ -16,6 +14,8 @@ app.use(pinia)
 app.use(router)
 
 const authStore = useAuthStore()
+if (!window.location.pathname.startsWith('/share/')) {
+  void authStore.restore()
+}
 
-void authStore.restore()
 app.mount('#app')

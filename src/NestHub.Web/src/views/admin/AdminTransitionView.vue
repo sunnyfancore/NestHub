@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { Code, Save, Timer } from 'lucide-vue-next'
 import { getTransitionSetting, updateTransitionSetting, type TransitionSetting } from '@/api/transition'
+import { UiAlert, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -13,82 +15,123 @@ const form = ref<TransitionSetting>({
   adScript2: '',
 })
 
+/** 数字输入框返回字符串，这里转换回秒数。 */
+function secondsModel(key: 'visitorStaySeconds' | 'adminStaySeconds') {
+  return computed({
+    get: () => String(form.value[key] ?? ''),
+    set: (value: string) => { form.value[key] = value === '' ? NaN : Number(value) },
+  })
+}
+const visitorSeconds = secondsModel('visitorStaySeconds')
+const adminSeconds = secondsModel('adminStaySeconds')
+
+function validSeconds(value: number) {
+  return Number.isInteger(value) && value >= 0 && value <= 86400
+}
+
 async function load() {
   loading.value = true
 
   try {
     form.value = await getTransitionSetting()
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '获取过滤页设置失败。')
+    toast.error(error?.response?.data?.message || '获取过滤页设置失败。')
   } finally {
     loading.value = false
   }
 }
 
 async function submit() {
+  if (!validSeconds(form.value.visitorStaySeconds) || !validSeconds(form.value.adminStaySeconds)) {
+    toast.warning('停留时间需为 0 - 86400 之间的整数秒。')
+    return
+  }
   saving.value = true
 
   try {
     form.value = await updateTransitionSetting(form.value)
-    ElMessage.success('过滤页设置已保存。')
+    toast.success('过滤页设置已保存。')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '过滤页设置保存失败。')
+    toast.error(error?.response?.data?.message || '过滤页设置保存失败。')
   } finally {
     saving.value = false
   }
 }
 
 onMounted(load)
+
+const cardClass = 'relative rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]'
+const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
+const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 </script>
 
 <template>
-  <div class="admin-page" v-loading="loading">
-    <div class="form-card">
-      <div class="form-note">
-        过滤页用于在访客点击外部链接时先展示一个停留页，你可以控制访客与管理员的停留时间，并配置两段扩展广告脚本。
+  <div class="mx-auto grid w-full max-w-4xl gap-5">
+    <header>
+      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">过滤页面</h1>
+      <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">访客打开外部链接前的中转停留页。</p>
+    </header>
+
+    <UiAlert
+      variant="info"
+      description="过滤页用于在访客点击外部链接时先展示一个停留页，你可以控制访客与管理员的停留时间，并配置两段扩展广告脚本。"
+    />
+
+    <form :class="cardClass" @submit.prevent="submit">
+      <UiSpinner v-if="loading" overlay label="正在读取设置…" />
+
+      <!-- Toggle header -->
+      <div class="flex items-center justify-between gap-4 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <div class="min-w-0">
+          <h2 class="text-[15px] font-semibold text-[var(--ui-text)]">启用过滤页</h2>
+          <p :class="hintClass">关闭后点击链接将直接跳转到目标网站。</p>
+        </div>
+        <UiSwitch v-model="form.isEnabled" active-text="已开启" inactive-text="已关闭" class="shrink-0" />
       </div>
 
-      <el-form label-position="top">
-        <el-form-item label="过滤页开关">
-          <el-switch v-model="form.isEnabled" />
-        </el-form-item>
-        <el-form-item label="访客停留时间（秒）">
-          <el-input-number v-model="form.visitorStaySeconds" :min="0" :max="86400" />
-        </el-form-item>
-        <el-form-item label="管理员停留时间（秒）">
-          <el-input-number v-model="form.adminStaySeconds" :min="0" :max="86400" />
-        </el-form-item>
-        <el-form-item label="广告脚本 1">
-          <el-input v-model="form.adScript1" type="textarea" :rows="4" />
-        </el-form-item>
-        <el-form-item label="广告脚本 2">
-          <el-input v-model="form.adScript2" type="textarea" :rows="4" />
-        </el-form-item>
-        <el-button type="primary" :loading="saving" @click="submit">保存过滤页设置</el-button>
-      </el-form>
-    </div>
+      <!-- Stay seconds -->
+      <div class="grid gap-5 border-b border-[var(--ui-border)] p-5 sm:p-6">
+        <div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--ui-text)]">
+          <Timer class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />停留时间
+        </div>
+        <div class="grid gap-5 sm:grid-cols-2">
+          <div class="grid content-start gap-1.5">
+            <label for="transition-visitor" :class="labelClass">访客停留时间</label>
+            <UiInput id="transition-visitor" v-model="visitorSeconds" type="number" :min="0" :max="86400" :step="1">
+              <template #suffix><span class="text-xs">秒</span></template>
+            </UiInput>
+            <p :class="hintClass">未登录访客在过滤页的倒计时。</p>
+          </div>
+          <div class="grid content-start gap-1.5">
+            <label for="transition-admin" :class="labelClass">管理员停留时间</label>
+            <UiInput id="transition-admin" v-model="adminSeconds" type="number" :min="0" :max="86400" :step="1">
+              <template #suffix><span class="text-xs">秒</span></template>
+            </UiInput>
+            <p :class="hintClass">已登录管理员在过滤页的倒计时。</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scripts -->
+      <div class="grid gap-5 p-5 sm:p-6">
+        <div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--ui-text)]">
+          <Code class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />扩展广告脚本
+        </div>
+        <div class="grid gap-1.5">
+          <label for="transition-script-1" :class="labelClass">广告脚本 1</label>
+          <UiTextarea id="transition-script-1" v-model="form.adScript1" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
+        </div>
+        <div class="grid gap-1.5">
+          <label for="transition-script-2" :class="labelClass">广告脚本 2</label>
+          <UiTextarea id="transition-script-2" v-model="form.adScript2" :rows="5" mono placeholder="<script>…</script> 或 HTML 片段" />
+        </div>
+      </div>
+
+      <div class="flex justify-end rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6">
+        <UiButton type="submit" variant="primary" :loading="saving" :disabled="loading">
+          <Save v-if="!saving" class="size-4" aria-hidden="true" />保存过滤页设置
+        </UiButton>
+      </div>
+    </form>
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: grid;
-  gap: 18px;
-}
-
-.form-card {
-  padding: 20px;
-  background: #fff;
-  border-radius: 10px;
-  border: 1px solid #e8ecf0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.form-note {
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #f0f5ff;
-  color: #5b8ab5;
-}
-</style>

@@ -1,0 +1,40 @@
+/* Global state overrides: paused decoration, theme switching and reduced motion. */
+@layer nh.state {
+  /* Tab hidden: freeze decorative animation without tearing it down. */
+  .portal-page.motion-paused :is(.theme-particles__trail, .theme-particles__glyph, .sakura-starfall__trail, .sakura-starfall__star, .theme-ambient span),
+  .portal-page.motion-paused .theme-particles__trail::after {
+    animation-play-state: paused;
+  }
+
+  /* Set on <html> for one frame while tokens swap, so colours change atomically. */
+  [data-theme-switching] *,
+  [data-theme-switching] *::before,
+  [data-theme-switching] *::after {
+    transition: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .theme-particles,
+    .sakura-starfall,
+    .theme-ambient {
+      display: none;
+    }
+
+    .portal-page *,
+    .portal-page *::before,
+    .portal-page *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    .portal-card:hover,
+    .portal-card:active,
+    .portal-card:hover .portal-card__icon,
+    .portal-icon-btn:active,
+    .portal-btn:active {
+      transform: none;
+    }
+  }
+}

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { computed, ref, watch } from 'vue'
+import { Search, X } from 'lucide-vue-next'
+import { UiButton, UiDialog, UiInput, UiSelect, UiTextarea } from '@/components/ui'
+import { ensureFontAwesome, normalizeFaClass } from '@/composables/useFontAwesome'
 import type { PortalCategory, PortalCategoryOption, SavePortalCategoryRequest } from '@/types/models'
 
 const props = defineProps<{
@@ -16,7 +18,6 @@ const emit = defineEmits<{
   submit: [payload: SavePortalCategoryRequest]
 }>()
 
-const formRef = ref<FormInstance>()
 const form = ref<SavePortalCategoryRequest>({
   name: '',
   description: '',
@@ -25,10 +26,7 @@ const form = ref<SavePortalCategoryRequest>({
   sortOrder: 100,
 })
 
-const rules: FormRules<SavePortalCategoryRequest> = {
-  name: [{ required: true, message: '请输入分类名称。', trigger: 'blur' }],
-}
-
+const nameError = ref('')
 const iconPickerVisible = ref(false)
 const iconSearch = ref('')
 
@@ -43,21 +41,22 @@ const iconGroups = [
   { label: '其他', icons: ['fa-magic', 'fa-coffee', 'fa-gamepad', 'fa-puzzle-piece', 'fa-lightbulb-o', 'fa-rocket', 'fa-space-shuttle', 'fa-eye', 'fa-eye-slash', 'fa-bug', 'fa-sitemap', 'fa-columns', 'fa-table', 'fa-list', 'fa-th', 'fa-th-large', 'fa-filter', 'fa-sort', 'fa-ellipsis-h', 'fa-circle', 'fa-square'] },
 ]
 
-const filteredGroups = ref(iconGroups)
-
-watch(iconSearch, (kw) => {
-  const keyword = kw.trim().toLowerCase()
-  if (!keyword) {
-    filteredGroups.value = iconGroups
-    return
-  }
-  filteredGroups.value = iconGroups
-    .map((g) => ({
-      ...g,
-      icons: g.icons.filter((ic) => ic.replace('fa-', '').includes(keyword)),
+const filteredGroups = computed(() => {
+  const keyword = iconSearch.value.trim().toLowerCase()
+  if (!keyword) return iconGroups
+  return iconGroups
+    .map((group) => ({
+      ...group,
+      icons: group.icons.filter((ic) => ic.replace('fa-', '').includes(keyword)),
     }))
-    .filter((g) => g.icons.length > 0)
+    .filter((group) => group.icons.length > 0)
 })
+
+const parentSelectOptions = computed(() =>
+  props.parentOptions
+    .filter((opt) => !props.category || opt.id !== props.category.id)
+    .map((opt) => ({ label: opt.name, value: opt.id })),
+)
 
 function selectIcon(icon: string) {
   form.value.icon = icon
@@ -69,18 +68,14 @@ function clearIcon() {
   form.value.icon = ''
 }
 
-let draftRevision = 0
 watch(
   () => [props.modelValue, props.category, props.defaultParentId],
   () => {
-    ++draftRevision
-    if (!props.modelValue) {
-      return
-    }
-
+    if (!props.modelValue) return
+    void ensureFontAwesome().catch(() => {})
     iconPickerVisible.value = false
     iconSearch.value = ''
-    void nextTick(() => formRef.value?.clearValidate())
+    nameError.value = ''
     form.value = props.category
       ? {
           name: props.category.name,
@@ -100,244 +95,166 @@ watch(
   { immediate: true },
 )
 
-const validating = ref(false)
-function beforeClose(done: () => void) {
-  if (!props.submitting && !validating.value) done()
-}
-async function handleSubmit() {
-  if (props.submitting || validating.value || !formRef.value) return
-  const revision = draftRevision
-  validating.value = true
-  try {
-    const valid = await formRef.value.validate().catch(() => false)
-    if (!valid || revision !== draftRevision || !props.modelValue || props.submitting) return
-    emit('submit', {
-      ...form.value,
-      description: form.value.description?.trim() || '',
-      icon: form.value.icon?.trim() || '',
-      parentId: form.value.parentId || undefined,
-    })
-  } finally {
-    validating.value = false
+function handleSubmit() {
+  if (props.submitting) return
+  if (!form.value.name.trim()) {
+    nameError.value = '请输入分类名称。'
+    return
   }
+  nameError.value = ''
+  const sortOrder = Number(form.value.sortOrder)
+  emit('submit', {
+    ...form.value,
+    name: form.value.name.trim(),
+    description: form.value.description?.trim() || '',
+    icon: form.value.icon?.trim() || '',
+    parentId: form.value.parentId || undefined,
+    sortOrder: Number.isFinite(sortOrder) ? Math.max(0, Math.min(9999, Math.round(sortOrder))) : 100,
+  })
 }
 </script>
 
 <template>
-  <el-dialog
-    class="nesthub-editor-dialog"
-    destroy-on-close
-    :before-close="beforeClose"
-    :close-on-click-modal="false"
-    :close-on-press-escape="!submitting && !validating"
-    :show-close="!submitting && !validating"
-    :model-value="modelValue"
+  <UiDialog
+    :open="modelValue"
     :title="category ? '编辑分类' : '新建分类'"
-    width="560px"
-    @close="emit('update:modelValue', false)"
+    max-width="560px"
+    :close-on-backdrop="false"
+    :prevent-close="Boolean(submitting)"
+    @update:open="emit('update:modelValue', $event)"
   >
-    <el-form :disabled="submitting || validating" ref="formRef" :model="form" :rules="rules" label-position="top">
-      <el-form-item label="分类名称" prop="name">
-        <el-input v-model="form.name" maxlength="80" show-word-limit />
-      </el-form-item>
+    <form class="space-y-4" @submit.prevent="handleSubmit">
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label for="cat-dlg-name" class="text-[13px] font-medium text-[var(--ui-text)]">
+            分类名称 <span class="text-[var(--ui-danger)]">*</span>
+          </label>
+          <span class="text-[11px] tabular-nums text-[var(--ui-text-subtle)]">{{ form.name.length }}/80</span>
+        </div>
+        <UiInput
+          id="cat-dlg-name"
+          v-model="form.name"
+          :maxlength="80"
+          :disabled="submitting"
+          placeholder="例如：常用工具、开发文档"
+          @update:model-value="nameError = ''"
+        />
+        <p v-if="nameError" class="m-0 text-xs text-[var(--ui-danger)]">{{ nameError }}</p>
+      </div>
 
-      <el-row :gutter="16">
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="父级分类">
-            <el-select v-model="form.parentId" clearable placeholder="顶级分类">
-              <el-option
-                v-for="option in parentOptions"
-                :key="option.id"
-                :label="option.name"
-                :value="option.id"
-              />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="图标">
-            <div class="icon-field">
-              <button type="button" :disabled="submitting || validating" class="icon-field__preview" aria-label="选择分类图标" :aria-expanded="iconPickerVisible" @click="iconPickerVisible = !iconPickerVisible">
-                <i v-if="form.icon" :class="['fa', form.icon]"></i>
-                <span v-else class="icon-field__placeholder">选择图标</span>
-              </button>
-              <button v-if="form.icon" type="button" :disabled="submitting || validating" class="icon-field__clear" aria-label="清除分类图标" @click="clearIcon">
-                <i class="fa fa-times" aria-hidden="true"></i>
-              </button>
-            </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">父级分类</label>
+          <UiSelect
+            :model-value="form.parentId ?? ''"
+            :options="parentSelectOptions"
+            clearable
+            :disabled="submitting"
+            placeholder="顶级分类"
+            @update:model-value="form.parentId = $event || undefined"
+          />
+        </div>
 
-            <div v-if="iconPickerVisible" class="icon-picker">
-              <input
-                v-model="iconSearch"
-                class="icon-picker__search"
-                :disabled="submitting || validating"
-                aria-label="搜索分类图标"
-                type="text"
-                placeholder="搜索图标..."
-              />
-              <p v-if="!filteredGroups.length" class="icon-picker__empty">没有匹配的图标，试试其他关键词。</p>
-              <div class="icon-picker__grid">
-                <div v-for="group in filteredGroups" :key="group.label" class="icon-picker__group">
-                  <div class="icon-picker__label">{{ group.label }}</div>
-                  <div class="icon-picker__icons">
-                    <button
-                      v-for="icon in group.icons"
-                      :key="icon"
-                      type="button"
-                      class="icon-picker__item"
-                      :disabled="submitting || validating"
-                      :class="{ 'is-active': form.icon === icon }"
-                      :title="icon"
-                      :aria-label="icon"
-                      :aria-pressed="form.icon === icon"
-                      @click="selectIcon(icon)"
-                    >
-                      <i :class="['fa', icon]"></i>
-                    </button>
-                  </div>
+        <div class="relative space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">图标</label>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="submitting"
+              aria-label="选择分类图标"
+              :aria-expanded="iconPickerVisible"
+              class="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 text-sm transition-colors hover:border-[var(--ui-border-strong)] cursor-pointer disabled:opacity-55"
+              @click="iconPickerVisible = !iconPickerVisible"
+            >
+              <template v-if="form.icon">
+                <i :class="[normalizeFaClass(form.icon), 'text-[var(--ui-accent)] text-base']" aria-hidden="true" />
+                <span class="text-xs text-[var(--ui-text-muted)]">{{ form.icon }}</span>
+              </template>
+              <span v-else class="text-[var(--ui-text-subtle)]">选择图标</span>
+            </button>
+            <button
+              v-if="form.icon"
+              type="button"
+              :disabled="submitting"
+              aria-label="清除分类图标"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--ui-border)] text-[var(--ui-text-subtle)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)] cursor-pointer"
+              @click="clearIcon"
+            >
+              <X class="size-4" />
+            </button>
+          </div>
+
+          <div
+            v-if="iconPickerVisible"
+            class="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3 shadow-xl"
+          >
+            <UiInput v-model="iconSearch" size="sm" placeholder="搜索图标..." aria-label="搜索分类图标" class="mb-2.5">
+              <template #prefix><Search class="size-3.5" /></template>
+            </UiInput>
+            <p v-if="!filteredGroups.length" class="m-0 py-4 text-center text-xs text-[var(--ui-text-subtle)]">
+              没有匹配的图标，试试其他关键词。
+            </p>
+            <div class="space-y-3">
+              <div v-for="group in filteredGroups" :key="group.label">
+                <div class="mb-1 text-[11px] font-semibold text-[var(--ui-text-subtle)]">{{ group.label }}</div>
+                <div class="flex flex-wrap gap-1">
+                  <button
+                    v-for="icon in group.icons"
+                    :key="icon"
+                    type="button"
+                    :disabled="submitting"
+                    :title="icon"
+                    :aria-label="icon"
+                    :aria-pressed="form.icon === icon"
+                    class="inline-flex size-8 items-center justify-center rounded-md border text-sm transition-colors cursor-pointer"
+                    :class="
+                      form.icon === icon
+                        ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
+                        : 'border-transparent text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-accent)]'
+                    "
+                    @click="selectIcon(icon)"
+                  >
+                    <i :class="['fa', icon]" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             </div>
-          </el-form-item>
-        </el-col>
-      </el-row>
+          </div>
+        </div>
+      </div>
 
-      <el-form-item label="分类描述">
-        <el-input
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label for="cat-dlg-desc" class="text-[13px] font-medium text-[var(--ui-text)]">分类描述</label>
+          <span class="text-[11px] tabular-nums text-[var(--ui-text-subtle)]">{{ (form.description || '').length }}/255</span>
+        </div>
+        <UiTextarea
+          id="cat-dlg-desc"
           v-model="form.description"
-          type="textarea"
           :rows="3"
-          maxlength="255"
-          show-word-limit
+          :maxlength="255"
+          :disabled="submitting"
+          placeholder="可选，简短描述分类用途"
         />
-      </el-form-item>
+      </div>
 
-      <el-form-item label="排序值">
-        <el-input-number v-model="form.sortOrder" :min="0" :max="9999" style="width: 100%" />
-      </el-form-item>
-    </el-form>
+      <div class="space-y-1.5">
+        <label for="cat-dlg-sort" class="block text-[13px] font-medium text-[var(--ui-text)]">排序值</label>
+        <UiInput
+          id="cat-dlg-sort"
+          :model-value="form.sortOrder"
+          type="number"
+          :min="0"
+          :max="9999"
+          :disabled="submitting"
+          @update:model-value="form.sortOrder = Number($event)"
+        />
+      </div>
+    </form>
 
     <template #footer>
-      <el-button :disabled="submitting || validating" @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="submitting || validating" @click="handleSubmit">保存</el-button>
+      <UiButton variant="outline" :disabled="submitting" @click="emit('update:modelValue', false)">取消</UiButton>
+      <UiButton variant="primary" :loading="submitting" @click="handleSubmit">保存</UiButton>
     </template>
-  </el-dialog>
+  </UiDialog>
 </template>
-
-<style scoped>
-.icon-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  position: relative;
-}
-
-.icon-field__preview {
-  flex: 1;
-  height: 32px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 16px;
-  color: #667eea;
-  transition: border-color 0.2s;
-  background: #fff;
-}
-.icon-field__preview:hover {
-  border-color: #667eea;
-}
-
-.icon-field__placeholder {
-  font-size: 13px;
-  color: #c0c4cc;
-}
-
-.icon-field__clear {
-  border: 0;
-  background: transparent;
-  color: #c0c4cc;
-  cursor: pointer;
-  padding: 4px;
-  font-size: 12px;
-}
-.icon-field__clear:hover {
-  color: #f56c6c;
-}
-
-.icon-picker {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  margin-top: 6px;
-  background: #fff;
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.1);
-  z-index: 30;
-  max-height: 320px;
-  overflow-y: auto;
-  padding: 12px;
-}
-
-.icon-picker__search {
-  width: 100%;
-  height: 32px;
-  border: 1px solid #e0e0e0;
-  border-radius: 4px;
-  padding: 0 10px;
-  font-size: 13px;
-  outline: none;
-  margin-bottom: 10px;
-}
-.icon-picker__search:focus {
-  border-color: #667eea;
-}
-
-.icon-picker__grid {
-  display: grid;
-  gap: 10px;
-}
-
-.icon-picker__label {
-  font-size: 12px;
-  color: #999;
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-
-.icon-picker__icons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.icon-picker__item {
-  width: 32px;
-  height: 32px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: #666;
-  font-size: 14px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.1s;
-}
-.icon-picker__item:hover {
-  background: #f0edff;
-  color: #667eea;
-  border-color: #c5cae9;
-}
-.icon-picker__item.is-active {
-  background: #667eea;
-  color: #fff;
-  border-color: #667eea;
-}
-</style>

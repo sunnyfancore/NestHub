@@ -1,0 +1,103 @@
+/* workspace · 效率台: command-panel sidebar, toolbar-style section headers, crisp cards. */
+@layer nh.theme {
+  :root[data-portal-theme="workspace"] {
+    --nh-sidebar-width: 232px;
+    --nh-grid-min: 240px;
+    --nh-grid-gap: 14px;
+    --nh-card-min-height: 64px;
+    --nh-icon-box: 40px;
+    --nh-icon-img: 24px;
+  }
+
+  :root[data-portal-theme="workspace"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 9px;
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-sidebar__logo {
+    justify-content: flex-start;
+    border-bottom: 1px solid var(--nh-sidebar-border);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-sidebar__link {
+    border-radius: 8px;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-sidebar__link::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-sidebar__link.is-active {
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-sidebar__link-icon {
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.06);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-searchbar {
+    justify-content: flex-start;
+    border-bottom: 1px solid var(--nh-border);
+    background: var(--nh-surface);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-searchbar__inner {
+    width: min(560px, 100%);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-viewbar {
+    margin-left: auto;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-search-shell {
+    height: 40px;
+    background: var(--nh-surface-sunken);
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-section__head {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--nh-border);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-section__title h2 {
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  :root[data-portal-theme="workspace"] .portal-section__title::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--nh-accent);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-card {
+    background: var(--nh-card);
+    box-shadow: var(--nh-shadow-1);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-card__icon {
+    border-radius: 9px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="workspace"] .portal-card:hover {
+      border-color: var(--nh-accent-ink);
+      transform: none;
+    }
+
+    :root[data-portal-theme="workspace"] .portal-card:hover .portal-card__icon {
+      transform: scale(1.08);
+    }
+  }
+
+  @media (max-width: 1160px) {
+    :root[data-portal-theme="workspace"] .portal-sidebar__logo {
+      justify-content: center;
+    }
+  }
+}

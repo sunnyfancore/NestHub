@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { AlertCircle, ArrowLeft, CheckCircle2, Compass, Lock } from 'lucide-vue-next'
 import { confirmPasswordReset } from '@/api/auth'
+import { UiButton, UiInput } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
 
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const done = ref(false)
 const error = ref('')
+const token = ref('')
 
 const form = ref({
   password: '',
   confirmPassword: '',
 })
-
-const token = ref('')
 
 onMounted(() => {
   token.value = (route.query.token as string) || ''
@@ -25,21 +26,22 @@ onMounted(() => {
 })
 
 async function submit() {
+  if (loading.value) return
   if (form.value.password.length < 6) {
-    ElMessage.warning('密码至少 6 位。')
+    toast.warning('密码至少 6 位。')
     return
   }
   if (form.value.password !== form.value.confirmPassword) {
-    ElMessage.warning('两次输入的密码不一致。')
+    toast.warning('两次输入的密码不一致。')
     return
   }
   loading.value = true
   try {
     await confirmPasswordReset(token.value, form.value.password)
     done.value = true
-    ElMessage.success('密码已重置。')
+    toast.success('密码已重置。')
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || '密码重置失败。')
+    toast.error(err?.response?.data?.message || '密码重置失败。')
   } finally {
     loading.value = false
   }
@@ -47,166 +49,93 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-shell">
-    <section class="auth-copy">
-      <span class="auth-badge">
-        <span class="brand-dot" />
-        NestHub 导航门户
-      </span>
-      <h1>重置密码</h1>
-      <p>设置您的新密码。</p>
+  <main class="min-h-dvh bg-[var(--ui-canvas)] text-[var(--ui-text)] grid lg:grid-cols-[1.1fr_0.9fr]">
+    <section class="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16">
+      <div class="max-w-xl">
+        <div
+          class="inline-flex items-center gap-2 rounded-full border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ui-accent)] shadow-2xs"
+        >
+          <Compass class="size-3.5" />
+          <span>NestHub 导航门户</span>
+        </div>
+        <h1 class="mt-6 text-3xl font-bold tracking-tight sm:text-5xl leading-[1.12]">重置密码</h1>
+        <p class="mt-5 text-base leading-relaxed text-[var(--ui-text-muted)]">设置您的新密码以恢复账号访问。</p>
+      </div>
     </section>
 
-    <section class="auth-panel panel-card">
-      <div class="auth-panel__header">
-        <div>
-          <h2>设置新密码</h2>
-          <p>请输入新密码完成重置。</p>
+    <section class="flex items-center justify-center p-6 sm:p-10">
+      <div class="w-full max-w-md rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-7 sm:p-8 shadow-sm">
+        <div class="mb-6">
+          <h2 class="m-0 text-2xl font-bold tracking-tight">设置新密码</h2>
+          <p class="m-0 mt-1.5 text-sm text-[var(--ui-text-muted)]">请输入新密码完成重置。</p>
         </div>
-      </div>
 
-      <template v-if="error">
-        <div class="reset-error">
-          <i class="fa fa-exclamation-circle" style="font-size: 48px; color: #ff4d4f;" aria-hidden="true"></i>
-          <p>{{ error }}</p>
+        <div v-if="error" class="flex flex-col items-center text-center py-4 gap-3">
+          <div class="flex size-12 items-center justify-center rounded-full bg-[var(--ui-danger-soft)] text-[var(--ui-danger)]">
+            <AlertCircle class="size-6" />
+          </div>
+          <p class="m-0 text-sm text-[var(--ui-text-muted)]">{{ error }}</p>
         </div>
-      </template>
-      <template v-else-if="!done">
-        <el-form label-position="top" class="auth-form" @submit.prevent="submit">
-          <el-form-item label="新密码">
-            <el-input v-model="form.password" type="password" show-password placeholder="至少 6 位" @keyup.enter="submit" />
-          </el-form-item>
-          <el-form-item label="确认新密码">
-            <el-input v-model="form.confirmPassword" type="password" show-password placeholder="再次输入新密码" @keyup.enter="submit" />
-          </el-form-item>
 
-          <el-button type="primary" class="auth-submit" :loading="loading" @click="submit">
+        <form v-else-if="!done" class="space-y-4" @submit.prevent="submit">
+          <div class="space-y-1.5">
+            <label for="new-password" class="block text-[13px] font-medium text-[var(--ui-text)]">新密码</label>
+            <UiInput
+              id="new-password"
+              v-model="form.password"
+              type="password"
+              show-password
+              autocomplete="new-password"
+              placeholder="至少 6 位"
+            >
+              <template #prefix><Lock class="size-4" /></template>
+            </UiInput>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="confirm-password" class="block text-[13px] font-medium text-[var(--ui-text)]">确认新密码</label>
+            <UiInput
+              id="confirm-password"
+              v-model="form.confirmPassword"
+              type="password"
+              show-password
+              autocomplete="new-password"
+              placeholder="再次输入新密码"
+            >
+              <template #prefix><Lock class="size-4" /></template>
+            </UiInput>
+          </div>
+
+          <UiButton type="submit" variant="primary" size="lg" class="w-full" :loading="loading">
             重置密码
-          </el-button>
-        </el-form>
-      </template>
-      <template v-else>
-        <div class="reset-success">
-          <i class="fa fa-check-circle" style="font-size: 48px; color: #52c41a;" aria-hidden="true"></i>
-          <p>密码重置成功！请使用新密码登录。</p>
-        </div>
-      </template>
+          </UiButton>
+        </form>
 
-      <div class="auth-links" style="margin-top: 8px;">
-        <el-button text @click="router.push('/login')">返回登录</el-button>
-        <el-button text @click="router.push('/')">返回门户首页</el-button>
+        <div v-else class="flex flex-col items-center text-center py-4 gap-3">
+          <div class="flex size-12 items-center justify-center rounded-full bg-[var(--ui-success-soft)] text-[var(--ui-success)]">
+            <CheckCircle2 class="size-6" />
+          </div>
+          <p class="m-0 text-sm text-[var(--ui-text)]">密码重置成功！请使用新密码登录。</p>
+        </div>
+
+        <div class="mt-6 border-t border-[var(--ui-border)] pt-4 flex items-center justify-between text-[13px]">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
+            @click="router.push('/login')"
+          >
+            <ArrowLeft class="size-3.5" />
+            <span>返回登录</span>
+          </button>
+          <button
+            type="button"
+            class="text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] cursor-pointer"
+            @click="router.push('/')"
+          >
+            返回门户首页
+          </button>
+        </div>
       </div>
     </section>
-  </div>
+  </main>
 </template>
-
-<style scoped>
-.auth-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  align-items: stretch;
-}
-
-.auth-copy {
-  padding: 64px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.auth-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: rgba(91, 154, 255, 0.12);
-  color: #5b9aff;
-  font-weight: 700;
-}
-
-.auth-copy h1 {
-  margin: 24px 0 0;
-  font-size: clamp(36px, 4vw, 62px);
-  line-height: 1.02;
-  letter-spacing: -0.05em;
-}
-
-.auth-copy p {
-  margin: 20px 0 0;
-  max-width: 640px;
-  color: var(--text-muted);
-  font-size: 18px;
-}
-
-.auth-panel {
-  margin: 24px;
-  padding: 32px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.auth-panel__header {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: start;
-  margin-bottom: 24px;
-}
-
-.auth-panel__header h2 {
-  margin: 0;
-  font-size: 28px;
-}
-
-.auth-panel__header p {
-  margin: 8px 0 0;
-  color: var(--text-muted);
-}
-
-.auth-form {
-  display: grid;
-  gap: 8px;
-}
-
-.auth-submit {
-  width: 100%;
-  height: 48px;
-}
-
-.reset-success,
-.reset-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 16px;
-  padding: 24px 0;
-}
-
-.reset-success p,
-.reset-error p {
-  color: #555;
-  font-size: 15px;
-  line-height: 1.6;
-  margin: 0;
-}
-
-@media (max-width: 960px) {
-  .auth-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-copy {
-    padding: 32px 24px 8px;
-  }
-
-  .auth-panel {
-    margin: 16px;
-    padding: 24px;
-  }
-}
-</style>

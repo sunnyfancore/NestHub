@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { Lock, Mail, Save, Send } from 'lucide-vue-next'
 import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
+import { UiBadge, UiButton, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -18,7 +20,13 @@ const form = ref({
   fromName: 'NestHub',
 })
 
-let hasExistingPassword = false
+const hasExistingPassword = ref(false)
+
+/** 数字输入框返回字符串，这里转换回端口数字。 */
+const portModel = computed({
+  get: () => String(form.value.port ?? ''),
+  set: (value: string) => { form.value.port = value === '' ? NaN : Number(value) },
+})
 
 async function load() {
   loading.value = true
@@ -31,9 +39,9 @@ async function load() {
     form.value.password = ''
     form.value.fromEmail = config.fromEmail || ''
     form.value.fromName = config.fromName || 'NestHub'
-    hasExistingPassword = config.hasPassword
+    hasExistingPassword.value = config.hasPassword
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '获取 SMTP 配置失败。')
+    toast.error(error?.response?.data?.message || '获取 SMTP 配置失败。')
   } finally {
     loading.value = false
   }
@@ -41,25 +49,30 @@ async function load() {
 
 async function handleSave() {
   if (!form.value.host.trim()) {
-    ElMessage.warning('请填写 SMTP 服务器地址。')
+    toast.warning('请填写 SMTP 服务器地址。')
+    return
+  }
+  const port = form.value.port
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    toast.warning('端口需为 1 - 65535 之间的整数。')
     return
   }
   saving.value = true
   try {
     await updateSmtpConfig({
       host: form.value.host,
-      port: form.value.port,
+      port,
       useSsl: form.value.useSsl,
       username: form.value.username,
       password: form.value.password || undefined,
       fromEmail: form.value.fromEmail,
       fromName: form.value.fromName,
     })
-    ElMessage.success('SMTP 配置已保存。')
+    toast.success('SMTP 配置已保存。')
     form.value.password = ''
-    hasExistingPassword = true
+    hasExistingPassword.value = true
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '保存 SMTP 配置失败。')
+    toast.error(error?.response?.data?.message || '保存 SMTP 配置失败。')
   } finally {
     saving.value = false
   }
@@ -67,142 +80,122 @@ async function handleSave() {
 
 async function handleTest() {
   if (!testEmail.value.trim()) {
-    ElMessage.warning('请输入测试邮箱地址。')
+    toast.warning('请输入测试邮箱地址。')
     return
   }
   sending.value = true
   try {
     await testSmtp(testEmail.value.trim())
-    ElMessage.success('测试邮件已发送，请查收。')
+    toast.success('测试邮件已发送，请查收。')
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '发送测试邮件失败。')
+    toast.error(error?.response?.data?.message || '发送测试邮件失败。')
   } finally {
     sending.value = false
   }
 }
 
 onMounted(load)
+
+const cardClass = 'relative rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]'
+const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
+const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 </script>
 
 <template>
-  <div class="admin-page" v-loading="loading">
-    <div class="form-card">
-      <h3 class="card-title">
-        <i class="fa fa-envelope" aria-hidden="true"></i>
-        邮件服务 (SMTP)
-      </h3>
-      <p class="card-desc">配置 SMTP 邮件服务后，用户可以通过邮箱找回密码。</p>
+  <div class="mx-auto grid w-full max-w-4xl gap-5">
+    <header>
+      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">安全设置</h1>
+      <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">配置 SMTP 邮件服务后，用户可以通过邮箱找回密码。</p>
+    </header>
 
-      <el-form label-position="top" class="smtp-form">
-        <el-form-item label="SMTP 服务器">
-          <el-input v-model="form.host" placeholder="例如 smtp.qq.com" />
-        </el-form-item>
-
-        <div class="smtp-row">
-          <el-form-item label="端口" class="smtp-row__port">
-            <el-input-number v-model="form.port" :min="1" :max="65535" controls-position="right" />
-          </el-form-item>
-          <el-form-item label="使用 SSL" class="smtp-row__ssl">
-            <el-switch v-model="form.useSsl" />
-          </el-form-item>
+    <!-- SMTP settings -->
+    <form :class="cardClass" aria-labelledby="smtp-title" @submit.prevent="handleSave">
+      <UiSpinner v-if="loading" overlay label="正在读取配置…" />
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <div class="flex items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Mail class="size-4" aria-hidden="true" /></span>
+          <div>
+            <h2 id="smtp-title" class="text-[15px] font-semibold text-[var(--ui-text)]">邮件服务 (SMTP)</h2>
+            <p :class="hintClass">用于发送找回密码等系统邮件。</p>
+          </div>
         </div>
-
-        <el-form-item label="用户名">
-          <el-input v-model="form.username" placeholder="SMTP 登录用户名" />
-        </el-form-item>
-
-        <el-form-item :label="hasExistingPassword ? '密码（留空则不修改）' : '密码'">
-          <el-input v-model="form.password" type="password" show-password :placeholder="hasExistingPassword ? '留空则保持原密码不变' : '请输入密码'" />
-        </el-form-item>
-
-        <el-form-item label="发件人邮箱">
-          <el-input v-model="form.fromEmail" placeholder="留空则使用用户名作为发件人" />
-        </el-form-item>
-
-        <el-form-item label="发件人名称">
-          <el-input v-model="form.fromName" placeholder="NestHub" />
-        </el-form-item>
-
-        <el-button type="primary" :loading="saving" @click="handleSave">保存配置</el-button>
-      </el-form>
-    </div>
-
-    <div class="form-card">
-      <h3 class="card-title">
-        <i class="fa fa-paper-plane" aria-hidden="true"></i>
-        发送测试邮件
-      </h3>
-      <p class="card-desc">输入邮箱地址以测试 SMTP 邮件发送是否正常。</p>
-      <div class="test-email-row">
-        <el-input
-          v-model="testEmail"
-          placeholder="请输入邮箱地址"
-          style="flex: 1;"
-          @keyup.enter="handleTest"
-        />
-        <el-button type="primary" :loading="sending" @click="handleTest">
-          发送测试邮件
-        </el-button>
+        <UiBadge v-if="hasExistingPassword" variant="success" dot>已配置密码</UiBadge>
       </div>
-    </div>
+
+      <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+        <div class="grid content-start gap-1.5 sm:col-span-2">
+          <label for="smtp-host" :class="labelClass">SMTP 服务器</label>
+          <UiInput id="smtp-host" v-model="form.host" placeholder="例如 smtp.qq.com" autocomplete="off" />
+        </div>
+        <div class="grid content-start gap-1.5">
+          <label for="smtp-port" :class="labelClass">端口</label>
+          <UiInput id="smtp-port" v-model="portModel" type="number" :min="1" :max="65535" placeholder="465" />
+          <p :class="hintClass">SSL 常用 465，STARTTLS 常用 587。</p>
+        </div>
+        <div class="grid content-start gap-1.5">
+          <span :class="labelClass">加密连接</span>
+          <div class="flex h-9 items-center">
+            <UiSwitch v-model="form.useSsl" active-text="使用 SSL" inactive-text="不使用 SSL" />
+          </div>
+        </div>
+        <div class="grid content-start gap-1.5">
+          <label for="smtp-username" :class="labelClass">用户名</label>
+          <UiInput id="smtp-username" v-model="form.username" placeholder="SMTP 登录用户名" autocomplete="off" />
+        </div>
+        <div class="grid content-start gap-1.5">
+          <label for="smtp-password" :class="labelClass">{{ hasExistingPassword ? '密码（留空则不修改）' : '密码' }}</label>
+          <UiInput
+            id="smtp-password"
+            v-model="form.password"
+            type="password"
+            show-password
+            autocomplete="new-password"
+            :placeholder="hasExistingPassword ? '留空则保持原密码不变' : '请输入密码'"
+          >
+            <template #prefix><Lock class="size-3.5" aria-hidden="true" /></template>
+          </UiInput>
+        </div>
+        <div class="grid content-start gap-1.5">
+          <label for="smtp-from-email" :class="labelClass">发件人邮箱</label>
+          <UiInput id="smtp-from-email" v-model="form.fromEmail" placeholder="留空则使用用户名作为发件人" />
+        </div>
+        <div class="grid content-start gap-1.5">
+          <label for="smtp-from-name" :class="labelClass">发件人名称</label>
+          <UiInput id="smtp-from-name" v-model="form.fromName" placeholder="NestHub" />
+        </div>
+      </div>
+
+      <div class="flex justify-end border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-5 py-3 sm:px-6 rounded-b-2xl">
+        <UiButton type="submit" variant="primary" :loading="saving" :disabled="loading">
+          <Save v-if="!saving" class="size-4" aria-hidden="true" />保存配置
+        </UiButton>
+      </div>
+    </form>
+
+    <!-- Test email -->
+    <section :class="cardClass" aria-labelledby="smtp-test-title">
+      <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-5 py-4 sm:px-6">
+        <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]"><Send class="size-4" aria-hidden="true" /></span>
+        <div>
+          <h2 id="smtp-test-title" class="text-[15px] font-semibold text-[var(--ui-text)]">发送测试邮件</h2>
+          <p :class="hintClass">保存配置后，输入邮箱地址以测试邮件发送是否正常。</p>
+        </div>
+      </div>
+      <div class="flex flex-col gap-3 p-5 sm:flex-row sm:p-6">
+        <UiInput
+          v-model="testEmail"
+          type="email"
+          placeholder="请输入邮箱地址"
+          aria-label="测试邮箱地址"
+          class="sm:flex-1"
+          @enter="handleTest"
+        >
+          <template #prefix><Mail class="size-3.5" aria-hidden="true" /></template>
+        </UiInput>
+        <UiButton variant="outline" :loading="sending" class="shrink-0" @click="handleTest">
+          <Send v-if="!sending" class="size-4" aria-hidden="true" />发送测试邮件
+        </UiButton>
+      </div>
+    </section>
   </div>
 </template>
-
-<style scoped>
-.admin-page {
-  display: grid;
-  gap: 18px;
-}
-
-.form-card {
-  padding: 20px;
-  background: #fff;
-  border-radius: 10px;
-  border: 1px solid #e8ecf0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.card-title {
-  margin: 0 0 8px;
-  font-size: 17px;
-  font-weight: 700;
-  color: #1a1a2e;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.card-desc {
-  margin: 0 0 20px;
-  color: #8896a6;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.smtp-form {
-  display: grid;
-  gap: 4px;
-}
-
-.smtp-row {
-  display: flex;
-  gap: 16px;
-}
-
-.smtp-row__port {
-  flex: 0 0 180px;
-}
-
-.smtp-row__ssl {
-  flex: 1;
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 18px;
-}
-
-.test-email-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-</style>

@@ -1,498 +1,424 @@
 <script setup lang="ts">
-import {
-  Collection,
-  Download,
-  House,
-  Link,
-  PictureFilled,
-  Setting,
-  UploadFilled,
-  Key,
-  Share,
-  Filter,
-  OfficeBuilding,
-  Lock,
-  Grid,
-  Compass,
-  User,
-  Close,
-} from '@element-plus/icons-vue'
-import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { DropdownMenuItem, DropdownMenuSeparator } from 'reka-ui'
+import {
+  Building2,
+  ChevronDown,
+  Compass,
+  ExternalLink,
+  Filter,
+  FolderTree,
+  Globe,
+  Grid2x2,
+  HardDriveDownload,
+  Key,
+  KeyRound,
+  LayoutDashboard,
+  Link2,
+  LogOut,
+  Menu,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from 'lucide-vue-next'
 import ChangePasswordDialog from '@/components/portal/ChangePasswordDialog.vue'
+import { UiBadge, UiButton, UiDropdown } from '@/components/ui'
+import { ensureFontAwesome } from '@/composables/useFontAwesome'
+import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import '@/styles/admin.css'
-import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
+
+interface NavItem { label: string; to: string; icon: Component }
+interface NavSection { title: string; superAdminOnly?: boolean; children: NavItem[] }
+
+const COLLAPSE_KEY = 'nesthub.admin.sidebar-collapsed'
+const DESKTOP_QUERY = '(min-width: 1024px)'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+
 const sidebarOpen = ref(false)
 const sidebarRef = ref<HTMLElement | null>(null)
-useSidebarKeyboard(sidebarOpen, sidebarRef, 980)
+const menuButtonRef = ref<HTMLButtonElement | null>(null)
 const adminContentRef = ref<HTMLElement | null>(null)
+const changePasswordVisible = ref(false)
+const collapsed = ref(readCollapsed())
+const isDesktop = ref(typeof window !== 'undefined' && window.matchMedia(DESKTOP_QUERY).matches)
+/** 仅桌面端允许收起为图标栏，移动抽屉始终展示完整文字。 */
+const isCollapsed = computed(() => collapsed.value && isDesktop.value)
+
+useSidebarKeyboard(sidebarOpen, sidebarRef, 1023)
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function toggleCollapsed() {
+  collapsed.value = !collapsed.value
+  try {
+    localStorage.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0')
+  } catch {
+    // 存储不可用时仅保留本次会话状态。
+  }
+}
+
+function closeSidebar() {
+  sidebarOpen.value = false
+  menuButtonRef.value?.focus()
+}
+
+/** 有弹窗打开时 Escape 交给弹窗处理，避免同时关闭侧栏。 */
+function hasOpenDialog() {
+  return Array.from(document.querySelectorAll<HTMLElement>(
+    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], .el-dialog, .el-message-box',
+  )).some(element => element.getClientRects().length > 0)
+}
+
+function handleSidebarEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && sidebarOpen.value && !hasOpenDialog()) closeSidebar()
+}
+
+let desktopMedia: MediaQueryList | null = null
+function handleMediaChange(event: MediaQueryListEvent) {
+  isDesktop.value = event.matches
+  if (event.matches) sidebarOpen.value = false
+}
+
 watch(() => route.fullPath, async () => {
   sidebarOpen.value = false
   await nextTick()
   adminContentRef.value?.scrollTo({ top: 0 })
 })
-const changePasswordVisible = ref(false)
-function closeSidebar() {
-  sidebarOpen.value = false
-  document.querySelector<HTMLButtonElement>('.admin-hamburger')?.focus()
-}
-function handleSidebarEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape' && sidebarOpen.value && !Array.from(document.querySelectorAll<HTMLElement>('.el-dialog, .el-message-box')).some(element => element.getClientRects().length > 0)) closeSidebar()
-}
-function handleResize() { if (window.innerWidth > 980) sidebarOpen.value = false }
+
 onMounted(() => {
+  void ensureFontAwesome().catch(() => {})
+  if (authStore.token && !authStore.user) {
+    void authStore.loadProfile().catch(() => {})
+  }
   document.documentElement.dataset.adminWorkspace = 'true'
   window.addEventListener('keydown', handleSidebarEscape)
-  window.addEventListener('resize', handleResize)
+  desktopMedia = window.matchMedia(DESKTOP_QUERY)
+  isDesktop.value = desktopMedia.matches
+  desktopMedia.addEventListener('change', handleMediaChange)
 })
+
 onBeforeUnmount(() => {
   delete document.documentElement.dataset.adminWorkspace
   window.removeEventListener('keydown', handleSidebarEscape)
-  window.removeEventListener('resize', handleResize)
+  desktopMedia?.removeEventListener('change', handleMediaChange)
 })
 
-const allSections = [
+const allSections: NavSection[] = [
   {
-    title: '分类管理',
+    title: '概览',
+    children: [{ label: '工作台概览', to: '/admin', icon: LayoutDashboard }],
+  },
+  {
+    title: '内容管理',
     children: [
-      { label: '分类列表', to: '/admin/categories', icon: Collection },
+      { label: '分类管理', to: '/admin/categories', icon: FolderTree },
+      { label: '我的链接', to: '/admin/links', icon: Link2 },
+      { label: '书签导入', to: '/admin/import', icon: Upload },
+      { label: '书签分享', to: '/admin/share', icon: Share2 },
     ],
   },
   {
-    title: '链接管理',
+    title: '站点与系统',
     children: [
-      { label: '我的链接', to: '/admin/links', icon: Link },
-      { label: '书签导入', to: '/admin/import', icon: UploadFilled },
-      { label: '书签分享', to: '/admin/share', icon: Share },
-    ],
-  },
-  {
-    title: '系统设置',
-    children: [
-      { label: '站点设置', to: '/admin/site', icon: Setting },
-      { label: '主题设置', to: '/admin/themes', icon: PictureFilled },
+      { label: '站点设置', to: '/admin/site', icon: SlidersHorizontal },
+      { label: '主题外观', to: '/admin/themes', icon: Palette },
       { label: '过滤页面', to: '/admin/transition', icon: Filter },
-      { label: '数据备份', to: '/admin/backup', icon: Download },
-      { label: '获取 API', to: '/admin/api', icon: Key },
+      { label: '数据备份', to: '/admin/backup', icon: HardDriveDownload },
+      { label: '扩展 API', to: '/admin/api', icon: KeyRound },
     ],
   },
   {
-    title: '超管',
+    title: '超级管理',
     superAdminOnly: true,
     children: [
-      { label: '租户管理', to: '/admin/tenants', icon: OfficeBuilding },
-      { label: '公共分类', to: '/admin/public-categories', icon: Grid },
-      { label: '公共链接', to: '/admin/public-links', icon: Link },
-      { label: '公共站点', to: '/admin/public-site', icon: Setting },
-      { label: '安全设置', to: '/admin/security', icon: Lock },
-      { label: '应用更新', to: '/admin/updates', icon: Download },
+      { label: '租户管理', to: '/admin/tenants', icon: Building2 },
+      { label: '公共分类', to: '/admin/public-categories', icon: Grid2x2 },
+      { label: '公共链接', to: '/admin/public-links', icon: Link2 },
+      { label: '公共站点', to: '/admin/public-site', icon: Globe },
+      { label: '安全设置', to: '/admin/security', icon: ShieldCheck },
+      { label: '应用更新', to: '/admin/updates', icon: RefreshCw },
     ],
   },
 ]
 
-const sections = computed(() => {
-  if (authStore.isSuperAdmin) return allSections
-  return allSections.filter(s => !s.superAdminOnly)
+const sections = computed(() => allSections.filter(section => !section.superAdminOnly || authStore.isSuperAdmin))
+
+const normalizedPath = computed(() => route.path.replace(/\/+$/, '') || '/')
+
+function isActive(to: string) {
+  return normalizedPath.value === to
+}
+
+const current = computed(() => {
+  for (const section of allSections) {
+    const item = section.children.find(child => child.to === normalizedPath.value)
+    if (item) return { section: section.title, title: item.label }
+  }
+  return { section: '概览', title: '工作台概览' }
 })
 
-const currentTitle = computed(() => {
-  for (const section of allSections) {
-    const current = section.children.find((item) => item.to === route.path)
-    if (current) {
-      return current.label
-    }
-  }
-
-  return '后台首页'
+const displayName = computed(() => authStore.user?.displayName || '管理员')
+const tenantName = computed(() => authStore.tenant?.name || '我的空间')
+const avatarInitial = computed(() => {
+  const source = (authStore.user?.displayName || authStore.user?.email || 'N').trim()
+  return (Array.from(source)[0] || 'N').toUpperCase()
 })
 
 function goPortal() {
   router.push('/')
 }
 
-function handleUserCommand(command: string) {
-  if (command === 'password') {
-    changePasswordVisible.value = true
-  } else if (command === 'logout') {
-    logout()
-  }
-}
-
 function logout() {
   authStore.clear()
-  localStorage.removeItem('nesthub-portal-cache')
-  localStorage.removeItem('nesthub.public-view')
   router.push('/login')
 }
+
+const menuItemClass =
+  'flex h-9 cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-[var(--ui-text)] outline-none transition-colors data-[highlighted]:bg-[var(--ui-hover)]'
 </script>
 
 <template>
-  <div class="admin-shell">
-    <div v-if="sidebarOpen" class="admin-overlay" @click="closeSidebar"></div>
-    <aside id="admin-navigation" ref="sidebarRef" class="admin-sidebar" aria-label="后台导航" :class="{ 'is-open': sidebarOpen }">
-      <div class="admin-brand">
-        <div class="admin-brand__icon">
-          <el-icon :size="22"><Compass /></el-icon>
-        </div>
-        <div><h1>NestHub</h1><span class="admin-brand__caption">导航管理工作台</span></div>
-        <button class="admin-sidebar-close" type="button" aria-label="关闭侧栏菜单" @click="closeSidebar"><el-icon><Close /></el-icon></button>
+  <div class="admin-shell flex h-dvh overflow-hidden bg-[var(--ui-canvas)] text-[var(--ui-text)] antialiased">
+    <Transition name="admin-fade">
+      <div
+        v-if="sidebarOpen"
+        class="fixed inset-0 z-40 bg-[var(--ui-scrim)] backdrop-blur-[2px] lg:hidden"
+        aria-hidden="true"
+        @click="closeSidebar"
+      />
+    </Transition>
+
+    <!-- Sidebar -->
+    <aside
+      id="admin-navigation"
+      ref="sidebarRef"
+      aria-label="后台导航"
+      :inert="!isDesktop && !sidebarOpen"
+      :class="cn(
+        'fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col bg-[#111c1b] text-[#c3d2cf] shadow-2xl shadow-black/30 transition-[transform,width] duration-200 ease-out',
+        'lg:static lg:z-auto lg:max-w-none lg:translate-x-0 lg:shadow-none',
+        sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+        isCollapsed ? 'lg:w-[68px]' : 'lg:w-60',
+      )"
+    >
+      <div
+        :class="cn(
+          'flex h-15 shrink-0 items-center gap-3 border-b border-white/[0.06]',
+          isCollapsed ? 'justify-center px-0' : 'px-4',
+        )"
+      >
+        <RouterLink
+          to="/admin"
+          class="flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60"
+          :aria-label="isCollapsed ? 'NestHub 工作台' : undefined"
+        >
+          <span class="grid size-8 shrink-0 place-items-center rounded-[9px] bg-gradient-to-br from-[#2dd4bf] to-[#0f766e] text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)_inset,0_6px_16px_-6px_rgba(45,212,191,0.55)]">
+            <Compass class="size-[18px]" :stroke-width="2" aria-hidden="true" />
+          </span>
+          <span v-if="!isCollapsed" class="min-w-0 leading-tight">
+            <span class="block truncate text-[15px] font-semibold tracking-[-0.01em] text-white">NestHub</span>
+            <span class="block truncate text-[11px] text-[#7d938f]">导航管理工作台</span>
+          </span>
+        </RouterLink>
+        <button
+          type="button"
+          class="ml-auto grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[#8fa5a1] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:hidden"
+          aria-label="关闭侧栏菜单"
+          @click="closeSidebar"
+        >
+          <X class="size-[18px]" aria-hidden="true" />
+        </button>
       </div>
 
-      <div class="admin-nav">
-        <section v-for="section in sections" :key="section.title" class="admin-nav__section">
-          <div class="admin-nav__title">{{ section.title }}</div>
-          <RouterLink
-            v-for="item in section.children"
-            :key="item.to"
-            :to="item.to"
-            class="admin-nav__item"
-            :class="{ 'is-active': route.path === item.to }"
-            @click="sidebarOpen = false"
+      <nav class="admin-sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-4 pt-2">
+        <section v-for="(section, index) in sections" :key="section.title" :aria-label="section.title">
+          <div
+            v-if="!isCollapsed"
+            class="px-2.5 pb-1.5 pt-4 text-[11px] font-medium tracking-[0.08em] text-[#8ea8a3]"
           >
-            <el-icon><component :is="item.icon" /></el-icon>
-            <span>{{ item.label }}</span>
-          </RouterLink>
+            {{ section.title }}
+          </div>
+          <div v-else-if="index > 0" class="mx-2 my-3 h-px bg-white/[0.07]" aria-hidden="true" />
+          <div v-else class="h-2" aria-hidden="true" />
+
+          <div class="grid gap-0.5">
+            <RouterLink
+              v-for="item in section.children"
+              :key="item.to"
+              :to="item.to"
+              :title="isCollapsed ? item.label : undefined"
+              :aria-label="isCollapsed ? item.label : undefined"
+              :aria-current="isActive(item.to) ? 'page' : undefined"
+              :class="cn(
+                'group relative flex h-9 items-center gap-3 rounded-lg text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+                isCollapsed ? 'justify-center px-0' : 'px-2.5',
+                isActive(item.to)
+                  ? 'bg-[#2dd4bf]/[0.09] text-[#ecfdf9]'
+                  : 'text-[#93a8a4] hover:bg-white/[0.045] hover:text-[#e6f0ee]',
+              )"
+              @click="sidebarOpen = false"
+            >
+              <span
+                v-if="isActive(item.to)"
+                class="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-[#2dd4bf] shadow-[0_0_10px_rgba(45,212,191,0.6)]"
+                aria-hidden="true"
+              />
+              <component
+                :is="item.icon"
+                :class="cn(
+                  'size-[17px] shrink-0 transition-colors',
+                  isActive(item.to) ? 'text-[#2dd4bf]' : 'text-[#6f8783] group-hover:text-[#b9cbc7]',
+                )"
+                :stroke-width="1.85"
+                aria-hidden="true"
+              />
+              <span v-if="!isCollapsed" class="truncate">{{ item.label }}</span>
+            </RouterLink>
+          </div>
         </section>
+      </nav>
+
+      <div class="hidden shrink-0 border-t border-white/[0.06] p-3 lg:block">
+        <button
+          type="button"
+          :class="cn(
+            'flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg text-[13px] font-medium text-[#7f9692] transition-colors hover:bg-white/[0.045] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+            isCollapsed ? 'justify-center px-0' : 'px-2.5',
+          )"
+          :aria-label="isCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-expanded="!isCollapsed"
+          aria-controls="admin-navigation"
+          :title="isCollapsed ? '展开侧栏' : undefined"
+          @click="toggleCollapsed"
+        >
+          <PanelLeftOpen v-if="isCollapsed" class="size-[17px] shrink-0" aria-hidden="true" />
+          <PanelLeftClose v-else class="size-[17px] shrink-0" aria-hidden="true" />
+          <span v-if="!isCollapsed">收起侧栏</span>
+        </button>
       </div>
     </aside>
 
-    <main class="admin-main">
-      <header class="admin-topbar">
-        <div class="admin-topbar__left">
-          <button class="admin-hamburger" type="button" aria-label="切换侧栏菜单" aria-controls="admin-navigation" :aria-expanded="sidebarOpen" @click="sidebarOpen = !sidebarOpen">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg><span>菜单</span>
-          </button>
-          <div class="admin-heading"><span class="admin-heading__eyebrow">管理工作台 / {{ authStore.tenant?.name || '我的空间' }}</span><span class="admin-topbar__title">{{ currentTitle }}</span></div>
-        </div>
+    <!-- Main column: one scroll container so the translucent topbar floats over content. -->
+    <div ref="adminContentRef" class="admin-scroll relative flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+      <header
+        class="sticky top-0 z-30 flex h-15 shrink-0 items-center gap-3 border-b border-[var(--ui-border)] bg-[color-mix(in_srgb,var(--ui-canvas)_82%,transparent)] px-4 backdrop-blur-md backdrop-saturate-150 sm:px-6 lg:px-8"
+      >
+        <button
+          ref="menuButtonRef"
+          type="button"
+          class="-ml-1 grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:hidden"
+          aria-label="打开侧栏菜单"
+          aria-controls="admin-navigation"
+          :aria-expanded="sidebarOpen"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          <Menu class="size-5" aria-hidden="true" />
+        </button>
 
-        <div class="admin-topbar__right">
-          <el-button text size="small" @click="goPortal">
-            <el-icon><House /></el-icon>
-            前台首页
-          </el-button>
-          <el-dropdown trigger="click" @command="handleUserCommand">
-            <button class="admin-avatar" type="button" aria-label="账户菜单">
-              <el-icon :size="18"><User /></el-icon>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item disabled>
-                  <div class="admin-dropdown-info">
-                    <strong>{{ authStore.user?.displayName || '管理员' }}</strong>
-                    <span>{{ authStore.tenant?.name || '当前租户' }}</span>
-                  </div>
-                </el-dropdown-item>
-                <el-dropdown-item divided command="password">
-                  <i class="fa fa-key" aria-hidden="true"></i>修改密码
-                </el-dropdown-item>
-                <el-dropdown-item command="logout">
-                  <i class="fa fa-sign-out" aria-hidden="true"></i>退出登录
-                </el-dropdown-item>
-              </el-dropdown-menu>
+        <nav aria-label="面包屑" class="min-w-0 flex-1">
+          <ol class="flex min-w-0 items-center gap-1.5 text-[13px]">
+            <li class="hidden shrink-0 sm:block">
+              <RouterLink
+                to="/admin"
+                class="rounded text-[var(--ui-text-subtle)] transition-colors hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
+              >
+                工作台
+              </RouterLink>
+            </li>
+            <li class="hidden shrink-0 text-[var(--ui-border-strong)] sm:block" aria-hidden="true">/</li>
+            <li class="hidden shrink-0 text-[var(--ui-text-subtle)] md:block">{{ current.section }}</li>
+            <li class="hidden shrink-0 text-[var(--ui-border-strong)] md:block" aria-hidden="true">/</li>
+            <li class="min-w-0 truncate font-semibold text-[var(--ui-text)]" aria-current="page">{{ current.title }}</li>
+          </ol>
+        </nav>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <div
+            class="hidden h-8 max-w-[220px] items-center gap-1.5 rounded-full border border-[var(--ui-border)] bg-[var(--ui-bg)] pl-2.5 pr-1 text-xs text-[var(--ui-text-muted)] shadow-2xs md:inline-flex"
+            :title="`当前租户：${tenantName}`"
+          >
+            <Building2 class="size-3.5 shrink-0 text-[var(--ui-text-subtle)]" aria-hidden="true" />
+            <span class="truncate pr-1.5">{{ tenantName }}</span>
+            <UiBadge v-if="authStore.isSuperAdmin" variant="accent" class="px-2 py-0 text-[11px] leading-5">
+              <ShieldCheck class="size-3" aria-hidden="true" />超管
+            </UiBadge>
+          </div>
+
+          <UiButton variant="outline" size="sm" aria-label="前台首页" @click="goPortal">
+            <ExternalLink class="size-3.5" aria-hidden="true" />
+            <span class="hidden sm:inline">前台首页</span>
+          </UiButton>
+
+          <UiDropdown align="end" content-class="w-64">
+            <template #trigger>
+              <button
+                type="button"
+                class="flex h-9 cursor-pointer items-center gap-2 rounded-full border border-transparent p-1 transition-colors hover:bg-[var(--ui-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] data-[state=open]:bg-[var(--ui-hover)] md:pr-2.5"
+                aria-label="账户菜单"
+              >
+                <span class="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#14b8a6] to-[#0f766e] text-xs font-semibold text-white ring-2 ring-white">
+                  {{ avatarInitial }}
+                </span>
+                <span class="hidden max-w-[120px] truncate text-[13px] font-medium text-[var(--ui-text)] md:block">{{ displayName }}</span>
+                <ChevronDown class="hidden size-3.5 text-[var(--ui-text-subtle)] md:block" aria-hidden="true" />
+              </button>
             </template>
-          </el-dropdown>
+
+            <div class="flex items-center gap-3 px-2.5 pb-2.5 pt-2">
+              <span class="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#14b8a6] to-[#0f766e] text-sm font-semibold text-white">
+                {{ avatarInitial }}
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-[var(--ui-text)]">{{ displayName }}</p>
+                <p v-if="authStore.user?.email" class="truncate text-xs text-[var(--ui-text-subtle)]">{{ authStore.user.email }}</p>
+              </div>
+            </div>
+            <div class="mx-1 mb-1.5 flex items-center gap-1.5 rounded-lg bg-[var(--ui-subtle)] px-2.5 py-2 text-xs text-[var(--ui-text-muted)]">
+              <Building2 class="size-3.5 shrink-0 text-[var(--ui-text-subtle)]" aria-hidden="true" />
+              <span class="min-w-0 flex-1 truncate">{{ tenantName }}</span>
+              <UiBadge v-if="authStore.isSuperAdmin" variant="accent" class="px-2 py-0 text-[11px] leading-5">超管</UiBadge>
+            </div>
+            <DropdownMenuSeparator class="-mx-1.5 my-1 h-px bg-[var(--ui-border)]" />
+            <DropdownMenuItem :class="menuItemClass" @select="changePasswordVisible = true">
+              <Key class="size-4 text-[var(--ui-text-subtle)]" aria-hidden="true" />
+              修改密码
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              :class="cn(menuItemClass, 'text-[var(--ui-danger)] data-[highlighted]:bg-[var(--ui-danger-soft)]')"
+              @select="logout"
+            >
+              <LogOut class="size-4" aria-hidden="true" />
+              退出登录
+            </DropdownMenuItem>
+          </UiDropdown>
         </div>
       </header>
 
-      <div ref="adminContentRef" class="admin-content">
-        <RouterView />
-      </div>
-    </main>
+      <main class="admin-content flex flex-1 flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+        <div class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col">
+          <RouterView />
+        </div>
+      </main>
+    </div>
 
     <ChangePasswordDialog v-model="changePasswordVisible" />
   </div>
 </template>
-
-<style scoped>
-.admin-shell {
-  height: 100vh;
-  display: grid;
-  grid-template-columns: 230px 1fr;
-  background: #f0f2f5;
-  overflow: hidden;
-}
-
-.admin-sidebar {
-  background: linear-gradient(180deg, #1e2a3a 0%, #263345 100%);
-  color: #dfe5ec;
-  display: flex;
-  flex-direction: column;
-  position: sticky;
-  top: 0;
-  align-self: start;
-  min-height: 100vh;
-  overflow-y: auto;
-}
-
-.admin-sidebar::-webkit-scrollbar {
-  width: 4px;
-}
-
-.admin-sidebar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
-}
-
-.admin-brand {
-  padding: 20px 18px 22px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.admin-brand__icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #ff6269 0%, #ef3f4b 100%);
-  box-shadow: 0 4px 14px rgba(239, 63, 75, 0.28);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.admin-brand__icon i {
-  font-size: 18px;
-  line-height: 1;
-}
-
-.admin-brand h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  color: #fff;
-}
-
-.admin-nav {
-  padding: 10px 0;
-  flex: 1;
-}
-
-.admin-nav__section + .admin-nav__section {
-  margin-top: 6px;
-}
-
-.admin-nav__title {
-  padding: 14px 20px 8px;
-  color: rgba(255, 255, 255, 0.4);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.admin-nav__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 20px;
-  margin: 1px 8px;
-  border-radius: 8px;
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 14px;
-  transition: all 0.15s ease;
-}
-
-.admin-nav__item:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-}
-
-.admin-nav__item.is-active {
-  background: rgba(91, 154, 255, 0.18);
-  color: #8ec5ff;
-  font-weight: 600;
-}
-
-.admin-main {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  overflow: hidden;
-}
-
-.admin-topbar {
-  background: #fff;
-  border-bottom: 1px solid #e8ecf0;
-  padding: 0 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-}
-
-.admin-topbar__left,
-.admin-topbar__right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.admin-topbar__title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1a1a2e;
-}
-
-.admin-user {
-  display: grid;
-  justify-items: end;
-}
-
-.admin-user strong {
-  font-size: 14px;
-  color: #333;
-}
-
-.admin-user span {
-  font-size: 12px;
-  color: #999;
-}
-
-.admin-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: box-shadow 0.2s;
-}
-
-.admin-avatar:hover {
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.25);
-}
-
-.admin-avatar i {
-  font-size: 20px;
-  color: #fff;
-}
-
-.admin-dropdown-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  line-height: 1.4;
-}
-
-.admin-dropdown-info strong {
-  font-size: 13px;
-  color: #333;
-}
-
-.admin-dropdown-info span {
-  font-size: 12px;
-  color: #999;
-}
-
-.admin-content {
-  display: flex;
-  flex-direction: column;
-  padding: 24px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  min-height: 0;
-  min-width: 0;
-}
-
-.admin-content :deep(.el-button) {
-  font-size: 14px;
-}
-
-.admin-content :deep(.el-table .el-button) {
-  font-size: 16px;
-  padding: 6px;
-}
-
-.admin-content :deep(.el-table .el-button--text) {
-  font-size: 16px;
-}
-
-.admin-hamburger {
-  display: none;
-  border: 0;
-  background: transparent;
-  font-size: 18px;
-  color: #555;
-  cursor: pointer;
-  padding: 4px 8px;
-}
-
-.admin-overlay {
-  display: none;
-}
-
-@media (max-width: 980px) {
-  .admin-hamburger {
-    display: block;
-  }
-
-  .admin-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.3);
-    z-index: 99;
-  }
-
-  .admin-content {
-    padding: 12px;
-    overflow: auto;
-  }
-
-  .admin-topbar {
-    padding: 0 12px;
-    min-height: 48px;
-    height: auto;
-    flex-wrap: wrap;
-  }
-
-  .admin-topbar__left {
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .admin-topbar__title {
-    font-size: 14px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .admin-topbar__right {
-    flex-shrink: 0;
-  }
-}
-
-@media (max-width: 980px) {
-  .admin-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 240px;
-    z-index: 100;
-    transform: translateX(-100%);
-    transition: transform 0.25s ease;
-  }
-
-  .admin-sidebar.is-open {
-    transform: translateX(0);
-  }
-}
-</style>

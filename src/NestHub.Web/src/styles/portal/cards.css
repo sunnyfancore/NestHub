@@ -1,0 +1,138 @@
+/* Link cards: icon tile (also the drag handle), title/domain copy and interaction states. */
+@layer nh.components {
+  .portal-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: var(--nh-card-min-height);
+    padding: var(--nh-card-pad);
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-card);
+    background: var(--nh-card);
+    color: var(--nh-text);
+    cursor: pointer;
+    transition:
+      transform var(--nh-dur-base) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease),
+      border-color var(--nh-dur-base) var(--nh-ease),
+      background-color var(--nh-dur-base) var(--nh-ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .portal-card:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 40%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow: var(--nh-shadow-2);
+      transform: translateY(-2px);
+    }
+
+    .portal-card:hover .portal-card__icon {
+      transform: scale(1.04);
+    }
+  }
+
+  .portal-card:active {
+    transform: translateY(0) scale(0.985);
+  }
+
+  .portal-card__main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: inherit;
+  }
+
+  .portal-card__main:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 4px;
+    border-radius: var(--nh-radius-xs);
+  }
+
+  @supports selector(:has(*)) {
+    .portal-card__main:focus-visible {
+      outline: none;
+    }
+
+    .portal-card:has(.portal-card__main:focus-visible) {
+      outline: 2px solid var(--nh-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .portal-card__icon {
+    display: inline-grid;
+    place-items: center;
+    align-content: center;
+    flex: 0 0 auto;
+    width: var(--nh-icon-box);
+    height: var(--nh-icon-box);
+    overflow: hidden;
+    border-radius: calc(var(--nh-radius-card) - 2px);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-size: 16px;
+    text-align: center;
+    cursor: grab;
+    touch-action: none;
+    transition: transform var(--nh-dur-base) var(--nh-ease-out);
+  }
+
+  .portal-card__icon img {
+    width: var(--nh-icon-img);
+    height: var(--nh-icon-img);
+    object-fit: contain;
+  }
+
+  .portal-card__fallback {
+    color: var(--nh-accent-ink);
+    font-size: 16px;
+    font-weight: 700;
+    user-select: none;
+  }
+
+  .portal-card__copy {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .portal-card__copy strong {
+    display: block;
+    overflow: hidden;
+    color: var(--nh-text);
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-card__copy p {
+    margin: 0;
+    overflow: hidden;
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* SortableJS states (also applied to sections while reordering). */
+  .portal-card--ghost {
+    opacity: 0.35;
+  }
+
+  .portal-card--chosen {
+    box-shadow: var(--nh-shadow-3);
+  }
+}

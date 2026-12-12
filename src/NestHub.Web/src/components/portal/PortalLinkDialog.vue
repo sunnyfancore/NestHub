@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { computed, ref, watch } from 'vue'
+import { UiButton, UiDialog, UiInput, UiSelect, UiSwitch, UiTextarea } from '@/components/ui'
+import { ensureFontAwesome, normalizeFaClass } from '@/composables/useFontAwesome'
 import type { PortalCategoryOption, PortalLink, SavePortalLinkRequest } from '@/types/models'
 
 const props = defineProps<{
@@ -16,7 +17,6 @@ const emit = defineEmits<{
   submit: [payload: SavePortalLinkRequest]
 }>()
 
-const formRef = ref<FormInstance>()
 const form = ref<SavePortalLinkRequest>({
   categoryId: '',
   title: '',
@@ -30,25 +30,21 @@ const form = ref<SavePortalLinkRequest>({
   sortOrder: 100,
 })
 
-const rules: FormRules<SavePortalLinkRequest> = {
-  categoryId: [{ required: true, message: '请选择分类。', trigger: 'change' }],
-  title: [{ required: true, message: '请输入标题。', trigger: 'blur' }],
-  url: [
-    { required: true, message: '请输入链接地址。', trigger: 'blur' },
-    { type: 'url', message: '请输入有效的 URL。', trigger: 'blur' },
-  ],
-}
+const errors = ref({ categoryId: '', title: '', url: '' })
 
-let draftRevision = 0
+const selectOptions = computed(() =>
+  props.categoryOptions.map((option) => ({
+    label: `${option.level === 2 ? '↳ ' : ''}${option.name}`,
+    value: option.id,
+  })),
+)
+
 watch(
   () => [props.modelValue, props.link, props.defaultCategoryId],
   () => {
-    ++draftRevision
-    if (!props.modelValue) {
-      return
-    }
-
-    void nextTick(() => formRef.value?.clearValidate())
+    if (!props.modelValue) return
+    void ensureFontAwesome().catch(() => {})
+    errors.value = { categoryId: '', title: '', url: '' }
     form.value = props.link
       ? {
           categoryId: props.link.categoryId,
@@ -78,126 +74,182 @@ watch(
   { immediate: true },
 )
 
-const validating = ref(false)
-function beforeClose(done: () => void) {
-  if (!props.submitting && !validating.value) done()
-}
-async function handleSubmit() {
-  if (props.submitting || validating.value || !formRef.value) return
-  const revision = draftRevision
-  validating.value = true
+function isValidUrl(value: string): boolean {
   try {
-    const valid = await formRef.value.validate().catch(() => false)
-    if (!valid || revision !== draftRevision || !props.modelValue || props.submitting) return
-    emit('submit', {
-      ...form.value,
-      standbyUrl: form.value.standbyUrl?.trim() || '',
-      description: form.value.description?.trim() || '',
-      tags: form.value.tags?.trim() || '',
-      iconUrl: form.value.iconUrl?.trim() || '',
-      fontIcon: form.value.fontIcon?.trim() || '',
-    })
-  } finally {
-    validating.value = false
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
   }
+}
+
+function handleSubmit() {
+  if (props.submitting) return
+  errors.value = { categoryId: '', title: '', url: '' }
+  let valid = true
+  if (!form.value.categoryId) {
+    errors.value.categoryId = '请选择分类。'
+    valid = false
+  }
+  if (!form.value.title.trim()) {
+    errors.value.title = '请输入标题。'
+    valid = false
+  }
+  const url = form.value.url.trim()
+  if (!url) {
+    errors.value.url = '请输入链接地址。'
+    valid = false
+  } else if (!isValidUrl(url)) {
+    errors.value.url = '请输入有效的 URL（需包含 http:// 或 https://）。'
+    valid = false
+  }
+  if (!valid) return
+
+  const sortOrder = Number(form.value.sortOrder)
+  emit('submit', {
+    ...form.value,
+    title: form.value.title.trim(),
+    url,
+    standbyUrl: form.value.standbyUrl?.trim() || '',
+    description: form.value.description?.trim() || '',
+    tags: form.value.tags?.trim() || '',
+    iconUrl: form.value.iconUrl?.trim() || '',
+    fontIcon: form.value.fontIcon?.trim() || '',
+    sortOrder: Number.isFinite(sortOrder) ? Math.max(0, Math.min(9999, Math.round(sortOrder))) : 100,
+  })
 }
 </script>
 
 <template>
-  <el-dialog
-    class="nesthub-editor-dialog"
-    destroy-on-close
-    :before-close="beforeClose"
-    :close-on-click-modal="false"
-    :close-on-press-escape="!submitting && !validating"
-    :show-close="!submitting && !validating"
-    :model-value="modelValue"
+  <UiDialog
+    :open="modelValue"
     :title="link ? '编辑链接' : '新建链接'"
-    width="700px"
-    @close="emit('update:modelValue', false)"
+    max-width="680px"
+    :close-on-backdrop="false"
+    :prevent-close="Boolean(submitting)"
+    @update:open="emit('update:modelValue', $event)"
   >
-    <el-form :disabled="submitting || validating" ref="formRef" :model="form" :rules="rules" label-position="top">
-      <el-form-item label="所属分类" prop="categoryId">
-        <el-select v-model="form.categoryId" placeholder="请选择分类">
-          <el-option
-            v-for="option in categoryOptions"
-            :key="option.id"
-            :label="`${option.level === 2 ? '↳ ' : ''}${option.name}`"
-            :value="option.id"
-          />
-        </el-select>
-      </el-form-item>
-
-      <el-row :gutter="16">
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="标题" prop="title">
-            <el-input v-model="form.title" maxlength="120" show-word-limit />
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="主链接" prop="url">
-            <el-input v-model="form.url" maxlength="1024" placeholder="https://example.com" />
-          </el-form-item>
-        </el-col>
-      </el-row>
-
-      <el-form-item label="备用链接">
-        <el-input v-model="form.standbyUrl" maxlength="1024" placeholder="可选，适合内外网双地址场景" />
-      </el-form-item>
-
-      <el-form-item label="描述">
-        <el-input
-          v-model="form.description"
-          type="textarea"
-          :rows="3"
-          maxlength="500"
-          show-word-limit
+    <form class="space-y-4" @submit.prevent="handleSubmit">
+      <div class="space-y-1.5">
+        <label class="block text-[13px] font-medium text-[var(--ui-text)]">
+          所属分类 <span class="text-[var(--ui-danger)]">*</span>
+        </label>
+        <UiSelect
+          v-model="form.categoryId"
+          :options="selectOptions"
+          :disabled="submitting"
+          placeholder="请选择分类"
+          @change="errors.categoryId = ''"
         />
-      </el-form-item>
+        <p v-if="errors.categoryId" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.categoryId }}</p>
+      </div>
 
-      <el-row :gutter="16">
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="标签">
-            <el-input v-model="form.tags" placeholder="例如：设计、文档、私有" />
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="12">
-          <el-form-item label="图标地址">
-            <el-input v-model="form.iconUrl" placeholder="可选，填写 favicon 或图标地址" />
-          </el-form-item>
-        </el-col>
-      </el-row>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="link-dlg-title" class="text-[13px] font-medium text-[var(--ui-text)]">
+              标题 <span class="text-[var(--ui-danger)]">*</span>
+            </label>
+            <span class="text-[11px] tabular-nums text-[var(--ui-text-subtle)]">{{ form.title.length }}/120</span>
+          </div>
+          <UiInput
+            id="link-dlg-title"
+            v-model="form.title"
+            :maxlength="120"
+            :disabled="submitting"
+            placeholder="站点名称"
+            @update:model-value="errors.title = ''"
+          />
+          <p v-if="errors.title" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.title }}</p>
+        </div>
 
-      <el-row :gutter="16">
-        <el-col :xs="24" :sm="8">
-          <el-form-item label="字体图标">
-            <el-input v-model="form.fontIcon" placeholder="例如：star / terminal / shield" />
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="8">
-          <el-form-item label="排序值">
-            <el-input-number v-model="form.sortOrder" :min="0" :max="9999" style="width: 100%" />
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="8">
-          <el-form-item label="置顶">
-            <el-switch v-model="form.isPinned" />
-          </el-form-item>
-        </el-col>
-      </el-row>
-    </el-form>
+        <div class="space-y-1.5">
+          <label for="link-dlg-url" class="block text-[13px] font-medium text-[var(--ui-text)]">
+            主链接 <span class="text-[var(--ui-danger)]">*</span>
+          </label>
+          <UiInput
+            id="link-dlg-url"
+            v-model="form.url"
+            :maxlength="1024"
+            :disabled="submitting"
+            placeholder="https://example.com"
+            @update:model-value="errors.url = ''"
+          />
+          <p v-if="errors.url" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.url }}</p>
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <label for="link-dlg-standby" class="block text-[13px] font-medium text-[var(--ui-text)]">备用链接</label>
+        <UiInput
+          id="link-dlg-standby"
+          v-model="form.standbyUrl"
+          :maxlength="1024"
+          :disabled="submitting"
+          placeholder="可选，适合内外网双地址场景"
+        />
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label for="link-dlg-desc" class="text-[13px] font-medium text-[var(--ui-text)]">描述</label>
+          <span class="text-[11px] tabular-nums text-[var(--ui-text-subtle)]">{{ (form.description || '').length }}/500</span>
+        </div>
+        <UiTextarea
+          id="link-dlg-desc"
+          v-model="form.description"
+          :rows="3"
+          :maxlength="500"
+          :disabled="submitting"
+          placeholder="可选，简短补充站点说明"
+        />
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">标签</label>
+          <UiInput v-model="form.tags" :disabled="submitting" placeholder="例如：设计、文档、私有" />
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">图标地址</label>
+          <UiInput v-model="form.iconUrl" :disabled="submitting" placeholder="可选，填写 favicon 或图标地址" />
+        </div>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-3">
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">字体图标</label>
+          <UiInput v-model="form.fontIcon" :disabled="submitting" placeholder="star / terminal">
+            <template v-if="normalizeFaClass(form.fontIcon)" #prefix>
+              <i :class="normalizeFaClass(form.fontIcon)" aria-hidden="true" />
+            </template>
+          </UiInput>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">排序值</label>
+          <UiInput
+            :model-value="form.sortOrder"
+            type="number"
+            :min="0"
+            :max="9999"
+            :disabled="submitting"
+            @update:model-value="form.sortOrder = Number($event)"
+          />
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">置顶显示</label>
+          <div class="flex h-9 items-center">
+            <UiSwitch v-model="form.isPinned" :disabled="submitting" active-text="已置顶" inactive-text="默认" />
+          </div>
+        </div>
+      </div>
+    </form>
 
     <template #footer>
-      <el-button :disabled="submitting || validating" @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="submitting || validating" @click="handleSubmit">保存</el-button>
+      <UiButton variant="outline" :disabled="submitting" @click="emit('update:modelValue', false)">取消</UiButton>
+      <UiButton variant="primary" :loading="submitting" @click="handleSubmit">保存</UiButton>
     </template>
-  </el-dialog>
+  </UiDialog>
 </template>
-
-<style scoped>
-.switch-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-</style>

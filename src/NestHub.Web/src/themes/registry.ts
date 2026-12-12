@@ -1,0 +1,84 @@
+/**
+ * 主题注册表：主题名称、导航布局、配色模式、首屏背景色与按需加载的皮肤样式的唯一来源。
+ * 首屏背景色需与 index.html 中的启动脚本 BG 映射保持一致。
+ */
+export type ThemeName =
+  | 'default2' | 'ocean' | 'neon' | 'paper' | 'sakura' | 'lime'
+  | 'blackgold' | 'liquid' | 'directory' | 'workspace' | 'launchpad'
+
+export type NavLayout = 'directory' | 'groups' | 'index' | 'rail'
+
+export type SurfaceName = 'portal' | 'share' | 'admin' | 'auth'
+
+export interface ThemeDef {
+  name: ThemeName
+  title: string
+  nav: NavLayout
+  scheme: 'both' | 'dark-only'
+  /** 与 --nh-bg 一致的画布底色，供启动脚本在样式加载前绘制背景。 */
+  bg: { light: string; dark: string }
+  decor: 'particles' | 'starfall' | 'none'
+  loadSkin: () => Promise<unknown>
+}
+
+export const THEME_ALIASES: Record<string, ThemeName> = {
+  coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold',
+}
+
+const DEFAULT_THEME: ThemeName = 'default2'
+
+export const themes: readonly ThemeDef[] = Object.freeze([
+  { name: 'default2', title: '经典 · 简洁导航', nav: 'directory', scheme: 'both', bg: { light: '#f6f7f9', dark: '#10141d' }, decor: 'particles', loadSkin: () => import('./skins/default2.css') },
+  { name: 'ocean', title: '海洋 · 蔚蓝清爽', nav: 'directory', scheme: 'both', bg: { light: '#eef5fa', dark: '#0d1b27' }, decor: 'particles', loadSkin: () => import('./skins/ocean.css') },
+  { name: 'neon', title: '霓虹 · 未来科技', nav: 'rail', scheme: 'dark-only', bg: { light: '#0e0d18', dark: '#0e0d18' }, decor: 'particles', loadSkin: () => import('./skins/neon.css') },
+  { name: 'paper', title: '纸笺 · 温润书卷', nav: 'directory', scheme: 'both', bg: { light: '#f4efe6', dark: '#1d1a16' }, decor: 'particles', loadSkin: () => import('./skins/paper.css') },
+  { name: 'sakura', title: '樱糖 · 二次元粉色', nav: 'groups', scheme: 'both', bg: { light: '#fff4f8', dark: '#211823' }, decor: 'starfall', loadSkin: () => import('./skins/sakura.css') },
+  { name: 'lime', title: '青柠 · 清新自然', nav: 'groups', scheme: 'both', bg: { light: '#f4f5ef', dark: '#161b15' }, decor: 'particles', loadSkin: () => import('./skins/lime.css') },
+  { name: 'blackgold', title: '曜金 · 高级黑金', nav: 'rail', scheme: 'dark-only', bg: { light: '#121212', dark: '#121212' }, decor: 'particles', loadSkin: () => import('./skins/blackgold.css') },
+  { name: 'liquid', title: '流光 · 液态玻璃', nav: 'directory', scheme: 'both', bg: { light: '#eaf2f8', dark: '#0f1a26' }, decor: 'particles', loadSkin: () => import('./skins/liquid.css') },
+  { name: 'directory', title: '网址簿 · 经典目录', nav: 'directory', scheme: 'both', bg: { light: '#f5f8fa', dark: '#121a21' }, decor: 'none', loadSkin: () => import('./skins/directory.css') },
+  { name: 'workspace', title: '效率台 · 侧栏工作台', nav: 'directory', scheme: 'both', bg: { light: '#f2f4f8', dark: '#12151f' }, decor: 'none', loadSkin: () => import('./skins/workspace.css') },
+  { name: 'launchpad', title: '起始页 · 极简导航', nav: 'index', scheme: 'both', bg: { light: '#f7f8f4', dark: '#121813' }, decor: 'particles', loadSkin: () => import('./skins/launchpad.css') },
+] satisfies ThemeDef[])
+
+export const themeOptions: ReadonlyArray<{ name: ThemeName; title: string }> = Object.freeze(
+  themes.map(theme => Object.freeze({ name: theme.name, title: theme.title })),
+)
+
+const themeMap = new Map<ThemeName, ThemeDef>(themes.map(theme => [theme.name, theme]))
+
+export function isThemeName(value: unknown): value is ThemeName {
+  return typeof value === 'string' && themeMap.has(value as ThemeName)
+}
+
+/** 将任意输入（含历史别名、空值、未知值）解析为有效主题名，未知值回退到 default2。 */
+export function resolveTheme(value?: string | null): ThemeName {
+  const raw = (value || '').trim()
+  const name = THEME_ALIASES[raw] || raw
+  return isThemeName(name) ? name : DEFAULT_THEME
+}
+
+export function getThemeDef(name?: string | null): ThemeDef {
+  return themeMap.get(resolveTheme(name))!
+}
+
+const skinPromises = new Map<ThemeName, Promise<void>>()
+
+/**
+ * 按需加载主题皮肤样式；同一主题的加载中或已完成的 Promise 会被复用。
+ * 加载失败时移除缓存以便下次重试，皮肤缺失不会阻断页面渲染。
+ */
+export function loadThemeSkin(name?: string | null): Promise<void> {
+  const theme = getThemeDef(name)
+  const cached = skinPromises.get(theme.name)
+  if (cached) return cached
+  const pending = theme.loadSkin().then(
+    () => undefined,
+    (error: unknown) => {
+      skinPromises.delete(theme.name)
+      console.warn(`[NestHub] 主题皮肤加载失败：${theme.name}`, error)
+    },
+  )
+  skinPromises.set(theme.name, pending)
+  return pending
+}
