@@ -1,45 +1,125 @@
-/* Match the navigation palettes. The collector uses compact, opaque surfaces. */
-:root{--page:#fafbfc;--surface:#f1f4f7;--ink:#243044;--muted:#647184;--label:#48576a;--accent:#cb3d52;--accent-hover:#b83145;--accent-ink:#fff;--line:#e1e6ed;--tint:#fff0f2;--tint-line:#f0d5dc;--tint-ink:#af3044}
-:root[data-theme=default2]{--page:#fafbfc;--surface:#f1f4f7;--ink:#243044;--muted:#647184;--label:#48576a;--accent:#cb3d52;--accent-hover:#b83145;--accent-ink:#fff;--line:#e1e6ed;--tint:#fff0f2;--tint-line:#f0d5dc;--tint-ink:#af3044}
-:root[data-theme=ocean]{--page:#f3f8fc;--surface:#eaf2f8;--ink:#233b50;--muted:#5b7287;--label:#3c5c75;--accent:#176792;--accent-hover:#125676;--accent-ink:#fff;--line:#dbe6ee;--tint:#e7f3fb;--tint-line:#c9dfe9;--tint-ink:#176792}
-:root[data-theme=neon]{color-scheme:dark;--page:#141220;--surface:#211e33;--ink:#edeaf6;--muted:#afa8c7;--label:#c3bbd8;--accent:#77e0c0;--accent-hover:#9cebcf;--accent-ink:#16382b;--line:#39344e;--tint:#263e38;--tint-line:#385a4d;--tint-ink:#9cebcf}
-:root[data-theme=paper]{--page:#fffcf7;--surface:#f4eee4;--ink:#42382c;--muted:#786b59;--label:#6d5b42;--accent:#866031;--accent-hover:#6f4e27;--accent-ink:#fff;--line:#e5dccf;--tint:#f2e9da;--tint-line:#e5d8c5;--tint-ink:#866031}
-:root[data-theme=lime]{--page:#f4f6ef;--surface:#edf2e6;--ink:#2b3627;--muted:#65735c;--label:#506444;--accent:#4c712f;--accent-hover:#3e5c26;--accent-ink:#fff;--line:#dfe6d8;--tint:#edf4e1;--tint-line:#d4e2c1;--tint-ink:#4c712f}
-:root[data-theme=blackgold]{color-scheme:dark;--page:#18191b;--surface:#242527;--ink:#ece8df;--muted:#b8b2a6;--label:#c9c1b2;--accent:#d4b779;--accent-hover:#e1c88e;--accent-ink:#282319;--line:#3c3b36;--tint:#343023;--tint-line:#49412e;--tint-ink:#e1c88e}
-:root[data-theme=liquid]{--page:#ecf3f8;--surface:#ffffffdd;--ink:#2a4157;--muted:#597086;--label:#46627d;--accent:#326d9b;--accent-hover:#285c86;--accent-ink:#fff;--line:#d5e2ed;--tint:#e3f0fa;--tint-line:#cbdfee;--tint-ink:#326d9b}
-:root[data-theme=directory]{--page:#f8fbfc;--surface:#fff;--ink:#263a47;--muted:#607585;--label:#375264;--accent:#1f6695;--accent-hover:#19557c;--accent-ink:#fff;--line:#dce6eb;--tint:#eaf3f8;--tint-line:#d4e5ee;--tint-ink:#1f6695}
-:root[data-theme=workspace]{--page:#f2f5f9;--surface:#fff;--ink:#2c3950;--muted:#64738a;--label:#485875;--accent:#4f5eb7;--accent-hover:#424f9a;--accent-ink:#fff;--line:#dfe5ee;--tint:#eef0fc;--tint-line:#dce0f5;--tint-ink:#4f5eb7}
-:root[data-theme=launchpad]{--page:#f7f8f5;--surface:#fff;--ink:#2c4035;--muted:#65776c;--label:#455e4e;--accent:#3f6c51;--accent-hover:#325741;--accent-ink:#fff;--line:#dfe7df;--tint:#edf4ec;--tint-line:#d7e4d5;--tint-ink:#3f6c51}
-:root .primary-button{background:var(--accent);color:var(--accent-ink);box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 10%,transparent)}
-:root .primary-button:hover:not(:disabled){background:var(--accent-hover)}
-:root[data-theme=blackgold] .primary-button{background:linear-gradient(110deg,#d4bd89,#bda26d);color:#282319;box-shadow:inset 0 1px #fff4ce40,0 3px 10px #0002}
-:root[data-theme=blackgold] .primary-button:hover:not(:disabled){background:linear-gradient(110deg,#dec998,#cbb17d)}
-:root[data-theme=liquid] .primary-button{background:linear-gradient(120deg,#326d9b,#457da8);color:#fff}
-:root[data-theme=blackgold] body{background:radial-gradient(ellipse at 90% -20%,#d4b7790c,transparent 55%),var(--page)}
-:root footer{opacity:1;color:var(--muted)}
-:root input::placeholder,:root textarea::placeholder{color:var(--muted)}
-
-:root[data-theme=sakura]{--page:#fff5fa;--surface:#fffafd;--ink:#492a40;--muted:#806075;--label:#69465e;--accent:#b93877;--accent-hover:#a52d68;--accent-ink:#fff;--line:#f0d5e4;--tint:#fce1ef;--tint-line:#edbdd5;--tint-ink:#8f2e60}
-:root[data-theme=sakura] body{background:radial-gradient(ellipse at 100% 0,#f8d4ec,transparent 45%),var(--page)}
-:root[data-theme=sakura] .primary-button{background:linear-gradient(115deg,#b93877,#9a428f);color:#fff}
-.sakura-starfall{display:none;pointer-events:none}
-:root[data-theme=sakura] .sakura-starfall{display:block;position:fixed;inset:0;overflow:hidden;z-index:10;contain:strict}
-.sakura-starfall span{position:absolute;top:-24px;left:12%;color:#db6fa8;font-size:16px;opacity:0;animation:sakura-popup-fall 15s -3s linear infinite;text-shadow:0 0 6px #f3a9d0}
-.sakura-starfall span:nth-child(2){left:30%;animation-duration:19s;animation-delay:-12s;color:#a878d4}
-.sakura-starfall span:nth-child(3){left:48%;animation-duration:17s;animation-delay:-8s;font-size:11px}
-.sakura-starfall span:nth-child(4){left:67%;animation-duration:21s;animation-delay:-17s}
-.sakura-starfall span:nth-child(5){left:82%;animation-duration:16s;animation-delay:-10s;font-size:12px}
-.sakura-starfall span:nth-child(6){left:94%;animation-duration:20s;animation-delay:-5s;color:#a878d4}
-@keyframes sakura-popup-fall{0%{transform:translate3d(0,-24px,0) rotate(0);opacity:0}10%,80%{opacity:.45}45%{opacity:.2}100%{transform:translate3d(-35px,calc(100vh + 48px),0) rotate(150deg);opacity:0}}
-@media(prefers-reduced-motion:reduce){:root[data-theme=sakura] .sakura-starfall{display:none}.sakura-starfall span{animation:none}}
-
-/* Compact collectors use interaction-only motion instead of continuous overlays. */
-:root:not([data-theme=sakura]) .brand-icon{transition:transform .2s ease}
-:root:not([data-theme=sakura]) .primary-button{transition:transform .2s ease,box-shadow .2s ease,background .2s ease}
-@media(hover:hover) and (pointer:fine){
-:root:is([data-theme=ocean],[data-theme=liquid],[data-theme=launchpad],[data-theme=blackgold]) .primary-button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 5px 14px color-mix(in srgb,var(--accent) 18%,transparent)}
-:root[data-theme=neon] .primary-button:hover:not(:disabled){box-shadow:0 0 16px #77e0c030}
-:root[data-theme=paper] .brand-icon:hover{transform:rotate(-5deg)}
-:root:is([data-theme=workspace],[data-theme=directory]) .primary-button:hover:not(:disabled){transform:translateX(2px)}
+/*
+ * Collector theme tokens: one block per Portal theme, values taken from the light (or dark-only)
+ * palette in src/NestHub.Web/src/styles/tokens/palettes.css. Layout lives in popup.css.
+ *
+ * --page   = --nh-bg            --field  = --nh-surface        --sunken = --nh-surface-sunken
+ * --ink    = --nh-text          --label  = --nh-text-secondary --muted  = --nh-text-muted
+ * --line   = --nh-border        --line-strong = --nh-border-strong
+ * --accent = --nh-accent (fill) --accent-hover = --nh-accent-hover --on-accent = --nh-text-on-accent
+ * --accent-text = --nh-accent-ink (links, active text)  --focus = --nh-focus  --tint = --nh-accent-soft
+ */
+:root,
+:root[data-theme=default2]{
+  color-scheme:light;
+  --page:#f4f6fa;--field:#ffffff;--sunken:#eef1f6;--menu:#ffffff;
+  --ink:#12192d;--label:#3d4659;--muted:#5b6477;--line:#e5eaf2;--line-strong:#cfd6e3;
+  --accent:#4353e8;--accent-hover:#3644cf;--on-accent:#ffffff;--accent-text:#4353e8;--focus:#4353e8;--tint:#eef0ff;
+  --danger:#c0303d;--danger-soft:#fdeced;--success:#1b7549;--success-soft:#e8f5ee;
+  --radius:12px;--radius-control:10px;
+  --page-image:radial-gradient(420px 160px at 50% -60px,rgb(67 83 232 / .07),transparent 70%),linear-gradient(rgb(18 25 45 / .03) 1px,transparent 1px),linear-gradient(90deg,rgb(18 25 45 / .03) 1px,transparent 1px);
+  --page-image-size:100% 100%,24px 24px,24px 24px;
 }
-@media(prefers-reduced-motion:reduce){:root:not([data-theme=sakura]) :is(.brand-icon,.primary-button){transition:none;transform:none!important}}
+:root[data-theme=ocean]{
+  color-scheme:light;
+  --page:#eef5fa;--field:#ffffff;--sunken:#e8f1f8;--menu:#ffffff;
+  --ink:#16324a;--label:#36536b;--muted:#4f667b;--line:#d6e3ee;--line-strong:#b9cddd;
+  --accent:#176792;--accent-hover:#10557a;--on-accent:#ffffff;--accent-text:#145f87;--focus:#176792;--tint:#e2f0fa;
+  --radius:14px;--radius-control:12px;
+  --page-image:radial-gradient(120% 60% at 100% 0%,rgb(70 185 223 / .14),transparent 60%);--page-image-size:100% 100%;
+}
+:root[data-theme=neon]{
+  color-scheme:dark;
+  --page:#0e0d18;--field:#15131f;--sunken:#110f1b;--menu:#1b1829;
+  --ink:#f0edfa;--label:#cfc8e6;--muted:#a69fc2;--line:#2d2844;--line-strong:#4a4070;
+  --accent:#5ef2c8;--accent-hover:#8af6d8;--on-accent:#04241b;--accent-text:#6ff5cf;--focus:#5ef2c8;--tint:#12302a;
+  --danger:#ff8d94;--danger-soft:#3b1d22;--success:#6fd39c;--success-soft:#14291f;
+  --radius:10px;--radius-control:8px;
+  --page-image:radial-gradient(80% 50% at 100% 0%,rgb(255 95 210 / .12),transparent 60%),radial-gradient(70% 50% at 0% 100%,rgb(94 242 200 / .1),transparent 60%);--page-image-size:100% 100%,100% 100%;
+}
+:root[data-theme=paper]{
+  color-scheme:light;
+  --page:#f4efe6;--field:#fffcf6;--sunken:#f1e9dc;--menu:#fffcf6;
+  --ink:#3a3026;--label:#5a4d3e;--muted:#6d5f50;--line:#e6dccb;--line-strong:#d3c4ab;
+  --accent:#8a5a24;--accent-hover:#714818;--on-accent:#ffffff;--accent-text:#7f5220;--focus:#8a5a24;--tint:#f3e8d6;
+  --radius:6px;--radius-control:6px;
+  --font-display:Georgia,"Noto Serif SC","Songti SC",SimSun,serif;
+  --page-image:radial-gradient(90% 70% at 50% 0%,rgb(255 252 246 / .8),transparent 70%);--page-image-size:100% 100%;
+}
+:root[data-theme=sakura]{
+  color-scheme:light;
+  --page:#fff4f8;--field:#fffafc;--sunken:#fdeaf2;--menu:#ffffff;
+  --ink:#4a2840;--label:#6b4560;--muted:#7f5a74;--line:#f0d0df;--line-strong:#e8b9cf;
+  --accent:#b5306f;--accent-hover:#9c2760;--on-accent:#ffffff;--accent-text:#a82c67;--focus:#b5306f;--tint:#fde3ef;
+  --radius:16px;--radius-control:14px;
+  --page-image:radial-gradient(70% 50% at 92% 0%,rgb(248 205 227 / .7),transparent 60%);--page-image-size:100% 100%;
+}
+/* #c9f36b is a fill only; text, links and focus rings always use the dark lime ink. */
+:root[data-theme=lime]{
+  color-scheme:light;
+  --page:#f4f5ef;--field:#ffffff;--sunken:#edf1e5;--menu:#ffffff;
+  --ink:#1f2619;--label:#424c3a;--muted:#59654f;--line:#e0e5d6;--line-strong:#c5cfb5;
+  --accent:#c9f36b;--accent-hover:#d6f88a;--on-accent:#1f2b14;--accent-text:#3d6619;--focus:#3d6619;--tint:#ecf5d8;
+  --radius:16px;--radius-control:12px;
+  --page-image:none;--page-image-size:auto;
+}
+:root[data-theme=blackgold]{
+  color-scheme:dark;
+  --page:#121212;--field:#1b1a18;--sunken:#161513;--menu:#22201d;
+  --ink:#f2ece0;--label:#d2c8b4;--muted:#aea48f;--line:#34302a;--line-strong:#4d4536;
+  --accent:#d4b46c;--accent-hover:#e2c584;--on-accent:#1d1606;--accent-text:#dcc07e;--focus:#d4b46c;--tint:#2f2818;
+  --danger:#ff8d94;--danger-soft:#3b1d22;--success:#6fd39c;--success-soft:#17271d;
+  --radius:8px;--radius-control:6px;
+  --font-display:"Cormorant Garamond",Georgia,"Noto Serif SC",serif;
+  --page-image:radial-gradient(60% 45% at 85% 0%,rgb(212 180 108 / .1),transparent 65%),radial-gradient(50% 40% at 0% 100%,rgb(140 109 50 / .08),transparent 65%);--page-image-size:100% 100%,100% 100%;
+}
+/* Translucent fields; native dropdown menus stay opaque for crisp option text. */
+:root[data-theme=liquid]{
+  color-scheme:light;
+  --page:#eaf2f8;--field:rgb(255 255 255 / .84);--sunken:rgb(230 240 248 / .8);--menu:#fbfdff;
+  --ink:#1f3a52;--label:#3e5a72;--muted:#4e6880;--line:rgb(150 185 212 / .42);--line-strong:#b5cadb;
+  --accent:#2f6a99;--accent-hover:#255982;--on-accent:#ffffff;--accent-text:#2b6491;--focus:#2f6a99;--tint:#e1eef9;
+  --radius:14px;--radius-control:12px;
+  --page-image:radial-gradient(55% 45% at 92% 4%,rgb(117 201 233 / .32),transparent 65%),radial-gradient(50% 45% at 4% 82%,rgb(184 161 236 / .26),transparent 65%);--page-image-size:100% 100%,100% 100%;
+}
+:root[data-theme=directory]{
+  color-scheme:light;
+  --page:#f5f8fa;--field:#ffffff;--sunken:#eef3f6;--menu:#ffffff;
+  --ink:#1f3442;--label:#3f5666;--muted:#566b7b;--line:#dce5eb;--line-strong:#c3d1db;
+  --accent:#1a5f8c;--accent-hover:#144c71;--on-accent:#ffffff;--accent-text:#1a5f8c;--focus:#1a5f8c;--tint:#e7f1f8;
+  --radius:6px;--radius-control:6px;
+  --page-image:none;--page-image-size:auto;
+}
+:root[data-theme=workspace]{
+  color-scheme:light;
+  --page:#f2f4f8;--field:#ffffff;--sunken:#eceff5;--menu:#ffffff;
+  --ink:#1f2940;--label:#414c66;--muted:#59647d;--line:#dfe4ee;--line-strong:#c7cfde;
+  --accent:#4b55c4;--accent-hover:#3c46a6;--on-accent:#ffffff;--accent-text:#444fb8;--focus:#4b55c4;--tint:#ecedfb;
+  --radius:10px;--radius-control:8px;
+  --page-image:none;--page-image-size:auto;
+}
+:root[data-theme=launchpad]{
+  color-scheme:light;
+  --page:#f7f8f4;--field:#ffffff;--sunken:#eef2ec;--menu:#ffffff;
+  --ink:#213528;--label:#3f5547;--muted:#56695c;--line:#dfe7df;--line-strong:#c4d2c5;
+  --accent:#3b6a4f;--accent-hover:#2f5740;--on-accent:#ffffff;--accent-text:#356046;--focus:#3b6a4f;--tint:#e6f0e8;
+  --radius:16px;--radius-control:14px;
+  --page-image:radial-gradient(70% 45% at 50% 0%,rgb(159 211 176 / .22),transparent 70%);--page-image-size:100% 100%;
+}
+
+/* Per-theme accents that go beyond colour tokens. */
+:root[data-theme=liquid] :is(input,select,textarea){-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+:root[data-theme=liquid] .primary-button{box-shadow:inset 0 1px 0 rgb(255 255 255 / .28),0 4px 12px rgb(47 106 153 / .18)}
+:root[data-theme=blackgold] .primary-button{background:linear-gradient(110deg,#dcc07e,#c4a35a)}
+:root[data-theme=blackgold] .primary-button:hover:not(:disabled){background:linear-gradient(110deg,#e2c584,#d0ae66)}
+:root[data-theme=neon] .primary-button:hover:not(:disabled){box-shadow:0 0 16px rgb(94 242 200 / .22)}
+:root[data-theme=lime] .primary-button{border-color:#a9d14f}
+
+/* Sakura: a sparse starfall that stays in the side gutters, behind the form. */
+.sakura-starfall{display:none;pointer-events:none}
+:root[data-theme=sakura] .sakura-starfall{display:block;position:fixed;inset:0;overflow:hidden;z-index:0;contain:strict}
+.sakura-starfall span{position:absolute;top:-20px;left:2%;color:#d46ea0;font-size:11px;opacity:0;animation:sakura-popup-fall 18s -4s linear infinite}
+.sakura-starfall span:nth-child(2){left:96%;animation-duration:22s;animation-delay:-13s;color:#a878d4}
+.sakura-starfall span:nth-child(3){left:1%;animation-duration:20s;animation-delay:-9s;font-size:9px}
+.sakura-starfall span:nth-child(4){left:97%;animation-duration:24s;animation-delay:-19s;font-size:10px}
+@keyframes sakura-popup-fall{0%{transform:translate3d(0,-20px,0) rotate(0);opacity:0}12%,78%{opacity:.32}100%{transform:translate3d(0,calc(100vh + 40px),0) rotate(140deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){:root[data-theme=sakura] .sakura-starfall{display:none}.sakura-starfall span{animation:none}}

@@ -11,8 +11,8 @@
 | R0 | 经典大气门户重塑 + 后台全端移动端改造 | ✅ 已完成 | 恢复 `default2` 经典工程网格/悬浮侧栏/Hero大搜索、11套皮肤同步、后台底部导航 + Bottom Sheet + 13页移动端重构；`vue-tsc -b && vite build` 0报错通过 |
 | R1 | Chrome 插件新标签页误劫持与重定向/新窗口 Bug 根治 | ✅ 已完成 | 严格白名单（永久排除 `about:blank`、`openerTabId`、非 normal 窗口），拆分 `onStartup` 与 `windows.onCreated`，内存热缓存 + 26/26 回归测试通过 |
 | R2 | Chrome 插件自动获取登录态与无感鉴权 | ✅ 已完成 | 结构化会话模型（无明文缓存/一次性浮窗 Nonce）、打开自动连接、`401`/匿名降级静默续期、`site-sync.js` 登录登出实时同步；81/81 测试通过 |
-| R3 | Chrome 插件视觉与交互现代风精雕 | 🔄 进行中 | 11 套主题与 Portal 调色板严格对齐（`default2` `#4353e8`、青柠高对比度）、收藏前查重、`Ctrl/Cmd+Enter` 快捷提交、低饱和状态胶囊、浮窗精修 |
-| R4 | 打开浏览器与导航页「慢半拍」全链路冷启动优化 | 待开始 | 插件内存缓存秒跳 + 前端首屏 SWR/关键路径 + 后端压缩/ETag/查询预热 |
+| R3 | Chrome 插件视觉与交互现代风精雕 | ✅ 已完成 | 11 套主题与 Portal `palettes.css` 完全对齐、收藏前查重、`Ctrl/Cmd+Enter` 快捷提交、低饱和状态胶囊、浮窗精修 + 扩展升至 `1.5.0`；91/91 单元测试 + 无头 Edge 全主题布局实测通过 |
+| R4 | 打开浏览器与导航页「慢半拍」全链路冷启动优化 | 🔄 进行中 | 首页资源提前预加载、局域网 HTTP 登录态缓存兼容、续期解耦首屏渲染、骨架屏防闪烁 + 后端 `Server-Timing`/公共门户压缩/内存缓存与写入失效 |
 | R5 | 后端 API 架构、查询性能与健壮性精调 | 待开始 | N+1 消除、索引/`AsNoTracking`、`CancellationToken`、图标抓取 SSRF/超时加固 |
 | R6 | 门户首页审美与 11 套主题全端精雕 | 待开始 | 1920→360px 全断点与 20 组明暗配色统一精修，零审美疲劳 |
 | R7 | 门户核心交互、搜索流、图标与触控精调 | 待开始 | 搜索联想/键盘流/排序回滚/图标加载/骨架与空状态 |
@@ -48,3 +48,12 @@
   - **Gemini**：在 `src/NestHub.Web/src/stores/auth.ts` 接入无令牌 `nesthub-auth-changed` 事件并做全量验证。
   - **Claude Opus 5.5**：落地 `extensions/nesthub/background.js`、`site-sync.js`、`popup.js`、`popup.html`，并扩展至 81 项完整回归测试。
 - **验证结果**：`background.test.cjs` **45/45 通过**，`popup.test.cjs` **36/36 通过**（合计 81/81 通过、0 失败）；`vue-tsc` 通过。
+
+---
+
+## R3 · Chrome 插件视觉与交互现代风精雕（已完成）
+- **三方参与**：
+  - **GPT 6.3 Astra**：逐套核对 Portal `palettes.css` 精确色板与对比度（`default2` `#4353e8`、青柠 `#c9f36b`/`#3d6619`/`#1f2b14` 等）、定义查重/快捷提交/状态胶囊/浮窗规格。
+  - **Claude Opus 5.5**：重构 `themes.css` / `popup.css` / `popup.html` / `popup.js` / `floating.js`，新增嵌套分类+近期收藏查重、`Ctrl/Cmd+Enter` 快捷提交、连接状态胶囊、暗色浮窗防白闪与 `Escape` 焦点回归，并用无头 Edge 实测全 11 套主题 380×600 零溢出。
+  - **Gemini**：升级 `manifest.json` 至 `1.5.0`，运行全量扩展回归测试并审查提交。
+- **验证结果**：`background.test.cjs` **45/45** + `popup.test.cjs` **46/46**（合计 **91/91 通过、0 失败**），无头 Edge 全 11 主题 3 面板布局实测通过。

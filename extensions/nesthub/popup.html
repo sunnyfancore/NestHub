@@ -2,19 +2,22 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NestHub 快捷收藏</title><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="themes.css"></head>
 <body data-panel="collect">
-  <div class="sakura-starfall" aria-hidden="true"><span>✦</span><span>✧</span><span>✦</span><span>✧</span><span>✦</span><span>✧</span></div>
+  <div class="sakura-starfall" aria-hidden="true"><span>✦</span><span>✧</span><span>✦</span><span>✧</span></div>
   <header>
     <img class="brand-icon" src="icons/icon-48.png" alt="">
     <div class="brand"><div class="brand-name">NestHub</div><h1>快捷收藏</h1></div>
-    <div class="connection-badge"><p id="space" hidden></p><button id="disconnect" hidden type="button">断开连接</button></div>
+    <div class="connection-badge">
+      <p id="space" class="connection-pill" data-state="ok" hidden><span class="connection-dot" aria-hidden="true"></span><span id="spaceName" class="connection-name"></span><span id="syncState" class="connection-sync"></span></p>
+      <button id="disconnect" class="connection-disconnect" hidden type="button" title="断开连接并清除令牌">断开</button>
+    </div>
   </header>
   <nav class="panel-tabs" aria-label="插件页面"><button id="panel-collect" type="button" aria-pressed="true">收藏</button><button id="panel-theme" type="button" aria-pressed="false">主题</button><button id="panel-settings" type="button" aria-pressed="false">设置</button></nav>
   <p id="status" role="status" aria-live="polite">正在读取当前网页…</p>
-  <form id="connectionForm" hidden>
+  <form id="connectionForm" class="panel" hidden>
     <p class="connection-heading">连接你的导航空间</p>
     <p id="connectionHint" class="connection-description">已登录 NestHub 网站时自动同步登录状态，无需复制令牌。</p>
     <label for="site">导航站点地址</label><input id="site" type="text" inputmode="url" placeholder="https://nav.example.com" required>
-    <button id="connectFromSite" type="button" class="settings-save login-connect">使用网站登录状态连接 / 打开网站登录</button>
+    <button id="connectFromSite" type="button" class="secondary-button login-connect">使用网站登录状态连接 / 打开网站登录</button>
     <small>未登录时会打开网站，登录后插件自动完成连接；网站退出登录时同步断开。</small>
     <details id="manualConnect" class="extra-options">
       <summary>改用 API 令牌手动连接</summary>
@@ -23,48 +26,51 @@
       <div class="save-actions"><button class="primary-button" type="submit">验证并连接 <span aria-hidden="true">→</span></button></div>
     </details>
   </form>
-  <form id="saveForm" hidden>
-    <div class="collection-fields">
-    <label for="title">网页标题</label><input id="title" maxlength="120" required>
-    <label for="url">网页地址</label><input id="url" type="url" maxlength="1024" required>
-    <div class="category-heading"><label for="category">保存到分类</label><button id="refresh" type="button" title="强制从 NestHub 获取最新分类">刷新分类</button></div>
-    <select id="category" required></select>
+  <form id="saveForm" class="panel save-form" hidden>
+    <div class="form-body">
+      <div class="collection-fields">
+        <label for="title">网页标题</label><input id="title" maxlength="120" required>
+        <div class="field-heading"><label for="url">网页地址</label><span id="duplicate" class="duplicate-badge" role="status" hidden></span></div>
+        <input id="url" type="url" maxlength="1024" required>
+        <div class="field-heading category-heading"><label for="category">保存到分类</label><button id="refresh" type="button" title="强制从 NestHub 获取最新分类">刷新分类</button></div>
+        <select id="category" required></select>
+      </div>
+      <details class="extra-options">
+        <summary>添加描述和标签</summary>
+        <label for="description">描述</label><textarea id="description" maxlength="500" rows="2" placeholder="记下收藏这页的理由"></textarea>
+        <label for="tags">标签</label><input id="tags" maxlength="255" placeholder="多个标签用逗号分隔">
+      </details>
+      <label class="inline"><input id="pinned" type="checkbox">置顶到我的导航</label>
     </div>
-    <details class="extra-options">
-      <summary>添加描述和标签</summary>
-      <label for="description">描述</label><textarea id="description" maxlength="500" rows="2" placeholder="记下收藏这页的理由"></textarea>
-      <label for="tags">标签</label><input id="tags" maxlength="255" placeholder="多个标签用逗号分隔">
-    </details>
-    <label class="inline"><input id="pinned" type="checkbox">置顶到我的导航</label>
-    <div class="save-actions"><button class="primary-button" id="save" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>添加到 NestHub</button></div>
+    <div class="save-actions"><button class="primary-button" id="save" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>添加到 NestHub<kbd id="saveShortcut" class="shortcut-hint" aria-hidden="true">Ctrl+↵</kbd></button></div>
   </form>
-  <section class="theme-picker" aria-label="导航与插件主题">
-    <div class="theme-picker__heading">主题</div>
+  <section class="panel theme-picker" aria-label="导航与插件主题">
+    <h2 class="panel-title">主题</h2>
     <div id="theme" class="theme-grid" role="group" aria-label="选择主题">
-      <button id="theme-default2" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#ff535e"><span class="theme-swatch" aria-hidden="true"></span>经典</button>
-      <button id="theme-ocean" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#247cad"><span class="theme-swatch" aria-hidden="true"></span>海洋</button>
-      <button id="theme-neon" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#70e8c4"><span class="theme-swatch" aria-hidden="true"></span>霓虹</button>
-      <button id="theme-paper" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#957044"><span class="theme-swatch" aria-hidden="true"></span>纸笺</button>
-      <button id="theme-lime" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#c0e96c"><span class="theme-swatch" aria-hidden="true"></span>青柠</button>
-      <button id="theme-blackgold" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#d5b87c"><span class="theme-swatch" aria-hidden="true"></span>曜金</button>
-      <button id="theme-liquid" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#83bdd9"><span class="theme-swatch" aria-hidden="true"></span>流光</button>
-      <button id="theme-directory" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#2563a6"><span class="theme-swatch" aria-hidden="true"></span>网址簿</button>
-      <button id="theme-workspace" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#5265d8"><span class="theme-swatch" aria-hidden="true"></span>效率台</button>
-      <button id="theme-launchpad" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#537862"><span class="theme-swatch" aria-hidden="true"></span>起始页</button>
-      <button id="theme-sakura" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#ed8db8"><span class="theme-swatch" aria-hidden="true"></span>樱糖</button>
+      <button id="theme-default2" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#4353e8"><span class="theme-swatch" aria-hidden="true"></span>经典</button>
+      <button id="theme-ocean" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#176792"><span class="theme-swatch" aria-hidden="true"></span>海洋</button>
+      <button id="theme-neon" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#5ef2c8"><span class="theme-swatch" aria-hidden="true"></span>霓虹</button>
+      <button id="theme-paper" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#8a5a24"><span class="theme-swatch" aria-hidden="true"></span>纸笺</button>
+      <button id="theme-sakura" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#b5306f"><span class="theme-swatch" aria-hidden="true"></span>樱糖</button>
+      <button id="theme-lime" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#c9f36b"><span class="theme-swatch" aria-hidden="true"></span>青柠</button>
+      <button id="theme-blackgold" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#d4b46c"><span class="theme-swatch" aria-hidden="true"></span>曜金</button>
+      <button id="theme-liquid" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#2f6a99"><span class="theme-swatch" aria-hidden="true"></span>流光</button>
+      <button id="theme-directory" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#1a5f8c"><span class="theme-swatch" aria-hidden="true"></span>网址簿</button>
+      <button id="theme-workspace" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#4b55c4"><span class="theme-swatch" aria-hidden="true"></span>效率台</button>
+      <button id="theme-launchpad" type="button" class="theme-choice" aria-pressed="false" style="--swatch:#3b6a4f"><span class="theme-swatch" aria-hidden="true"></span>起始页</button>
     </div>
-    <small id="themeDescription" class="theme-description" aria-live="polite"></small>
+    <p id="themeDescription" class="theme-description" aria-live="polite"></p>
   </section>
-  <section class="settings">
+  <section class="panel settings">
     <h2 class="panel-title">插件设置</h2>
     <label class="inline"><input id="openOnStartup" type="checkbox">启动浏览器时打开导航</label>
     <label class="inline"><input id="openOnNewTab" type="checkbox">新标签页也打开导航</label>
     <small id="startupAddress">自动使用已连接的导航地址，无需重复填写。</small>
-    <button id="openNavigation" type="button" class="settings-save">立即打开导航</button>
+    <button id="openNavigation" type="button" class="secondary-button">立即打开导航</button>
     <small>复用空白新标签页，不额外多开一页；首次开启需授权读取标签页地址。</small>
     <label class="inline"><input id="floating" type="checkbox">在网页上显示贴边收藏按钮</label>
     <small>拖动可调整位置；修改以上选项后统一保存，首次启用时合并请求权限。</small>
-    <button id="saveStartup" type="button" class="settings-save primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>
+    <button id="saveStartup" type="button" class="primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>
   </section>
   <footer>你的收藏，只发送到你连接的 NestHub</footer>
   <script src="popup.js" type="module"></script>

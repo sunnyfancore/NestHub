@@ -478,3 +478,216 @@ test('a near-expiry session asks the background to renew proactively', async () 
   const later = await setup(false, false, { connection: { ...sessionConnection, expiresAtUtc: '2099-01-01T00:00:00Z' } });
   assert.equal(later.messages.some(message => message.type === 'session-sync'), false);
 });
+
+// ── Round 3: theme parity, duplicate detection and quick submit ──
+const repoRoot = path.join(__dirname, '../..');
+const readText = file => fs.readFileSync(path.join(repoRoot, file), 'utf8');
+const portalThemes = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad'];
+/** Reads the first (light or dark-only) Portal palette block of `theme` from palettes.css. */
+function portalPalette(theme) {
+  const css = readText('src/NestHub.Web/src/styles/tokens/palettes.css');
+  // The first block with an accent is the light (or dark-only) palette; the shared dark-semantics block has none.
+  const block = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .find(([, selector, body]) => selector.includes(`:root[data-portal-theme="${theme}"]`) && body.includes('--nh-accent:'))[2];
+  const token = name => block.match(new RegExp(`${name}:\\s*([^;]+);`))[1].trim();
+  return { bg: token('--nh-bg'), accent: token('--nh-accent'), onAccent: token('--nh-text-on-accent'), accentInk: token('--nh-accent-ink'), focus: token('--nh-focus') };
+}
+function collectorTokens(theme) {
+  const block = readText('extensions/nesthub/themes.css').match(new RegExp(`\\[data-theme=${theme}\\]\\{([^}]*)\\}`))[1];
+  return name => block.match(new RegExp(`(?:^|[;\\s])${name}:([^;]+);`))[1].trim();
+}
+
+test('all 11 collector themes use the exact Portal palette tokens, swatches and order', () => {
+  const registry = readText('src/NestHub.Web/src/themes/registry.ts');
+  assert.deepEqual([...registry.matchAll(/\{ name: '(\w+)', title:/g)].map(match => match[1]), portalThemes);
+  const html = readText('extensions/nesthub/popup.html');
+  assert.deepEqual([...html.matchAll(/id="theme-(\w+)"/g)].map(match => match[1]), portalThemes, 'theme grid follows the Portal order');
+  const floating = readText('extensions/nesthub/floating.js');
+  for (const theme of portalThemes) {
+    const portal = portalPalette(theme);
+    const token = collectorTokens(theme);
+    assert.equal(token('--page'), portal.bg, `${theme} background`);
+    assert.equal(token('--accent'), portal.accent, `${theme} accent`);
+    assert.equal(token('--on-accent'), portal.onAccent, `${theme} text on accent`);
+    assert.equal(token('--accent-text'), portal.accentInk, `${theme} accent ink`);
+    assert.equal(token('--focus'), portal.focus, `${theme} focus ring`);
+    assert.match(html, new RegExp(`id="theme-${theme}"[^>]*--swatch:${portal.accent}"`), `${theme} swatch`);
+    const fab = floating.match(new RegExp(`\\b${theme}: \\{([^}]*)\\}`))[1];
+    assert.match(fab, new RegExp(`bg: '${portal.bg}'`), `${theme} drawer background`);
+    assert.match(fab, new RegExp(`focus: '${portal.focus}'`), `${theme} floating focus ring`);
+  }
+  const lime = collectorTokens('lime');
+  assert.equal(lime('--accent'), '#c9f36b');
+  assert.equal(lime('--accent-text'), '#3d6619', 'lime text and links never use the light fill colour');
+  assert.equal(lime('--focus'), '#3d6619');
+  assert.match(floating, /neon: \{ fill: '#15131f', ink: '#5ef2c8'.*bg: '#0e0d18'/);
+  assert.match(floating, /blackgold: \{ fill: '#1b1a18', ink: '#d4b46c'.*bg: '#121212'/);
+});
+
+test('legacy coral colours and stale alias styles are gone from the collector', () => {
+  for (const file of ['popup.css', 'themes.css', 'popup.html', 'floating.js', 'popup.js']) {
+    const source = readText(`extensions/nesthub/${file}`).toLowerCase();
+    for (const legacy of ['#ff535e', '#cb3d52', '#ed5363', '#f8a6af', '#ef5261', '珊瑚'])
+      assert.equal(source.includes(legacy), false, `${file} still contains ${legacy}`);
+    assert.equal(/data-theme=(coral|nord|glass|midnight)/.test(source), false, `${file} keeps a stale alias style`);
+  }
+  assert.equal(/\[data-theme=/.test(readText('extensions/nesthub/popup.css')), false, 'theme colours live only in themes.css');
+  assert.match(readText('extensions/nesthub/floating.js'), /let theme = 'default2'/);
+  assert.match(readText('extensions/nesthub/popup.css'), /\.theme-swatch\{width:9px;height:9px/);
+});
+
+test('theme descriptions cover the 11 Portal themes and legacy aliases migrate', async () => {
+  const app = await setup();
+  assert.equal(app.element('themeDescription').textContent, '靛蓝强调、白色面板与精细网格，经典清晰耐看。');
+  const seen = new Set();
+  for (const theme of portalThemes.slice(1)) {
+    await app.element('theme-' + theme).handlers.click();
+    assert.equal(app.context.document.documentElement.dataset.theme, theme);
+    const description = app.element('themeDescription').textContent;
+    assert.ok(description && !seen.has(description), `${theme} has its own description`);
+    assert.equal(app.element('themeDescription').title, description, 'the one-line description keeps a full tooltip');
+    seen.add(description);
+  }
+  for (const [legacy, theme] of [['coral', 'default2'], ['nord', 'ocean'], ['glass', 'liquid'], ['midnight', 'blackgold'], ['unknown', 'default2']]) {
+    const migrated = await setup(false, false, { theme: legacy });
+    assert.equal(migrated.context.document.documentElement.dataset.theme, theme, `${legacy} -> ${theme}`);
+  }
+});
+
+const nestedPortal = (tenantId = 'tenant-id') => ({
+  ...portalBody(tenantId),
+  categories: [{
+    name: '工具', links: [{ url: 'https://example.com/', categoryName: '工具' }],
+    children: [{ name: '设计', links: [{ url: 'https://nested.example/path?q=1#top' }], children: [{ name: '图标', links: [{ url: 'https://deep.example/a' }] }] }]
+  }],
+  featuredLinks: [{ url: 'https://featured.example', categoryName: '精选' }, { url: 'javascript:alert(1)' }]
+});
+const editUrl = (app, value) => { app.element('url').value = value; app.element('url').handlers.input(); };
+
+test('duplicate URLs are detected from the fetched portal across nested categories and featured links', async () => {
+  const app = await setup(false, false, {}, true, { respond: url => ({ status: 200, body: url.includes('/portal?') ? nestedPortal() : {} }) });
+  assert.equal(app.requests.length, 1, 'the duplicate index reuses the category request');
+  assert.equal(app.element('duplicate').hidden, false);
+  assert.equal(app.element('duplicate').textContent, '已收藏至「工具」');
+  assert.match(app.element('duplicate').title, /仍可再次保存/);
+  editUrl(app, 'https://nested.example/path?q=1#top');
+  assert.equal(app.element('duplicate').textContent, '已收藏至「设计」');
+  editUrl(app, 'https://nested.example/path?q=1');
+  assert.equal(app.element('duplicate').hidden, true, 'query and hash are part of the identity');
+  editUrl(app, 'https://deep.example/a');
+  assert.equal(app.element('duplicate').textContent, '已收藏至「图标」');
+  editUrl(app, '  https://FEATURED.example  ');
+  assert.equal(app.element('duplicate').textContent, '已收藏至「精选」', 'addresses are normalized with new URL().href');
+  editUrl(app, 'not a url');
+  assert.equal(app.element('duplicate').hidden, true);
+  assert.deepEqual({ ...app.storage.linkIndex, links: undefined }, { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, links: undefined });
+  assert.equal(Object.keys(app.storage.linkIndex.links).length, 4, 'non-http links are skipped');
+  editUrl(app, 'https://example.com/');
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.requests.at(-1).url, 'https://nest.example/api/links?targetTenantId=tenant-id', 'a duplicate can still be saved intentionally');
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.requests.filter(request => request.url.includes('/links?')).length, 1, 'the same-session double-click guard stays');
+});
+
+test('recent saves flag duplicates on the next open from cache without any request', async () => {
+  const app = await setup(false, false, {}, true, { respond: url => ({ status: 200, body: url.includes('/portal?') ? nestedPortal() : {} }) });
+  editUrl(app, 'https://fresh.example/page?x=1');
+  assert.equal(app.element('duplicate').hidden, true);
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.element('duplicate').textContent, '已收藏至「工具」');
+  assert.deepEqual({ ...app.storage.recentSaves.items[0] }, { url: 'https://fresh.example/page?x=1', categoryName: '工具' });
+  const reopened = await setup(false, false, { ...app.storage });
+  assert.equal(reopened.requests.length, 0, 'a category cache hit never triggers a request');
+  editUrl(reopened, 'https://fresh.example/page?x=1');
+  assert.equal(reopened.element('duplicate').textContent, '已收藏至「工具」');
+  editUrl(reopened, 'https://example.com/');
+  assert.equal(reopened.element('duplicate').textContent, '已收藏至「工具」', 'the stored portal index is reused from cache too');
+});
+
+test('recent saves are bounded per session', async () => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ url: `https://old.example/${i}`, categoryName: '旧' }));
+  const app = await setup(false, false, { recentSaves: { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, items } });
+  editUrl(app, 'https://new.example/');
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.storage.recentSaves.items.length, 30);
+  assert.equal(app.storage.recentSaves.items[0].url, 'https://new.example/');
+});
+
+test('duplicate indexes of another tenant or session are never used and disconnect clears them', async () => {
+  const connection = { ...sessionConnection, tenantId: 'tenant-id' };
+  const cache = { ...categoryCache, tenantId: 'tenant-id', tenant: { id: 'tenant-id', name: '我的空间' } };
+  const foreign = { site: 'https://nest.example', tenantId: 'other-tenant', sessionVersion: 1 };
+  const app = await setup(false, false, {
+    connection, categoryCache: cache,
+    linkIndex: { ...foreign, links: { 'https://example.com/': '别人的分类' } },
+    recentSaves: { ...foreign, items: [{ url: 'https://example.com/', categoryName: '别人的分类' }] }
+  });
+  assert.equal(app.requests.length, 0);
+  assert.equal(app.element('duplicate').hidden, true, 'another tenant never leaks into this space');
+  const stale = await setup(false, false, { connection, categoryCache: cache, linkIndex: { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 2, links: { 'https://example.com/': '旧会话' } } });
+  assert.equal(stale.element('duplicate').hidden, true, 'another session version is ignored');
+  const own = await setup(false, false, { connection, categoryCache: cache, linkIndex: { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, links: { 'https://example.com/': '我的分类' } } });
+  assert.equal(own.element('duplicate').textContent, '已收藏至「我的分类」');
+  await own.element('disconnect').handlers.click();
+  assert.equal(own.storage.linkIndex, undefined);
+  assert.equal(own.storage.recentSaves, undefined);
+  assert.equal(own.element('duplicate').hidden, true);
+});
+
+test('a tenant switch drops the previous duplicate indexes and indexes the new space', async () => {
+  const app = await setup(false, false, {
+    connection: { ...sessionConnection, tenantId: 'old-tenant' },
+    linkIndex: { site: 'https://nest.example', tenantId: 'old-tenant', sessionVersion: 1, links: { 'https://example.com/': '旧空间' } },
+    recentSaves: { site: 'https://nest.example', tenantId: 'old-tenant', sessionVersion: 1, items: [{ url: 'https://example.com/', categoryName: '旧空间' }] }
+  }, true, { respond: url => ({ status: 200, body: url.includes('/portal?') ? nestedPortal('tenant-id') : {} }) });
+  assert.equal(app.storage.connection.sessionVersion, 2);
+  assert.equal(app.storage.recentSaves, undefined);
+  assert.equal(app.storage.linkIndex.tenantId, 'tenant-id');
+  assert.equal(app.storage.linkIndex.sessionVersion, 2);
+  assert.equal(app.element('duplicate').textContent, '已收藏至「工具」', 'only the new space is reported');
+});
+
+test('Ctrl/Cmd+Enter submits the save form while IME, repeat, saving and plain Enter are ignored', async () => {
+  const app = await setup();
+  const submits = [];
+  app.element('saveForm').requestSubmit = submitter => submits.push(submitter);
+  const press = init => {
+    const event = { key: 'Enter', ctrlKey: false, metaKey: false, isComposing: false, repeat: false, keyCode: 13, prevented: false, preventDefault() { this.prevented = true; }, ...init };
+    app.element('saveForm').handlers.keydown(event);
+    return event;
+  };
+  assert.equal(press({ ctrlKey: true }).prevented, true);
+  assert.equal(submits.length, 1);
+  assert.equal(submits[0], app.element('save'), 'the save button is the submitter');
+  press({ metaKey: true });
+  assert.equal(submits.length, 2);
+  assert.equal(press({}).prevented, false, 'plain Enter keeps its newline in the description');
+  assert.equal(press({ ctrlKey: true, isComposing: true }).prevented, false, 'IME composition confirms text first');
+  press({ ctrlKey: true, keyCode: 229 });
+  press({ ctrlKey: true, repeat: true });
+  press({ key: 'a', ctrlKey: true });
+  assert.equal(submits.length, 2);
+  app.element('save').disabled = true;
+  press({ ctrlKey: true });
+  assert.equal(submits.length, 2, 'a disabled save button blocks the shortcut');
+  app.element('save').disabled = false;
+  let release;
+  const original = app.context.fetch;
+  app.context.fetch = async (...args) => { await new Promise(resolve => { release = resolve; }); return original(...args); };
+  const pending = app.element('saveForm').handlers.submit({ preventDefault() {} });
+  press({ ctrlKey: true });
+  assert.equal(submits.length, 2, 'no shortcut submit while saving');
+  release(); await pending;
+  assert.match(readText('extensions/nesthub/popup.html'), /<kbd id="saveShortcut"[^>]*>Ctrl\+↵<\/kbd>/);
+});
+
+test('the connection pill shows the space and sync state with a full tooltip', async () => {
+  const app = await setup(false, false, { connection: { ...sessionConnection, tenantId: 'tenant-id' }, categoryCache: { ...categoryCache, tenantId: 'tenant-id', tenant: { id: 'tenant-id', name: '一个名字非常非常长的团队导航空间' } } });
+  assert.equal(app.element('space').hidden, false);
+  assert.equal(app.element('spaceName').textContent, '一个名字非常非常长的团队导航空间');
+  assert.equal(app.element('syncState').textContent, '已同步');
+  assert.match(app.element('space').title, /一个名字非常非常长的团队导航空间/);
+  app.element('url').value = 'https://example.com/' + 'x'.repeat(2000);
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.element('status').title, app.element('status').textContent, 'long status messages keep a full tooltip');
+});

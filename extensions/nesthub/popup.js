@@ -1,27 +1,35 @@
 const $ = id => document.getElementById(id);
-const themeNames = ['default2', 'ocean', 'neon', 'paper', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad', 'sakura'];
+// Same order and names as the Portal theme registry (src/NestHub.Web/src/themes/registry.ts).
+const themeNames = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad'];
+const themeAliases = { coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' };
 const themeDescriptions = {
-  sakura: '樱花粉与奶油白，糖果渐变和星光点缀，轻盈可爱的二次元风格。',
-  directory: '白底蓝绿链接、紧凑网址网格与分类分隔，适合大量网址快速查找。',
-  workspace: '深色分类侧栏与整齐工具卡片，适合工作资源和团队常用工具。',
-  launchpad: '居中大搜索、宽松留白与图标卡片，适合个人浏览器起始页。',
-
-  default2: '雾白底色与珊瑚点缀，清晰轻快，适合日常收藏。',
-  ocean: '深蓝标题与海洋蓝按钮，层次清爽，适合专注工作。',
-  nord: '冰蓝灰底色与克制的线条，安静舒适，适合长时间使用。',
-  glass: '柔和紫色渐变与半透明面板，轻盈通透，增添灵感。',
-  neon: '深紫底色与薄荷霓虹高光，鲜明有趣，带一点未来感。',
-  paper: '暖色纸张与棕金细节，温润自然，适合阅读与笔记。',
-  coral: '白色留白与珊瑚红按钮，明亮亲切，收藏操作一目了然。',
-  lime: '雾白底色与青柠色按钮，干净利落，带来清新的视觉节奏。',
-  midnight: '石墨蓝底色与浅蓝按钮，柔和对比，适合夜间使用。',
-  blackgold: '曜石黑底色与香槟金细节，细腻光泽、克制层次，沉稳而精致。',
-  liquid: '冰透渐变与液态玻璃面板，折射高光、柔和边缘，清透灵动。'
+  default2: '靛蓝强调、白色面板与精细网格，经典清晰耐看。',
+  ocean: '海洋蓝按钮与清透浅蓝底色，层次清爽，适合专注工作。',
+  neon: '深夜底色与薄荷霓虹高光，鲜明利落，带一点未来感。',
+  paper: '暖色纸张与棕褐细节，温润自然，适合阅读与笔记。',
+  sakura: '樱花粉与奶油白，点点星光轻盈飘落，柔和可爱。',
+  lime: '雾白底色与青柠色按钮，深绿文字保证清晰对比。',
+  blackgold: '曜石黑底色与香槟金细节，克制层次，沉稳精致。',
+  liquid: '冰透渐变与液态玻璃面板，柔和高光，清透灵动。',
+  directory: '白底深蓝链接与紧凑分隔，适合大量网址快速查找。',
+  workspace: '靛紫强调与整齐卡片，适合工作资源和团队常用工具。',
+  launchpad: '森绿点缀与宽松留白，适合作为个人浏览器起始页。'
+};
+/** Resolves a stored or requested theme, including legacy aliases, to one of the 11 Portal themes. */
+const resolveTheme = value => {
+  const name = themeAliases[value] || value;
+  return themeNames.includes(name) ? name : 'default2';
 };
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   for (const name of themeNames) $('theme-' + name).setAttribute('aria-pressed', String(name === theme));
   $('themeDescription').textContent = themeDescriptions[theme];
+  $('themeDescription').title = themeDescriptions[theme];
+}
+// The floating window passes its theme so the embedded page paints in the right colours before storage loads.
+{
+  const requested = new URL(location.href).searchParams.get('theme');
+  if (requested) document.documentElement.dataset.theme = resolveTheme(requested);
 }
 let connection = null;
 let sourcePageUrl = '';
@@ -32,9 +40,16 @@ let connecting = false;
 let saving = false;
 let categoryRequest = 0;
 let sessionNotice = '';
+/** Normalized URL -> category name of links already in the current space (portal snapshot plus recent saves). */
+const knownLinks = new Map();
+/** Category id -> plain name of the rendered category options. */
+const categoryNames = new Map();
+const maxIndexedLinks = 3000;
+const maxRecentSaves = 30;
 const sessionChangedMessage = '登录账号或空间已变化，未保存到新空间，请确认分类后再收藏。';
 function status(message, error = false) {
   $('status').textContent = message;
+  $('status').title = message;
   $('status').classList.toggle('error', error);
   $('status').classList.toggle('success', !error && message.startsWith('收藏成功'));
 }
@@ -43,6 +58,7 @@ function showConnection() {
   $('saveForm').hidden = true;
   $('disconnect').hidden = true;
   $('space').hidden = true;
+  updateDuplicate();
 }
 const validToken = value => typeof value === 'string' && value.length > 0 && value.length <= 8192 && !/\s/.test(value);
 /**
@@ -61,6 +77,69 @@ function normalizeConnection(value) {
   };
 }
 const sameSession = (a, b) => a?.site === b?.site && a?.tenantId === b?.tenantId && a?.sessionVersion === b?.sessionVersion;
+/** Normalizes an http(s) address with `new URL().href`, keeping query and hash; returns null for anything else. */
+function normalizeLinkUrl(raw) {
+  try {
+    const url = new URL(String(raw ?? '').trim());
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+  } catch { return null; }
+}
+/**
+ * Builds { normalizedUrl: categoryName } from an already fetched `/api/portal` response:
+ * categories[].links, nested children[].links (any depth) and featuredLinks. Bounded to maxIndexedLinks.
+ */
+function portalLinkIndex(portal) {
+  const links = {};
+  let count = 0;
+  const add = (link, categoryName) => {
+    const url = count < maxIndexedLinks ? normalizeLinkUrl(link?.url) : null;
+    if (!url || Object.hasOwn(links, url)) return;
+    const name = typeof categoryName === 'string' && categoryName ? categoryName : typeof link.categoryName === 'string' ? link.categoryName : '';
+    links[url] = name.slice(0, 80);
+    count++;
+  };
+  const walk = (categories, depth) => {
+    if (!Array.isArray(categories) || depth > 20) return;
+    for (const category of categories) {
+      if (!category || typeof category !== 'object') continue;
+      for (const link of Array.isArray(category.links) ? category.links : []) add(link, category.name);
+      walk(category.children, depth + 1);
+    }
+  };
+  walk(portal?.categories, 0);
+  for (const link of Array.isArray(portal?.featuredLinks) ? portal.featuredLinks : []) add(link, null);
+  return links;
+}
+/** linkIndex / recentSaves entries are keyed by session identity, like the category cache. */
+const sessionIdentity = selected => ({ site: selected.site, tenantId: selected.tenantId, sessionVersion: selected.sessionVersion });
+const indexMatches = (index, selected) => Boolean(index && selected) && index.site === selected.site
+  && index.tenantId === selected.tenantId && index.sessionVersion === selected.sessionVersion;
+/** Rebuilds the in-memory duplicate index from stored entries of the active session; foreign entries are ignored. */
+function loadKnownLinks(selected, linkIndex, recentSaves) {
+  knownLinks.clear();
+  if (indexMatches(linkIndex, selected) && linkIndex.links && typeof linkIndex.links === 'object')
+    for (const [url, name] of Object.entries(linkIndex.links)) if (typeof name === 'string') knownLinks.set(url, name);
+  if (indexMatches(recentSaves, selected) && Array.isArray(recentSaves.items))
+    for (const item of recentSaves.items) if (typeof item?.url === 'string' && typeof item.categoryName === 'string') knownLinks.set(item.url, item.categoryName);
+  updateDuplicate();
+}
+/** Shows a calm "already saved" badge while #url matches a known link of the connected space. */
+function updateDuplicate() {
+  const url = connection && targetTenantId ? normalizeLinkUrl($('url').value) : null;
+  const category = url ? knownLinks.get(url) : undefined;
+  const badge = $('duplicate');
+  badge.hidden = category === undefined;
+  badge.textContent = category === undefined ? '' : category ? `已收藏至「${category}」` : '已收藏过此网址';
+  badge.title = category === undefined ? '' : `${badge.textContent}，仍可再次保存一份。`;
+}
+/** Records a successful save for this session (bounded, most recent first) so reopening the popup still flags it. */
+async function rememberSave(selected, url, categoryName) {
+  knownLinks.set(url, categoryName);
+  updateDuplicate();
+  const { recentSaves } = await chrome.storage.local.get('recentSaves');
+  const items = indexMatches(recentSaves, selected) && Array.isArray(recentSaves.items) ? recentSaves.items.filter(item => item?.url !== url) : [];
+  await chrome.storage.local.set({ recentSaves: { ...sessionIdentity(selected), items: [{ url, categoryName }, ...items].slice(0, maxRecentSaves) } });
+}
 /** Category cache entries are keyed by session identity and never hold the token. */
 const categoryCacheFor = (selected, portal) => ({
   site: selected.site, tenantId: selected.tenantId, sessionVersion: selected.sessionVersion,
@@ -75,6 +154,7 @@ function resetConnectionView() {
   connection = null;
   targetTenantId = null;
   savedUrl = null;
+  knownLinks.clear();
   $('save').disabled = true;
   $('token').value = '';
   showConnection();
@@ -83,7 +163,7 @@ async function disconnect() {
   resetConnectionView();
   // An explicit disconnect pauses automatic reconnection until the user connects again.
   await chrome.storage.local.set({ autoConnectPaused: true });
-  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken']);
+  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken', 'linkIndex', 'recentSaves']);
   resetConnectionView();
 }
 async function request(path, body, method, selected) {
@@ -120,6 +200,8 @@ async function recoverSession(selected) {
     $('category').replaceChildren();
     $('space').hidden = true;
     $('save').disabled = true;
+    knownLinks.clear();
+    updateDuplicate();
     sessionNotice = sessionChangedMessage;
   }
   connection = next;
@@ -149,11 +231,16 @@ function validCategories(options) {
 }
 function renderCategories(portal, previous) {
   targetTenantId = portal.tenant.id;
-  $('space').textContent = `保存到：${portal.tenant.name}`;
+  const sync = connection?.source === 'website' ? '已同步' : '令牌';
+  $('spaceName').textContent = portal.tenant.name;
+  $('syncState').textContent = sync;
+  $('space').setAttribute('data-state', 'ok');
   $('space').hidden = false;
-  $('space').title = `保存到：${portal.tenant.name}`;
+  $('space').title = `保存到：${portal.tenant.name}（${connection?.source === 'website' ? '已同步网站登录状态' : 'API 令牌连接'}）`;
   $('category').replaceChildren();
+  categoryNames.clear();
   for (const category of portal.editor.categoryOptions) {
+    categoryNames.set(category.id, category.name);
     const option = document.createElement('option');
     option.value = category.id;
     option.textContent = `${'　'.repeat(category.level)}${category.name}`;
@@ -164,6 +251,7 @@ function renderCategories(portal, previous) {
   $('saveForm').hidden = false;
   $('disconnect').hidden = false;
   $('save').disabled = !$('category').options.length;
+  updateDuplicate();
   const notice = sessionNotice;
   sessionNotice = '';
   status($('category').options.length ? notice || '确认标题和分类后即可收藏。' : '此空间暂无分类，请先在 NestHub 中创建分类，再刷新。', Boolean(notice));
@@ -175,7 +263,7 @@ async function rememberTenant(selected, tenantId) {
   const { connection: stored } = await chrome.storage.local.get('connection');
   // Never overwrite a token the background renewed meanwhile.
   if (stored?.token === selected.token) await chrome.storage.local.set({ connection: next });
-  if (selected.tenantId) await chrome.storage.local.remove(['lastCategory']);
+  if (selected.tenantId) await chrome.storage.local.remove(['lastCategory', 'linkIndex', 'recentSaves']);
   return next;
 }
 async function loadCategories() {
@@ -192,11 +280,13 @@ async function loadCategories() {
     }
     if (!portal.tenant?.id || !validCategories(portal.editor.categoryOptions)) throw new Error('站点返回的分类数据不完整，请更新网站后重试。');
     const selected = await rememberTenant(connection, portal.tenant.id);
-    const { lastCategory } = await chrome.storage.local.get('lastCategory');
+    const { lastCategory, recentSaves } = await chrome.storage.local.get(['lastCategory', 'recentSaves']);
     if (request !== categoryRequest || !connection) return;
     connection = selected;
+    const linkIndex = { ...sessionIdentity(selected), links: portalLinkIndex(portal) };
     renderCategories(portal, $('category').value || lastCategory);
-    await chrome.storage.local.set({ categoryCache: categoryCacheFor(selected, portal) });
+    loadKnownLinks(selected, linkIndex, recentSaves);
+    await chrome.storage.local.set({ categoryCache: categoryCacheFor(selected, portal), linkIndex });
   } finally {
     if (request === categoryRequest) $('save').disabled = saving || !connection || !targetTenantId || !$('category').options.length;
   }
@@ -227,11 +317,13 @@ async function connectWithToken(site, token, source = 'manual', expiresAtUtc = n
     sessionVersion: (normalizeConnection(stored)?.sessionVersion || 0) + 1
   };
   // Persist the validated connection before displaying success. Popup closure cannot lose it.
-  await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal) });
-  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
+  const linkIndex = { ...sessionIdentity(candidate), links: portalLinkIndex(portal) };
+  await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal), linkIndex });
+  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
   ++categoryRequest;
   connection = candidate;
   renderCategories(portal);
+  loadKnownLinks(candidate, linkIndex, null);
   $('site').value = site.origin;
   $('startupAddress').textContent = `导航地址：${site.origin}`;
   $('token').value = '';
@@ -310,7 +402,9 @@ $('saveForm').addEventListener('submit', async event => {
     savedUrl = url.href;
     // Notification failure must not turn a successful server save into an error.
     chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
-    try { await chrome.storage.local.set({ lastCategory: $('category').value }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
+    const categoryId = $('category').value;
+    try { await chrome.storage.local.set({ lastCategory: categoryId }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
+    try { await rememberSave(connection, url.href, categoryNames.get(categoryId) || ''); } catch { /* The duplicate hint is best effort. */ }
     status('收藏成功，已添加到 NestHub。');
   } catch (error) {
     // The bookmark was not saved: show the categories of the new space and let the user confirm again.
@@ -318,6 +412,16 @@ $('saveForm').addEventListener('submit', async event => {
     fail(error);
   } finally { saving = false; $('save').disabled = !connection || !targetTenantId || !$('category').options.length; }
 });
+$('url').addEventListener('input', updateDuplicate);
+/** Ctrl/Cmd+Enter submits from any field; plain Enter keeps its default (newline in the description). */
+$('saveForm').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229) return;
+  // Also suppresses the browser's implicit submission so a shortcut never submits twice.
+  event.preventDefault();
+  if (event.repeat || saving || $('save').disabled || $('saveForm').hidden) return;
+  $('saveForm').requestSubmit($('save'));
+});
+if (/Mac|iPhone|iPad/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '')) $('saveShortcut').textContent = '⌘↵';
 $('refresh').addEventListener('click', async () => {
   $('refresh').disabled = true;
   try { await loadCategories(); } catch (error) { fail(error); } finally { $('refresh').disabled = false; }
@@ -336,7 +440,7 @@ async function changeTheme() {
     status(connection?.token ? '主题已同步到导航页面与插件。' : '插件主题已保存，连接站点后可同步导航主题。');
   } catch (error) {
     const { theme: previous } = await chrome.storage.local.get('theme');
-    const restored = themeNames.includes(previous) ? previous : 'default2';
+    const restored = resolveTheme(previous);
     applyTheme(restored); $('theme').value = restored;
     if (error.sessionChanged) await loadCategories().catch(() => {});
     fail(error);
@@ -401,13 +505,25 @@ function showRetry() {
   $('connectionForm').hidden = true;
   $('saveForm').hidden = false;
   $('disconnect').hidden = false;
+  $('space').setAttribute('data-state', 'retry');
+  $('syncState').textContent = '待重试';
   $('save').disabled = true;
 }
-async function openConnection(next, cache, lastCategory) {
+/**
+ * Opens a stored or freshly validated session. A matching category cache renders without any request;
+ * `indexes` ({ linkIndex, recentSaves } from storage, or { portal } just fetched) feed the duplicate hint.
+ */
+async function openConnection(next, cache, lastCategory, indexes = {}) {
   connection = next;
   $('site').value = next.site;
   $('startupAddress').textContent = `导航地址：${next.site}`;
-  if (cacheMatches(cache, next)) { renderCategories(cache, lastCategory); return; }
+  if (cacheMatches(cache, next)) {
+    renderCategories(cache, lastCategory);
+    const linkIndex = indexes.portal ? { ...sessionIdentity(next), links: portalLinkIndex(indexes.portal) } : indexes.linkIndex;
+    loadKnownLinks(next, linkIndex, indexes.recentSaves);
+    if (indexes.portal) chrome.storage.local.set({ linkIndex }).catch(() => {});
+    return;
+  }
   try { await loadCategories(); } catch (error) {
     if (!connection || error.cannotEdit) showConnection(); else showRetry();
     throw error;
@@ -436,10 +552,10 @@ async function autoConnect(tab) {
   const next = result?.ok ? normalizeConnection(result.connection) : null;
   if (next) {
     const portal = result.portal;
-    const { lastCategory } = await chrome.storage.local.get('lastCategory');
+    const { lastCategory, recentSaves } = await chrome.storage.local.get(['lastCategory', 'recentSaves']);
     if (connection || connecting) return;
     const fresh = portal?.tenant?.id === next.tenantId && validCategories(portal.editor?.categoryOptions);
-    await openConnection(next, fresh ? categoryCacheFor(next, portal) : null, lastCategory);
+    await openConnection(next, fresh ? categoryCacheFor(next, portal) : null, lastCategory, fresh ? { portal, recentSaves } : {});
     status('已使用网站登录状态自动连接，可以直接收藏当前网页。');
     return;
   }
@@ -448,7 +564,7 @@ async function autoConnect(tab) {
 }
 /** Applies a session change broadcast by the background (website login/logout, renewal, recovery). */
 async function syncFromStorage() {
-  const settings = await chrome.storage.local.get(['connection', 'categoryCache', 'lastCategory']);
+  const settings = await chrome.storage.local.get(['connection', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves']);
   const next = normalizeConnection(settings.connection);
   if (!next) {
     if (connection) { resetConnectionView(); status('NestHub 网站已退出登录，连接已断开；重新登录后会自动连接。'); }
@@ -458,7 +574,7 @@ async function syncFromStorage() {
   const previous = connection;
   if (previous && sameSession(previous, next)) { connection = next; return; }
   if (previous) sessionNotice = sessionChangedMessage;
-  await openConnection(next, settings.categoryCache, settings.lastCategory);
+  await openConnection(next, settings.categoryCache, settings.lastCategory, settings);
   if (!previous) status('已同步网站登录状态，可以直接收藏当前网页。');
 }
 chrome.runtime.onMessage?.addListener(message => {
@@ -467,11 +583,10 @@ chrome.runtime.onMessage?.addListener(message => {
 async function init() {
   // Keep the access token unavailable to content scripts.
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const settings = await chrome.storage.local.get(['connection', 'site', 'floatingEnabled', 'categoryCache', 'lastCategory', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
+  const settings = await chrome.storage.local.get(['connection', 'site', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
   // Unvalidated tokens are no longer persisted; drop the value older versions saved.
   if (settings.draftToken !== undefined) chrome.storage.local.remove(['draftToken']).catch(() => {});
-  const savedTheme = ({ coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' })[settings.theme] || settings.theme;
-  const theme = themeNames.includes(savedTheme) ? savedTheme : 'default2';
+  const theme = resolveTheme(settings.theme);
   applyTheme(theme);
   $('theme').value = theme;
   $('openOnStartup').checked = settings.openOnStartup === true;
@@ -486,10 +601,11 @@ async function init() {
       ? tab.favIconUrl : null;
     $('url').value = tab.url;
     $('title').value = (tab.title || tab.url).slice(0, 120);
+    updateDuplicate();
   }
   const saved = normalizeConnection(settings.connection);
   if (saved) {
-    await openConnection(saved, settings.categoryCache, settings.lastCategory);
+    await openConnection(saved, settings.categoryCache, settings.lastCategory, settings);
     const expires = Date.parse(saved.expiresAtUtc ?? '');
     // Proactive renewal runs in the background; the popup follows through the session-updated broadcast.
     if (saved.authMode === 'session' && Number.isFinite(expires) && expires - Date.now() < 7 * 86400000)
@@ -505,6 +621,9 @@ init().catch(fail);
 if (new URL(location.href).searchParams.get('embedded') === '1') {
   document.documentElement.classList.add('embedded');
   const close = document.createElement('button'); close.type = 'button'; close.className = 'embedded-close'; close.textContent = '×'; close.setAttribute('aria-label', '关闭收藏面板');
-  close.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'floating-close' }).catch(() => {}));
+  const closePanel = () => chrome.runtime.sendMessage({ type: 'floating-close' }).catch(() => {});
+  close.addEventListener('click', closePanel);
+  // Escape inside the embedded page closes the drawer; the host page restores focus to its button.
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing) closePanel(); });
   document.body.prepend(close);
 }

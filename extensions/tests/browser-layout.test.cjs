@@ -18,7 +18,8 @@ test('floating button is visible before scroll on transformed pages, stays fixed
     await page.evaluate(() => {
       globalThis.messages = [];
       globalThis.chrome = { runtime: {
-        sendMessage: async message => { messages.push(message); return message.type === 'floating-state' ? { enabled: true } : { ok: true }; },
+        sendMessage: async message => { messages.push(message); return message.type === 'floating-state' ? { enabled: true }
+          : message.type === 'floating-open' ? { ok: true, url: 'about:blank?embedded=1' } : { ok: true }; },
         onMessage: { addListener() {}, removeListener() {} }
       } };
     });
@@ -44,6 +45,16 @@ test('floating button is visible before scroll on transformed pages, stays fixed
     assert.equal(Math.round((await button.boundingBox()).x), 0);
     await page.setViewportSize({ width: 640, height: 400 });
     await page.waitForFunction(() => document.querySelector('[data-nesthub-floating]').getBoundingClientRect().bottom < 400);
+    // The open drawer follows viewport changes and Escape closes it, returning focus to the button.
+    const position = await button.boundingBox();
+    await page.mouse.click(position.x + 18, position.y + 18);
+    const drawer = page.locator('div[popover=auto]');
+    await drawer.waitFor({ state: 'attached' });
+    await page.setViewportSize({ width: 520, height: 360 });
+    await page.waitForFunction(() => { const box = document.querySelector('div[popover=auto]').getBoundingClientRect(); return box.right <= innerWidth && box.bottom <= innerHeight; });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('div[popover=auto]') && document.activeElement?.hasAttribute('data-nesthub-floating'));
+    await page.setViewportSize({ width: 640, height: 400 });
     // Reinjecting into an already enhanced tab must not duplicate the control.
     await page.addScriptTag({ path: path.join(root, 'floating.js') });
     assert.equal(await button.count(), 1);
@@ -92,7 +103,7 @@ test('collection window save action is visible without scrolling, including expa
       const footer = await page.locator('footer').boundingBox();
       assert.ok(Math.abs(footer.y + footer.height - 600) <= 1, name + ' footer must remain at the bottom');
     }
-    assert.ok(await page.locator('.extra-options').evaluate(element => !element.open));
+    assert.ok(await page.locator('#saveForm .extra-options').evaluate(element => !element.open));
     fs.mkdirSync(output, { recursive: true });
     await page.screenshot({ path: path.join(output, 'popup-test.png') });
     await page.locator('#panel-settings').click();
@@ -103,9 +114,16 @@ test('collection window save action is visible without scrolling, including expa
     assert.ok(Math.abs(tallFooter.y + tallFooter.height - 720) <= 1, 'footer must follow the floating window height');
     await page.setViewportSize({width:380,height:600});
     await page.locator('#panel-collect').click();
-    await page.locator('.extra-options summary').click();
+    await page.locator('#saveForm .extra-options summary').click();
     const expanded = await save.boundingBox();
     assert.ok(expanded.y >= 0 && expanded.y + expanded.height <= 600, 'sticky save action must remain visible');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'expanded options must not overflow the page');
+    assert.ok(await page.locator('#title').isVisible(), 'required fields stay reachable while options are expanded');
+    for (const theme of ['neon', 'blackgold', 'lime', 'sakura']) {
+      await page.evaluate(name => document.documentElement.dataset.theme = name, theme);
+      const themed = await save.boundingBox();
+      assert.ok(themed.y + themed.height <= 600, theme + ' keeps the save action visible');
+    }
     const point = { x: expanded.x + expanded.width / 2, y: expanded.y + expanded.height / 2 };
     assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.id, point), 'save');
     await save.click();
