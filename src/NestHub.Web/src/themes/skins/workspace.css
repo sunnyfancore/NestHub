@@ -31,9 +31,30 @@
     box-shadow: var(--nh-shadow-1), 0 0 0 1px var(--nh-border);
   }
 
+  :root[data-portal-theme="workspace"] .portal-sidebar__link.is-active {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 4px 14px -4px color-mix(in srgb, var(--nh-accent) 55%, transparent);
+  }
+
+  :root[data-portal-theme="workspace"] .portal-card {
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  }
+
+  html.dark:root[data-portal-theme="workspace"] .portal-card {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+
   @media (hover: hover) and (pointer: fine) {
     :root[data-portal-theme="workspace"] .portal-card:hover {
-      border-color: color-mix(in srgb, var(--nh-accent-ink) 55%, var(--nh-border));
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 52%, var(--nh-border));
+      box-shadow: 0 8px 20px -12px color-mix(in srgb, var(--nh-accent) 28%, rgb(15 23 42 / 0.22));
+    }
+
+    html.dark:root[data-portal-theme="workspace"] .portal-card:hover {
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.08),
+        0 10px 24px -12px rgb(0 0 0 / 0.65);
     }
 
     :root[data-portal-theme="workspace"] .portal-card:hover .portal-card__icon {

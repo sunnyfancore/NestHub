@@ -58,9 +58,18 @@
   }
 
   :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active {
-    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 16%, transparent);
+    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 18%, transparent);
     background: var(--nh-sidebar-active-bg);
     color: var(--nh-sidebar-active-text);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.65),
+      0 4px 12px -6px color-mix(in srgb, var(--nh-accent) 26%, transparent);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-sidebar__link.is-active {
+    box-shadow:
+      inset 0 1px 0 rgb(246 172 213 / 0.14),
+      0 4px 14px -6px rgb(0 0 0 / 0.5);
   }
 
   :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active::after {
@@ -78,6 +87,24 @@
   :root[data-portal-theme="sakura"] .portal-topbar {
     border-bottom-color: color-mix(in srgb, var(--nh-border) 65%, transparent);
     background: color-mix(in srgb, var(--nh-bg) 78%, transparent);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-search-shell {
+    border-color: color-mix(in srgb, var(--nh-accent) 18%, var(--nh-border));
+    box-shadow: 0 4px 16px -8px color-mix(in srgb, var(--nh-accent) 22%, transparent);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-search-shell {
+    box-shadow:
+      inset 0 1px 0 rgb(246 172 213 / 0.08),
+      0 8px 22px -12px rgb(0 0 0 / 0.55);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-search-shell:focus-within {
+    border-color: var(--nh-accent);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--nh-accent) 18%, transparent),
+      0 8px 24px -10px color-mix(in srgb, var(--nh-accent) 30%, transparent);
   }
 
   :root[data-portal-theme="sakura"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-child-tabs, .portal-child-tab, .portal-tool-btn) {
@@ -100,7 +127,9 @@
   }
 
   html.dark:root[data-portal-theme="sakura"] .portal-section {
-    box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+    box-shadow:
+      inset 0 1px 0 rgb(246 172 213 / 0.07),
+      0 10px 28px -8px rgb(0 0 0 / 0.42);
   }
 
   :root[data-portal-theme="sakura"] .portal-section__head {
@@ -133,10 +162,19 @@
   :root[data-portal-theme="sakura"] .portal-card {
     border-radius: 16px;
     background: var(--nh-card);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--nh-accent) 6%, transparent);
   }
 
   html.dark:root[data-portal-theme="sakura"] .portal-card {
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    box-shadow:
+      inset 0 1px 0 rgb(246 172 213 / 0.08),
+      0 2px 6px rgb(0 0 0 / 0.32);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-child-tab.is-active {
+    box-shadow:
+      inset 0 1px 0 rgb(246 172 213 / 0.14),
+      0 0 0 1px color-mix(in srgb, var(--nh-accent) 32%, transparent);
   }
 
   @media (hover: hover) and (pointer: fine) {

@@ -32,6 +32,14 @@
       0 0 28px -16px rgb(212 180 108 / 0.24);
   }
 
+  :root[data-portal-theme="blackgold"] .portal-search-shell:focus-within {
+    border-color: var(--nh-accent);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 0 0 3px rgb(212 180 108 / 0.18),
+      0 0 32px -10px rgb(212 180 108 / 0.34);
+  }
+
   :root[data-portal-theme="blackgold"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
   }
@@ -51,6 +59,15 @@
     border: 1px solid color-mix(in srgb, var(--nh-accent) 42%, transparent);
     border-radius: 7px;
     background: transparent;
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-section__count {
+    border: 1px solid color-mix(in srgb, var(--nh-accent) 26%, transparent);
+    color: var(--nh-accent-ink);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-child-tabs {
+    border-color: color-mix(in srgb, var(--nh-accent) 26%, var(--nh-border));
   }
 
   :root[data-portal-theme="blackgold"] :is(.portal-card__icon, .portal-pin-tile__icon) {
