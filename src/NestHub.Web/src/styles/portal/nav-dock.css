@@ -8,8 +8,8 @@
 @layer nh.nav {
   .portal-page.navigation-dock {
     --nh-content-max: 960px;
-    --nh-hero-max: 640px;
-    --nh-search-height: 48px;
+    --nh-hero-max: 700px;
+    --nh-search-height: 56px;
     --nh-search-radius: 999px;
     --nh-grid-template: repeat(6, minmax(0, 1fr));
     --nh-grid-gap: 20px 14px;
@@ -171,8 +171,10 @@
     margin: 0 auto 6px;
   }
 
-  .navigation-dock .portal-hero > :not(.portal-hero__clock) {
-    width: 100%;
+  .navigation-dock .portal-hero > :not(.portal-hero__clock),
+  .navigation-dock .portal-search-shell {
+    width: min(100%, 680px);
+    max-width: 680px;
   }
 
   .navigation-dock .portal-search-shell {
@@ -219,7 +221,7 @@
   /* ── App-icon stage ── */
   .navigation-dock .portal-dock-stage {
     display: grid;
-    gap: 28px;
+    gap: 34px;
     width: 100%;
     max-width: 960px;
     min-width: 0;

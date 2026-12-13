@@ -1,85 +1,37 @@
 /*
- * sakura · 樱糖 · 星光桌面 (dock): dreamy blush-and-lavender start page under a falling-star
- * sky. Frosted petal glass search & dock, playful squircle bounce and sparkle accents.
+ * sakura · 樱糖 · 二次元粉色 (classic): high-fidelity preservation of NestHub's beloved
+ * original Sakura theme. Soft blush sidebar with "✦ · ✧" sparkle, falling twinkling starfall,
+ * rounded 22px creamy panels, "✧" category accents, pill search and candy-soft cards.
  */
 @layer nh.theme {
   :root[data-portal-theme="sakura"] {
+    --nh-header-height: 68px;
+    --nh-icon-box: 42px;
+    --nh-icon-img: 24px;
+    --nh-icon-radius: 14px;
+    --nh-search-radius: 24px;
+    --nh-shadow-1: 0 2px 10px rgb(181 48 111 / 0.06);
+    --nh-shadow-2: 0 8px 24px -6px rgb(181 48 111 / 0.14);
     --nh-particle-color: #d0609a;
-    --nh-clock-gradient: linear-gradient(180deg, #4a2840 22%, #a82c67 100%);
-    --nh-glass-bg: rgb(255 252 254 / 0.72);
-    --nh-glass-border: rgb(232 185 207 / 0.56);
-    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.75);
   }
 
   html.dark:root[data-portal-theme="sakura"] {
     --nh-particle-color: #f6acd5;
-    --nh-clock-gradient: linear-gradient(180deg, #fff1f8 24%, #f5a3cd 100%);
-    --nh-glass-bg: rgb(46 33 49 / 0.68);
-    --nh-glass-border: rgb(245 163 205 / 0.22);
-    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    --nh-shadow-1: 0 2px 10px rgb(0 0 0 / 0.32);
   }
 
-  :root[data-portal-theme="sakura"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 12px;
-    background: linear-gradient(135deg, #f8c4df, #dcb0ec);
-    color: #5e2149;
+  /* ── Signature blush sidebar with ✦ · ✧ sparkle ── */
+  :root[data-portal-theme="sakura"] .portal-sidebar {
+    border-right: 1px solid var(--nh-sidebar-border);
+    background: var(--nh-sidebar-bg);
   }
 
-  :root[data-portal-theme="sakura"] .portal-section__title::after {
-    content: "✧";
-    color: var(--nh-accent-ink);
-    font-size: 14px;
-    line-height: 1;
+  :root[data-portal-theme="sakura"] .portal-sidebar__logo {
+    position: relative;
+    padding: 18px 16px 20px;
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-sidebar-border) 80%, transparent);
   }
 
-  :root[data-portal-theme="sakura"] .portal-section__icon {
-    border-radius: 9px;
-    background: linear-gradient(135deg, #fde3ef, #efe0fb);
-  }
-
-  html.dark:root[data-portal-theme="sakura"] .portal-section__icon {
-    background: var(--nh-accent-soft);
-  }
-
-  :root[data-portal-theme="sakura"] .portal-engine-tab.is-active {
-    border-color: transparent;
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
-  }
-
-  :root[data-portal-theme="sakura"] :is(.portal-card__icon, .portal-pin-tile__icon) {
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.75),
-      0 10px 22px -12px rgb(181 48 111 / 0.28),
-      0 2px 5px rgb(181 48 111 / 0.06);
-  }
-
-  html.dark:root[data-portal-theme="sakura"] :is(.portal-card__icon, .portal-pin-tile__icon) {
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.07),
-      0 12px 24px -12px rgb(0 0 0 / 0.6);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="sakura"] :is(.portal-card, .portal-pin-tile):hover {
-      border-color: color-mix(in srgb, var(--nh-accent-ink) 36%, var(--nh-glass-border));
-      box-shadow:
-        var(--nh-glass-highlight),
-        0 12px 26px -14px color-mix(in srgb, var(--nh-accent) 30%, transparent);
-    }
-
-    :root[data-portal-theme="sakura"] :is(.portal-card, .portal-pin-tile):hover :is(.portal-card__icon, .portal-pin-tile__icon) {
-      transform: translateY(-2px) rotate(-4deg) scale(1.06);
-    }
-  }
-
-  :root[data-portal-theme="sakura"] .portal-view-toggle span.is-active {
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
-    box-shadow: none;
-  }
-
-  /* Drawer (<= 1160px) */
   :root[data-portal-theme="sakura"] .portal-sidebar__logo::after {
     content: "✦ · ✧";
     position: absolute;
@@ -91,22 +43,112 @@
     pointer-events: none;
   }
 
+  :root[data-portal-theme="sakura"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 15px;
+    background: linear-gradient(135deg, #f8c4df, #dcb0ec);
+    color: #5e2149;
+  }
+
   :root[data-portal-theme="sakura"] .portal-sidebar__link {
     border-radius: 16px;
   }
 
+  :root[data-portal-theme="sakura"] .portal-sidebar__link::before {
+    display: none;
+  }
+
   :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active {
     border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 16%, transparent);
+    background: var(--nh-sidebar-active-bg);
+    color: var(--nh-sidebar-active-text);
   }
 
   :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active::after {
     content: "✦";
     position: absolute;
-    top: 3px;
-    right: 7px;
+    top: 4px;
+    right: 8px;
     color: var(--nh-accent-ink);
     font-size: 9px;
     line-height: 1;
     pointer-events: none;
+  }
+
+  /* ── Pill top search & controls ── */
+  :root[data-portal-theme="sakura"] .portal-topbar {
+    border-bottom-color: color-mix(in srgb, var(--nh-border) 65%, transparent);
+    background: color-mix(in srgb, var(--nh-bg) 78%, transparent);
+  }
+
+  :root[data-portal-theme="sakura"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-child-tabs, .portal-child-tab, .portal-tool-btn) {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-view-toggle span.is-active {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    box-shadow: none;
+  }
+
+  /* ── Rounded 22px creamy panels + ✧ heading sparkle ── */
+  :root[data-portal-theme="sakura"] .portal-section {
+    padding: 20px 22px 24px;
+    border: 1px solid var(--nh-border);
+    border-radius: 22px;
+    background: var(--nh-surface);
+    box-shadow: 0 8px 28px color-mix(in srgb, var(--nh-accent) 8%, transparent);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-section {
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.35);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__head {
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 75%, transparent);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__title::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__title::after {
+    content: "✧";
+    color: var(--nh-accent-ink);
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__icon {
+    border-radius: 10px;
+    background: linear-gradient(135deg, #fde3ef, #efe0fb);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-section__icon {
+    background: var(--nh-accent-soft);
+  }
+
+  /* ── Candy-soft 16px cards ── */
+  :root[data-portal-theme="sakura"] .portal-card {
+    border-radius: 16px;
+    background: var(--nh-card);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="sakura"] .portal-card:hover {
+      border-color: var(--nh-accent-ink);
+      background: var(--nh-card-hover);
+      box-shadow: 0 10px 22px color-mix(in srgb, var(--nh-accent) 16%, transparent);
+      transform: translateY(-3px);
+    }
+
+    :root[data-portal-theme="sakura"] .portal-card:hover .portal-card__icon {
+      transform: rotate(-5deg) scale(1.06);
+    }
   }
 }

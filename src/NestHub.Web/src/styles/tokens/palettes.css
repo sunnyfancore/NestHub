@@ -26,18 +26,20 @@
     --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
   }
 
-  /* ── default2 · 经典 (luminous indigo/violet aurora over a #f8fafc tint, floating white cards) ── */
+  /* ── default2 · 经典 (signature 120px/24px architectural grid, floating white sidebar & crisp panels) ── */
   :root[data-portal-theme="default2"],
   .theme-preview[data-portal-theme="default2"] {
     color-scheme: light;
     --nh-bg: #f4f6fa;
     --nh-bg-image:
-      radial-gradient(900px 460px at 12% -8%, rgb(124 108 245 / 0.14), transparent 64%),
-      radial-gradient(860px 420px at 88% -10%, rgb(67 83 232 / 0.12), transparent 62%),
-      radial-gradient(760px 520px at 50% 108%, rgb(56 189 248 / 0.07), transparent 70%),
-      linear-gradient(180deg, #f8fafc, #f4f6fa 560px);
+      linear-gradient(rgb(18 25 45 / 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(18 25 45 / 0.055) 1px, transparent 1px),
+      linear-gradient(rgb(18 25 45 / 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(18 25 45 / 0.03) 1px, transparent 1px);
+    --nh-bg-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+    --nh-bg-repeat: repeat, repeat, repeat, repeat;
     --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef1f6;
-    --nh-card: #ffffff; --nh-card-hover: #ffffff;
+    --nh-card: #f8fafc; --nh-card-hover: #ffffff;
     --nh-text: #12192d; --nh-text-secondary: #3d4659; --nh-text-muted: #5b6477;
     --nh-border: #e5eaf2; --nh-border-strong: #cfd6e3;
     --nh-accent: #4353e8; --nh-accent-2: #7c6cf5; --nh-accent-hover: #3644cf;
@@ -51,18 +53,20 @@
   .theme-preview.is-dark[data-portal-theme="default2"] {
     --nh-bg: #0f141e;
     --nh-bg-image:
-      radial-gradient(900px 460px at 12% -8%, rgb(178 157 255 / 0.12), transparent 64%),
-      radial-gradient(860px 420px at 88% -10%, rgb(143 165 255 / 0.11), transparent 62%),
-      radial-gradient(760px 520px at 50% 108%, rgb(56 189 248 / 0.05), transparent 70%),
-      linear-gradient(180deg, #0d121d, #0f141e 560px);
+      linear-gradient(rgb(226 232 244 / 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(226 232 244 / 0.055) 1px, transparent 1px),
+      linear-gradient(rgb(226 232 244 / 0.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(226 232 244 / 0.028) 1px, transparent 1px);
+    --nh-bg-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+    --nh-bg-repeat: repeat, repeat, repeat, repeat;
     --nh-surface: #151b28; --nh-surface-raised: #1a2130; --nh-surface-sunken: #111621;
     --nh-card: #1a2130; --nh-card-hover: #1f2738;
     --nh-text: #e8ecf5; --nh-text-secondary: #c3cad9; --nh-text-muted: #9aa4b8;
     --nh-border: #252e40; --nh-border-strong: #344057;
     --nh-accent: #8fa5ff; --nh-accent-2: #b29dff; --nh-accent-hover: #a9baff;
     --nh-accent-soft: #1f2846; --nh-accent-ink: #9fb2ff; --nh-text-on-accent: #0b1230; --nh-focus: #8fa5ff;
-    --nh-sidebar-bg: #111622; --nh-sidebar-text: #c9d0de; --nh-sidebar-muted: #9aa4b8;
-    --nh-sidebar-hover: #1a2130; --nh-sidebar-active-bg: #1f2846; --nh-sidebar-active-text: #b6c3ff; --nh-sidebar-border: #1e2635;
+    --nh-sidebar-bg: #151b28; --nh-sidebar-text: #c9d0de; --nh-sidebar-muted: #9aa4b8;
+    --nh-sidebar-hover: #1c2436; --nh-sidebar-active-bg: #1f2846; --nh-sidebar-active-text: #b6c3ff; --nh-sidebar-border: #242d40;
   }
 
   /* ── ocean · 海洋 ── */
@@ -208,10 +212,10 @@
     --nh-border: #e0e5d6; --nh-border-strong: #c5cfb5;
     --nh-accent: #c9f36b; --nh-accent-2: #9fd14a; --nh-accent-hover: #d6f88a;
     --nh-accent-soft: #ecf5d8; --nh-accent-ink: #3d6619; --nh-text-on-accent: #1f2b14; --nh-focus: #3d6619;
-    /* Seamless canvas-toned sidebar; the lime pill always carries dark ink. */
-    --nh-sidebar-bg: #f4f5ef; --nh-sidebar-text: #2f3a27; --nh-sidebar-muted: #59654f;
-    --nh-sidebar-hover: #e8ece0; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #e0e5d6;
-    --nh-sidebar-danger: #b3262f; --nh-sidebar-focus: #3d6619;
+    /* Deep graphite-forest sidebar makes the #c9f36b lime pill pop cleanly. */
+    --nh-sidebar-bg: #1e241b; --nh-sidebar-text: #e2eadb; --nh-sidebar-muted: #b0bea4;
+    --nh-sidebar-hover: #2a3326; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #2d3728;
+    --nh-sidebar-danger: #ff989f; --nh-sidebar-focus: #c9f36b;
     --nh-radius-card: 16px; --nh-radius-section: 22px; --nh-radius-control: 14px;
     --nh-particle-glyph: "❋";
   }
@@ -338,9 +342,9 @@
     --nh-border: #dfe4ee; --nh-border-strong: #c7cfde;
     --nh-accent: #4b55c4; --nh-accent-2: #7a83e0; --nh-accent-hover: #3c46a6;
     --nh-accent-soft: #ecedfb; --nh-accent-ink: #444fb8; --nh-text-on-accent: #ffffff; --nh-focus: #4b55c4;
-    --nh-sidebar-bg: #f2f4f8; --nh-sidebar-text: #2f3a52; --nh-sidebar-muted: #59647d;
-    --nh-sidebar-hover: #e6e9f1; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #dfe4ee;
-    --nh-sidebar-danger: #c0303d; --nh-sidebar-focus: #4b55c4;
+    --nh-sidebar-bg: #1b2236; --nh-sidebar-text: #dde5f5; --nh-sidebar-muted: #a6b4cf;
+    --nh-sidebar-hover: #26304b; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #29334d;
+    --nh-sidebar-danger: #ff989f; --nh-sidebar-focus: #a7b0ff;
     --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
     --nh-particle-glyph: "+";
   }

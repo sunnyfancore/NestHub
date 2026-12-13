@@ -125,9 +125,9 @@ public sealed class AdminService
             new AdminThemeOptionDto
             {
                 Name = "default2",
-                Title = "经典 · 现代顶栏",
+                Title = "经典 · 简洁导航",
                 Version = "1.5.0",
-                Description = "无侧栏现代顶栏布局，靛蓝极光画布、Spotlight 居中搜索、置顶直达与轻盈悬浮卡片。",
+                Description = "高保真经典版：精细建筑网格底纹、悬浮圆角白侧栏、居中极简搜索与立体白色分类面板。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
@@ -181,9 +181,9 @@ public sealed class AdminService
             new AdminThemeOptionDto
             {
                 Name = "sakura",
-                Title = "樱糖 · 星光桌面",
+                Title = "樱糖 · 二次元粉色",
                 Version = "1.5.0",
-                Description = "星光樱粉桌面起始页：柔粉时钟、星雨夜空与轻盈灵动应用图标，支持日夜双模式。",
+                Description = "高保真樱糖原版：柔粉星芒侧栏、满屏落星夜空、奶油大圆角面板与轻盈糖果卡片，支持日夜双模式。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
@@ -191,7 +191,7 @@ public sealed class AdminService
                 Name = "workspace",
                 Title = "效率台 · 无框工作台",
                 Version = "1.5.0",
-                Description = "无框一体侧栏工作台，集成 Spotlight 搜索、卡片/磁贴/列表三视图切换与置顶快捷条。",
+                Description = "深石板靛蓝侧栏工作台，精炼搜索栏搭配卡片/磁贴/列表三视图切换与置顶快捷条。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
@@ -207,7 +207,7 @@ public sealed class AdminService
                 Name = "lime",
                 Title = "青柠 · 清新效率台",
                 Version = "1.5.0",
-                Description = "同色系无框效率台搭配高对比青柠亮色激活态，支持卡片/磁贴/列表切换与暗色模式。",
+                Description = "深石墨绿侧栏衬托高对比青柠亮色高亮，支持卡片/磁贴/列表三视图切换与暗色模式。",
                 ScreenshotUrl = ""
             }
         ];

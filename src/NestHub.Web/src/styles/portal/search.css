@@ -266,7 +266,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    height: var(--nh-search-height, 46px);
+    height: var(--nh-search-height, 50px);
     border: 1px solid var(--nh-border);
     border-radius: var(--nh-search-radius);
     background: var(--nh-surface-raised);
@@ -295,16 +295,16 @@
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     height: calc(100% - 10px);
     margin: 0 0 0 5px;
-    padding: 0 12px;
+    padding: 0 14px;
     border: 0;
     border-radius: calc(var(--nh-search-radius) - 4px);
     background: var(--nh-surface-sunken);
     color: var(--nh-text-secondary);
     font: inherit;
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 650;
     line-height: 1;
     white-space: nowrap;
@@ -328,13 +328,13 @@
     flex: 1;
     min-width: 0;
     height: 100%;
-    padding: 0 12px;
+    padding: 0 14px;
     border: 0;
     outline: none;
     background: transparent;
     color: var(--nh-text);
     font: inherit;
-    font-size: 14.5px;
+    font-size: 15px;
   }
 
   .portal-search-field::placeholder {
@@ -377,8 +377,8 @@
     display: inline-grid;
     flex-shrink: 0;
     place-items: center;
-    width: calc(var(--nh-search-height, 46px) - 10px);
-    height: calc(var(--nh-search-height, 46px) - 10px);
+    width: calc(var(--nh-search-height, 50px) - 10px);
+    height: calc(var(--nh-search-height, 50px) - 10px);
     margin: 0 5px 0 0;
     padding: 0;
     border: 0;
@@ -386,7 +386,7 @@
     background: transparent;
     color: var(--nh-text-muted);
     font: inherit;
-    font-size: 16px;
+    font-size: 17px;
     line-height: 1;
     cursor: pointer;
     transition:
@@ -397,7 +397,7 @@
 
   .portal-search-submit :is(.el-icon, .ui-icon, svg) {
     flex-shrink: 0;
-    font-size: 16px;
+    font-size: 17px;
   }
 
   .portal-search-submit:hover,

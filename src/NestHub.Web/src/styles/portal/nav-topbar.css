@@ -9,7 +9,7 @@
   .portal-page.navigation-topbar {
     --nh-content-max: 1320px;
     --nh-hero-max: 720px;
-    --nh-search-height: 48px;
+    --nh-search-height: 54px;
     --nh-search-radius: 999px;
     --nh-card-radius-topbar: 14px;
     --nh-grid-template: repeat(5, minmax(0, 1fr));

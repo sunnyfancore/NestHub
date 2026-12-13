@@ -1,110 +1,71 @@
 /*
- * default2 · 经典 · 现代顶栏 (topbar): the flagship start page. A luminous indigo / violet
- * aurora over a #f8fafc tint (palettes.css), a frosted sticky bar with a crisp white active
- * pill, a pill Spotlight search, white quick-launch tiles and floating white cards that lift
- * with an indigo bloom. Layout comes from nav-topbar.css; this skin adds the finish.
+ * default2 · 经典 · 简洁导航 (classic): high-fidelity preservation of NestHub's signature
+ * classic design. 120px/24px architectural grid canvas, floating rounded white sidebar,
+ * sticky centred inline search bar, white boxed category panels and crisp 4-column cards.
  */
 @layer nh.theme {
   :root[data-portal-theme="default2"] {
-    --nh-header-height: 64px;
+    --nh-header-height: 68px;
     --nh-icon-box: 42px;
     --nh-icon-img: 24px;
-    --nh-icon-radius: 12px;
-    --nh-shadow-1: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.05);
+    --nh-icon-radius: 11px;
+    --nh-search-radius: 12px;
+    --nh-shadow-1: 0 2px 8px rgb(18 25 45 / 0.04);
+    --nh-shadow-2: 0 6px 20px -6px rgb(18 25 45 / 0.08);
   }
 
   html.dark:root[data-portal-theme="default2"] {
-    --nh-shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px -2px rgb(0 0 0 / 0.25);
+    --nh-shadow-1: 0 2px 8px rgb(0 0 0 / 0.3);
+    --nh-shadow-2: 0 8px 24px -8px rgb(0 0 0 / 0.5);
   }
 
-  /* ── Brand marks (top bar and drawer) ── */
+  /* ── Floating rounded classic sidebar on desktop ── */
+  @media (min-width: 1161px) {
+    :root[data-portal-theme="default2"] .portal-page {
+      --nh-sidebar-width: 248px;
+    }
+
+    :root[data-portal-theme="default2"] .portal-sidebar {
+      height: calc(100vh - 32px);
+      height: calc(100dvh - 32px);
+      margin: 16px 0 16px 16px;
+      border: 1px solid var(--nh-border);
+      border-radius: 16px;
+      box-shadow: 0 6px 24px -10px rgb(18 25 45 / 0.08);
+    }
+
+    html.dark:root[data-portal-theme="default2"] .portal-sidebar {
+      box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.55);
+    }
+  }
+
   :root[data-portal-theme="default2"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    background: linear-gradient(135deg, color-mix(in srgb, var(--nh-accent) 70%, var(--nh-accent-2)), var(--nh-accent) 70%);
+    border-radius: 10px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--nh-accent) 70%, var(--nh-accent-2)), var(--nh-accent));
   }
 
-  /* ── Frosted bar: faint indigo veil, white active pill with an indigo hairline ── */
-  :root[data-portal-theme="default2"] .portal-topbar {
-    background: color-mix(in srgb, #f8fafc 72%, transparent);
+  :root[data-portal-theme="default2"] .portal-sidebar__logo {
+    padding: 18px 16px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 70%, transparent);
   }
 
-  html.dark:root[data-portal-theme="default2"] .portal-topbar {
-    background: color-mix(in srgb, #0d121d 72%, transparent);
+  :root[data-portal-theme="default2"] .portal-sidebar__nav {
+    padding: 10px 10px 24px;
   }
 
-  :root[data-portal-theme="default2"] .portal-top-pill.is-active {
-    box-shadow:
-      0 1px 2px rgb(16 24 40 / 0.08),
-      0 4px 12px -4px rgb(67 83 232 / 0.22),
-      0 0 0 1px rgb(67 83 232 / 0.12);
+  :root[data-portal-theme="default2"] .portal-sidebar__link {
+    border-radius: 10px;
   }
 
-  html.dark:root[data-portal-theme="default2"] .portal-top-pill.is-active {
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(143 165 255 / 0.22);
-  }
-
-  /* ── Spotlight ── */
-  :root[data-portal-theme="default2"] .portal-hero__eyebrow {
-    color: var(--nh-accent-ink);
-  }
-
-  :root[data-portal-theme="default2"] .portal-search-shell {
-    border-color: rgb(67 83 232 / 0.1);
-    box-shadow:
-      0 1px 2px rgb(16 24 40 / 0.04),
-      0 14px 36px -16px rgb(67 83 232 / 0.32),
-      0 28px 64px -36px rgb(124 108 245 / 0.3);
-  }
-
-  html.dark:root[data-portal-theme="default2"] .portal-search-shell {
-    border-color: var(--nh-border);
-    box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(143 165 255 / 0.06);
-  }
-
-  :root[data-portal-theme="default2"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
-    background: linear-gradient(135deg, #5260ee, var(--nh-accent) 55%, var(--nh-accent-hover));
-  }
-
-  html.dark:root[data-portal-theme="default2"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
-    background: var(--nh-accent);
-  }
-
-  /* ── Pinned tiles and cards: white sheets on the aurora ── */
-  :root[data-portal-theme="default2"] :is(.portal-pin-tile, .portal-card) {
-    background: rgb(255 255 255 / 0.86);
-  }
-
-  html.dark:root[data-portal-theme="default2"] :is(.portal-pin-tile, .portal-card) {
-    background: rgb(26 33 48 / 0.82);
-  }
-
-  :root[data-portal-theme="default2"] :is(.portal-section__icon, .portal-pin-tile__icon) {
-    background: linear-gradient(135deg, var(--nh-accent-soft), color-mix(in srgb, var(--nh-accent-2) 14%, var(--nh-accent-soft)));
-  }
-
-  :root[data-portal-theme="default2"] .portal-card__icon:has(> img.is-loaded) {
-    background: var(--nh-surface);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="default2"] :is(.portal-card, .portal-pin-tile):hover {
-      border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
-      background: #ffffff;
-      box-shadow:
-        0 14px 30px -12px rgb(67 83 232 / 0.3),
-        0 2px 6px rgb(16 24 40 / 0.05);
-    }
-
-    html.dark:root[data-portal-theme="default2"] :is(.portal-card, .portal-pin-tile):hover {
-      background: var(--nh-card-hover);
-      box-shadow:
-        0 16px 32px -14px rgb(0 0 0 / 0.7),
-        0 0 0 1px color-mix(in srgb, var(--nh-accent) 18%, transparent);
-    }
-  }
-
-  /* ── Drawer (<= 1160px) ── */
   :root[data-portal-theme="default2"] .portal-sidebar__link::before {
     display: none;
+  }
+
+  :root[data-portal-theme="default2"] .portal-sidebar__link.is-active {
+    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 14%, transparent);
+    background: var(--nh-sidebar-active-bg);
+    color: var(--nh-sidebar-active-text);
+    font-weight: 650;
   }
 
   :root[data-portal-theme="default2"] .portal-sidebar__link-icon {
@@ -115,7 +76,68 @@
     color: var(--nh-sidebar-active-text);
   }
 
-  :root[data-portal-theme="default2"] .portal-sidebar__link.is-active {
-    border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 14%, transparent);
+  /* ── Top bar & inline search ── */
+  :root[data-portal-theme="default2"] .portal-topbar {
+    border-bottom-color: transparent;
+    background: color-mix(in srgb, var(--nh-bg) 82%, transparent);
+  }
+
+  :root[data-portal-theme="default2"] .portal-search-shell {
+    border-color: var(--nh-border);
+    background: var(--nh-surface-raised);
+    box-shadow: 0 3px 14px rgb(18 25 45 / 0.04);
+  }
+
+  :root[data-portal-theme="default2"] .portal-search-shell:focus-within {
+    border-color: var(--nh-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-accent) 16%, transparent);
+  }
+
+  :root[data-portal-theme="default2"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+  }
+
+  /* ── Classic white boxed category panels ── */
+  :root[data-portal-theme="default2"] .portal-section {
+    padding: 20px 22px 22px;
+    border: 1px solid var(--nh-border);
+    border-radius: 16px;
+    background: var(--nh-surface);
+    box-shadow: 0 3px 16px rgb(18 25 45 / 0.04);
+  }
+
+  html.dark:root[data-portal-theme="default2"] .portal-section {
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.32);
+  }
+
+  :root[data-portal-theme="default2"] .portal-section__head {
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 80%, transparent);
+  }
+
+  /* ── Crisp subtle-tinted cards inside the white panel ── */
+  :root[data-portal-theme="default2"] .portal-card {
+    border-color: var(--nh-border);
+    border-radius: 11px;
+    background: var(--nh-card);
+  }
+
+  :root[data-portal-theme="default2"] .portal-card__icon:has(> img.is-loaded) {
+    background: var(--nh-surface);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="default2"] .portal-card:hover {
+      border-color: color-mix(in srgb, var(--nh-accent) 36%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow: 0 8px 20px -10px rgb(67 83 232 / 0.22);
+      transform: translateY(-2px);
+    }
+
+    html.dark:root[data-portal-theme="default2"] .portal-card:hover {
+      box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.6);
+    }
   }
 }

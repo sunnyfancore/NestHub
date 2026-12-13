@@ -54,10 +54,19 @@
   }
 
   :root[data-portal-theme="blackgold"] :is(.portal-card__icon, .portal-pin-tile__icon) {
-    background: linear-gradient(180deg, #27241f, #1a1815);
+    background: linear-gradient(180deg, #2b2720, #191713);
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 28%, var(--nh-border)),
-      0 12px 24px -12px rgb(0 0 0 / 0.78);
+      inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border)),
+      inset 0 1px 0 rgb(240 215 154 / 0.14),
+      0 14px 28px -12px rgb(0 0 0 / 0.85);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-section {
+    padding: 22px 24px 24px;
+    border: 1px solid color-mix(in srgb, var(--nh-accent) 14%, var(--nh-border));
+    border-radius: 24px;
+    background: linear-gradient(180deg, rgb(32 29 24 / 0.56), rgb(22 20 17 / 0.44));
+    box-shadow: inset 0 1px 0 rgb(240 215 154 / 0.08), 0 18px 42px -24px rgb(0 0 0 / 0.7);
   }
 
   @media (hover: hover) and (pointer: fine) {

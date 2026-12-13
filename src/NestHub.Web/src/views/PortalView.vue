@@ -251,10 +251,14 @@ watch(
 )
 
 // 打开时由 useSidebarKeyboard 聚焦抽屉。关闭后等待主区域解除 inert。
+const hasDesktopSidebar = computed(() =>
+  navigationLayout.value === 'workspace' || navigationLayout.value === 'classic',
+)
+
 watch(mobileSidebarOpen, (open) => {
   if (open) {
     closeAllPopovers()
-    if (navigationLayout.value !== 'workspace' && portal.value?.canEdit) void initializeSortables()
+    if (!hasDesktopSidebar.value && portal.value?.canEdit) void initializeSortables()
   } else if (viewportWidth.value <= 1160) {
     mainScrollRef.value?.querySelector<HTMLButtonElement>('.portal-hamburger')?.focus({ preventScroll: true })
   }
@@ -334,7 +338,9 @@ const pinnedLinks = computed(() => {
 
 const visibleCategories = computed(() => {
   if (navigationLayout.value === 'dock') {
-    return categories.value.filter(category => category.id === dockCategoryId.value)
+    if (dockCategoryId.value === '__pinned__') return []
+    if (dockCategoryId.value) return categories.value.filter(category => category.id === dockCategoryId.value)
+    return categories.value
   }
   if (navigationLayout.value === 'topbar' && selectedTopCategoryId.value) {
     return categories.value.filter(category => category.id === selectedTopCategoryId.value)
@@ -344,15 +350,16 @@ const visibleCategories = computed(() => {
 
 const showPinnedTiles = computed(() => pinnedLinks.value.length > 0 && (
   (navigationLayout.value === 'topbar' && !selectedTopCategoryId.value) ||
-  (navigationLayout.value === 'dock' && dockCategoryId.value === '__pinned__')
+  (navigationLayout.value === 'dock' && (dockCategoryId.value === '__pinned__' || !dockCategoryId.value))
 ))
 
 // 后台刷新时保留有效选择，分类或最后一个置顶链接被移除时恢复默认入口。
 watch([categories, pinnedLinks], ([roots, pins]) => {
   if (!roots.some(category => category.id === selectedTopCategoryId.value)) selectedTopCategoryId.value = ''
+  if (!dockCategoryId.value) return
   if (dockCategoryId.value === '__pinned__' && pins.length) return
   if (!roots.some(category => category.id === dockCategoryId.value)) {
-    dockCategoryId.value = pins.length ? '__pinned__' : roots[0]?.id ?? ''
+    dockCategoryId.value = ''
   }
 }, { immediate: true })
 
@@ -744,7 +751,7 @@ function isSidebarCategoryActive(category: PortalCategory) {
 
 // 顶栏和桌面点击分类后会关闭抽屉，再次打开时直接列出当前分类的子项。
 function isSidebarCategoryExpanded(category: PortalCategory) {
-  return category.children.length > 0 && (navigationLayout.value === 'workspace'
+  return category.children.length > 0 && (hasDesktopSidebar.value
     ? Boolean(expandedMenu.value[category.id])
     : isSidebarCategoryActive(category))
 }
@@ -757,7 +764,7 @@ function revealSidebarCategory(category: PortalCategory) {
 }
 
 function navigateCategory(category: PortalCategory) {
-  if (navigationLayout.value !== 'workspace') {
+  if (!hasDesktopSidebar.value) {
     revealSidebarCategory(category)
     void nextTick(() => scrollToSection(category.id))
     return
@@ -1378,7 +1385,7 @@ onBeforeUnmount(() => {
             class="portal-sidebar__link"
             :href="'#' + anchorId(category.id)"
             :title="category.name"
-            :aria-expanded="navigationLayout === 'workspace' && category.children.length ? Boolean(expandedMenu[category.id]) : undefined"
+            :aria-expanded="hasDesktopSidebar && category.children.length ? Boolean(expandedMenu[category.id]) : undefined"
             :aria-current="activeSectionId === category.id ? 'location' : undefined"
             :class="{ 'is-active': isSidebarCategoryActive(category) }"
             @click.prevent="navigateCategory(category)"
@@ -1398,13 +1405,13 @@ onBeforeUnmount(() => {
             />
             <span class="portal-sidebar__link-text">{{ category.name }}</span>
             <span
-              v-if="category.children.length && navigationLayout !== 'workspace'"
+              v-if="category.children.length && !hasDesktopSidebar"
               class="portal-sidebar__child-count"
             >
               {{ category.children.length }}
             </span>
             <UiIcon
-              v-if="category.children.length && navigationLayout === 'workspace'"
+              v-if="category.children.length && hasDesktopSidebar"
               :name="expandedMenu[category.id] ? 'angle-down' : 'angle-right'"
               class="portal-sidebar__link-arrow"
               :size="13"
@@ -1555,6 +1562,17 @@ onBeforeUnmount(() => {
               class="portal-topbar__brand-title"
             >{{ portal?.site.title || 'NestHub' }}</span>
           </button>
+          <div v-if="navigationLayout === 'workspace'" class="portal-view-switch" role="group" aria-label="显示方式">
+            <button
+              v-for="{ mode, label } in workspaceViews"
+              :key="mode"
+              type="button"
+              class="portal-view-switch__btn"
+              :class="{ 'is-active': workspaceViewMode === mode }"
+              :aria-pressed="workspaceViewMode === mode"
+              @click="workspaceViewMode = mode"
+            >{{ label }}</button>
+          </div>
         </div>
 
         <nav v-if="navigationLayout === 'topbar' && portal?.categories?.length" class="portal-topbar__center" aria-label="分类筛选">
@@ -1577,6 +1595,105 @@ onBeforeUnmount(() => {
             >{{ category.name }}</button>
           </div>
         </nav>
+
+        <div v-else-if="navigationLayout === 'classic' || navigationLayout === 'workspace'" class="portal-topbar__center portal-topbar__search">
+          <div class="portal-search-shell" @focusout="handleSearchFocusOut">
+            <button
+              class="portal-search-engine-btn"
+              type="button"
+              :aria-expanded="searchEngineMenuVisible"
+              aria-label="选择搜索引擎"
+              @click.stop="toggleSearchEngineMenu"
+            >
+              <span>{{ currentSearchEngineLabel }}</span>
+              <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
+            </button>
+            <input
+              ref="searchInputRef"
+              v-model="searchKeyword"
+              class="portal-search-field"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="portal-search-listbox"
+              :aria-expanded="searchSuggestionsVisible && searchSuggestions.length > 0"
+              :aria-activedescendant="searchSuggestionIndex >= 0 ? `portal-suggest-opt-${searchSuggestionIndex}` : undefined"
+              aria-label="搜索收藏或搜索引擎"
+              autocomplete="off"
+              :placeholder="portal?.site.searchPlaceholder || '搜索书签或全网关键词…'"
+              @input="onSearchInput"
+              @compositionstart="closeSearchSuggestions()"
+              @compositionend="onSearchInput"
+              @keydown="handleSearchKeydown"
+              @focus="closeAllPopovers('suggest'); searchSuggestionsVisible = searchSuggestions.length > 0"
+            />
+            <kbd v-if="!searchKeyword" class="portal-search-kbd" aria-hidden="true">/</kbd>
+            <button
+              class="portal-search-submit"
+              type="button"
+              title="搜索"
+              aria-label="搜索"
+              @click="runSearch"
+            >
+              <UiIcon name="search" :size="16" />
+            </button>
+
+            <transition name="portal-engine-pop">
+              <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
+                <button
+                  v-for="option in searchEngines"
+                  :key="option.value"
+                  type="button"
+                  class="portal-engine-menu__item"
+                  :class="{ 'is-active': option.value === searchEngine }"
+                  @click="selectSearchEngine(option.value)"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+            </transition>
+
+            <transition name="portal-suggest">
+              <div
+                v-if="searchSuggestionsVisible && searchSuggestions.length"
+                id="portal-search-listbox"
+                ref="searchSuggestRef"
+                class="portal-suggest"
+                role="listbox"
+              >
+                <button
+                  v-for="(item, idx) in searchSuggestions"
+                  :id="`portal-suggest-opt-${idx}`"
+                  :key="item.id"
+                  type="button"
+                  role="option"
+                  tabindex="-1"
+                  @mousedown.prevent
+                  :aria-selected="idx === searchSuggestionIndex"
+                  class="portal-suggest__item"
+                  :class="{ 'is-active': idx === searchSuggestionIndex }"
+                  @click="selectSuggestion(item)"
+                >
+                  <img
+                    v-if="item.iconUrl && safeIconSource(item.iconUrl)"
+                    :src="safeIconSource(item.iconUrl)"
+                    class="portal-suggest__icon"
+                    width="18"
+                    height="18"
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    alt=""
+                    @error="item.iconUrl = null"
+                  />
+                  <UiIcon v-else name="link" class="portal-suggest__icon-fallback" :size="14" />
+                  <span class="portal-suggest__title">{{ item.title }}</span>
+                  <span class="portal-suggest__category">{{ item.categoryName }}</span>
+                </button>
+                <div class="portal-suggest__footer">按回车搜索更多，↑↓ 选择，Enter 打开</div>
+              </div>
+            </transition>
+          </div>
+        </div>
 
         <div class="portal-topbar__actions">
           <button
@@ -1707,7 +1824,7 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="portal-content">
-        <section class="portal-hero" aria-label="搜索引擎与站内检索">
+        <section v-if="navigationLayout === 'topbar' || navigationLayout === 'dock'" class="portal-hero" aria-label="搜索引擎与站内检索">
           <div v-if="navigationLayout === 'dock'" class="portal-hero__clock">
             <div class="portal-clock-time">{{ timeText }}</div>
             <div class="portal-clock-date">{{ dateText }} · {{ greeting }}</div>
@@ -1715,117 +1832,101 @@ onBeforeUnmount(() => {
           <div v-else-if="navigationLayout === 'topbar'" class="portal-hero__eyebrow">
             {{ dateText }} · {{ greeting }} · 按 <kbd>/</kbd> 或 <kbd>⌘K</kbd> 随时检索
           </div>
-          <div
-            :class="{ 'portal-workspace-bar': navigationLayout === 'workspace' }"
-            :style="navigationLayout === 'workspace' ? undefined : { display: 'contents' }"
-          >
-            <div class="portal-search-shell" @focusout="handleSearchFocusOut">
-              <button
-                class="portal-search-engine-btn"
-                type="button"
-                :aria-expanded="searchEngineMenuVisible"
-                aria-label="选择搜索引擎"
-                @click.stop="toggleSearchEngineMenu"
-              >
-                <span>{{ currentSearchEngineLabel }}</span>
-                <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
-              </button>
-              <input
-                ref="searchInputRef"
-                v-model="searchKeyword"
-                class="portal-search-field"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-controls="portal-search-listbox"
-                :aria-expanded="searchSuggestionsVisible && searchSuggestions.length > 0"
-                :aria-activedescendant="searchSuggestionIndex >= 0 ? `portal-suggest-opt-${searchSuggestionIndex}` : undefined"
-                aria-label="搜索收藏或搜索引擎"
-                autocomplete="off"
-                :placeholder="portal?.site.searchPlaceholder || '搜索书签或全网关键词…'"
-                @input="onSearchInput"
-                @compositionstart="closeSearchSuggestions()"
-                @compositionend="onSearchInput"
-                @keydown="handleSearchKeydown"
-                @focus="closeAllPopovers('suggest'); searchSuggestionsVisible = searchSuggestions.length > 0"
-              />
-              <kbd v-if="!searchKeyword" class="portal-search-kbd" aria-hidden="true">/</kbd>
-              <button
-                class="portal-search-submit"
-                type="button"
-                title="搜索"
-                aria-label="搜索"
-                @click="runSearch"
-              >
-                <UiIcon name="search" :size="16" />
-              </button>
+          <div class="portal-search-shell" @focusout="handleSearchFocusOut">
+            <button
+              class="portal-search-engine-btn"
+              type="button"
+              :aria-expanded="searchEngineMenuVisible"
+              aria-label="选择搜索引擎"
+              @click.stop="toggleSearchEngineMenu"
+            >
+              <span>{{ currentSearchEngineLabel }}</span>
+              <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
+            </button>
+            <input
+              ref="searchInputRef"
+              v-model="searchKeyword"
+              class="portal-search-field"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="portal-search-listbox"
+              :aria-expanded="searchSuggestionsVisible && searchSuggestions.length > 0"
+              :aria-activedescendant="searchSuggestionIndex >= 0 ? `portal-suggest-opt-${searchSuggestionIndex}` : undefined"
+              aria-label="搜索收藏或搜索引擎"
+              autocomplete="off"
+              :placeholder="portal?.site.searchPlaceholder || '搜索书签或全网关键词…'"
+              @input="onSearchInput"
+              @compositionstart="closeSearchSuggestions()"
+              @compositionend="onSearchInput"
+              @keydown="handleSearchKeydown"
+              @focus="closeAllPopovers('suggest'); searchSuggestionsVisible = searchSuggestions.length > 0"
+            />
+            <kbd v-if="!searchKeyword" class="portal-search-kbd" aria-hidden="true">/</kbd>
+            <button
+              class="portal-search-submit"
+              type="button"
+              title="搜索"
+              aria-label="搜索"
+              @click="runSearch"
+            >
+              <UiIcon name="search" :size="16" />
+            </button>
 
-              <transition name="portal-engine-pop">
-                <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
-                  <button
-                    v-for="option in searchEngines"
-                    :key="option.value"
-                    type="button"
-                    class="portal-engine-menu__item"
-                    :class="{ 'is-active': option.value === searchEngine }"
-                    @click="selectSearchEngine(option.value)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </transition>
-
-              <transition name="portal-suggest">
-                <div
-                  v-if="searchSuggestionsVisible && searchSuggestions.length"
-                  id="portal-search-listbox"
-                  ref="searchSuggestRef"
-                  class="portal-suggest"
-                  role="listbox"
+            <transition name="portal-engine-pop">
+              <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
+                <button
+                  v-for="option in searchEngines"
+                  :key="option.value"
+                  type="button"
+                  class="portal-engine-menu__item"
+                  :class="{ 'is-active': option.value === searchEngine }"
+                  @click="selectSearchEngine(option.value)"
                 >
-                  <button
-                    v-for="(item, idx) in searchSuggestions"
-                    :id="`portal-suggest-opt-${idx}`"
-                    :key="item.id"
-                    type="button"
-                    role="option"
-                    tabindex="-1"
-                    @mousedown.prevent
-                    :aria-selected="idx === searchSuggestionIndex"
-                    class="portal-suggest__item"
-                    :class="{ 'is-active': idx === searchSuggestionIndex }"
-                    @click="selectSuggestion(item)"
-                  >
-                    <img
-                      v-if="item.iconUrl && safeIconSource(item.iconUrl)"
-                      :src="safeIconSource(item.iconUrl)"
-                      class="portal-suggest__icon"
-                      width="18"
-                      height="18"
-                      loading="lazy"
-                      decoding="async"
-                      referrerpolicy="no-referrer"
-                      alt=""
-                      @error="item.iconUrl = null"
-                    />
-                    <UiIcon v-else name="link" class="portal-suggest__icon-fallback" :size="14" />
-                    <span class="portal-suggest__title">{{ item.title }}</span>
-                    <span class="portal-suggest__category">{{ item.categoryName }}</span>
-                  </button>
-                  <div class="portal-suggest__footer">按回车搜索更多，↑↓ 选择，Enter 打开</div>
-                </div>
-              </transition>
-            </div>
-            <div v-if="navigationLayout === 'workspace'" class="portal-view-switch" role="group" aria-label="显示方式">
-              <button
-                v-for="{ mode, label } in workspaceViews"
-                :key="mode"
-                type="button"
-                class="portal-view-switch__btn"
-                :class="{ 'is-active': workspaceViewMode === mode }"
-                :aria-pressed="workspaceViewMode === mode"
-                @click="workspaceViewMode = mode"
-              >{{ label }}</button>
-            </div>
+                  {{ option.label }}
+                </button>
+              </div>
+            </transition>
+
+            <transition name="portal-suggest">
+              <div
+                v-if="searchSuggestionsVisible && searchSuggestions.length"
+                id="portal-search-listbox"
+                ref="searchSuggestRef"
+                class="portal-suggest"
+                role="listbox"
+              >
+                <button
+                  v-for="(item, idx) in searchSuggestions"
+                  :id="`portal-suggest-opt-${idx}`"
+                  :key="item.id"
+                  type="button"
+                  role="option"
+                  tabindex="-1"
+                  @mousedown.prevent
+                  :aria-selected="idx === searchSuggestionIndex"
+                  class="portal-suggest__item"
+                  :class="{ 'is-active': idx === searchSuggestionIndex }"
+                  @click="selectSuggestion(item)"
+                >
+                  <img
+                    v-if="item.iconUrl && safeIconSource(item.iconUrl)"
+                    :src="safeIconSource(item.iconUrl)"
+                    class="portal-suggest__icon"
+                    width="18"
+                    height="18"
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    alt=""
+                    @error="item.iconUrl = null"
+                  />
+                  <UiIcon v-else name="link" class="portal-suggest__icon-fallback" :size="14" />
+                  <span class="portal-suggest__title">{{ item.title }}</span>
+                  <span class="portal-suggest__category">{{ item.categoryName }}</span>
+                </button>
+                <div class="portal-suggest__footer">按回车搜索更多，↑↓ 选择，Enter 打开</div>
+              </div>
+            </transition>
           </div>
         </section>
         <PortalSkeleton v-if="skeletonVisible && loading && !portal" />
@@ -2037,6 +2138,13 @@ onBeforeUnmount(() => {
 
       <nav v-if="navigationLayout === 'dock' && portal?.categories?.length" class="portal-category-dock" aria-label="桌面分类切换">
         <div class="portal-category-dock__inner">
+          <button
+            type="button"
+            class="portal-dock-item"
+            :class="{ 'is-active': dockCategoryId === '' }"
+            :aria-pressed="dockCategoryId === ''"
+            @click="selectDockCategory('')"
+          >全部</button>
           <button
             v-if="pinnedLinks.length"
             type="button"

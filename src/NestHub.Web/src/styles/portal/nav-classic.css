@@ -1,0 +1,134 @@
+/*
+ * Archetype 0 · 经典原版 (classic): high-fidelity preservation of NestHub's signature classic
+ * navigation (default2 & sakura). Docked/floating sidebar on the left, sticky 3-column top bar
+ * with the centred compact inline search bar, and rounded boxed category panels below.
+ */
+@layer nh.nav {
+  .portal-page.navigation-classic {
+    --nh-sidebar-width: 232px;
+    --nh-header-height: 72px;
+    --nh-content-max: 1280px;
+    --nh-search-height: 48px;
+    --nh-search-radius: 14px;
+    --nh-grid-template: repeat(4, minmax(0, 1fr));
+    --nh-grid-gap: 14px;
+    --nh-card-pad: 13px 15px;
+    --nh-card-min-height: 68px;
+    --nh-icon-box: 42px;
+    --nh-icon-img: 24px;
+    --nh-icon-radius: 11px;
+    --nh-scroll-offset: calc(var(--nh-header-height) + 16px);
+  }
+
+  @media (max-width: 1279px) {
+    .portal-page.navigation-classic {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 959px) {
+    .portal-page.navigation-classic {
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page.navigation-classic {
+      --nh-grid-gap: 10px;
+      --nh-card-pad: 10px 11px;
+      --nh-card-min-height: 60px;
+      --nh-icon-box: 38px;
+      --nh-icon-img: 22px;
+      --nh-search-height: 44px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .portal-page.navigation-classic {
+      --nh-grid-template: minmax(0, 1fr);
+    }
+  }
+
+  /* ── Sticky 3-column classic top bar: [left] [centred search] [view toggle + tools] ── */
+  .navigation-classic .portal-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 660px) minmax(max-content, 1fr);
+    align-items: center;
+    gap: 14px;
+    max-width: none;
+    min-height: var(--nh-header-height);
+    padding: 0 var(--nh-content-pad);
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 75%, transparent);
+    background: color-mix(in srgb, var(--nh-bg) 82%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    backdrop-filter: blur(14px) saturate(1.4);
+  }
+
+  .navigation-classic .portal-topbar__left {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .navigation-classic .portal-topbar__search {
+    grid-column: 2;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .navigation-classic .portal-topbar__search .portal-search-shell {
+    width: 100%;
+    box-shadow: var(--nh-shadow-1);
+  }
+
+  .navigation-classic .portal-topbar__actions {
+    grid-column: 3;
+    justify-self: end;
+    flex-wrap: nowrap;
+    margin-left: 0;
+  }
+
+  .navigation-classic .portal-content {
+    gap: 20px;
+    padding-top: 20px;
+  }
+
+  @media (max-width: 1160px) {
+    .navigation-classic .portal-topbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding-inline: var(--nh-content-pad);
+    }
+  }
+
+  /* Narrow screens: search stacks cleanly onto row 2 so brand + tools stay roomy. */
+  @media (max-width: 760px) {
+    .navigation-classic .portal-topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 10px;
+      padding: 10px var(--nh-content-pad);
+    }
+
+    .navigation-classic .portal-topbar__left {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .navigation-classic .portal-topbar__actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .navigation-classic .portal-topbar__search {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .navigation-classic .portal-topbar {
+      padding: 10px 12px;
+    }
+  }
+}

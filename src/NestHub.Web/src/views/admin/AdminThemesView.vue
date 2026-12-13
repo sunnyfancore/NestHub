@@ -20,7 +20,7 @@ const saving = ref(false)
 const CACHE_KEY = 'nesthub-portal-cache'
 const themes = ref<ThemeCard[]>([])
 const previewScheme = ref<'light' | 'dark'>('light')
-const navLabels: Record<NavLayout, string> = { topbar: '现代顶栏', dock: '桌面起始页', workspace: '无框工作台' }
+const navLabels: Record<NavLayout, string> = { classic: '经典原版', topbar: '现代顶栏', dock: '桌面起始页', workspace: '无框工作台' }
 const form = ref<SaveSiteSettingsRequest>({
   title: '',
   subtitle: '',
@@ -192,7 +192,7 @@ const segmentClass = (active: boolean) => cn(
                 :data-portal-nav="theme.nav"
                 aria-hidden="true"
               >
-                <span v-if="theme.nav === 'workspace'" class="theme-preview__sidebar">
+                <span v-if="theme.nav === 'workspace' || theme.nav === 'classic'" class="theme-preview__sidebar">
                   <span class="theme-preview__brand"><i></i><b></b></span>
                   <span class="theme-preview__nav-list">
                     <template v-for="item in 5" :key="item">
@@ -332,8 +332,30 @@ const segmentClass = (active: boolean) => cn(
   transition: transform 0.3s ease;
 }
 
-.theme-preview[data-portal-nav="workspace"] {
-  grid-template-columns: 23% minmax(0, 1fr);
+.theme-preview[data-portal-nav="workspace"],
+.theme-preview[data-portal-nav="classic"] {
+  grid-template-columns: 24% minmax(0, 1fr);
+}
+
+.theme-preview[data-portal-theme="default2"] .theme-preview__sidebar {
+  margin: 5px 0 5px 5px;
+  border: 1px solid var(--nh-border);
+  border-radius: 7px;
+  box-shadow: var(--nh-shadow-2);
+}
+
+.theme-preview[data-portal-nav="classic"] .theme-preview__section {
+  padding: 5px 6px 6px;
+  border: 1px solid var(--nh-border);
+  border-radius: calc(var(--nh-radius-section) / 2.6);
+  background: var(--nh-surface);
+  box-shadow: var(--nh-shadow-1);
+}
+
+.theme-preview[data-portal-nav="classic"] .theme-preview__heading {
+  width: 28%;
+  border-left: 2px solid var(--nh-accent);
+  box-shadow: 0 4px 0 -3px var(--nh-border);
 }
 
 .theme-preview i,

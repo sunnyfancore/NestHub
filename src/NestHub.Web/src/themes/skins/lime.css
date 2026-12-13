@@ -87,4 +87,8 @@
       color: var(--nh-text-on-accent);
     }
   }
+
+  :root[data-portal-theme="lime"] .theme-particles__glyph {
+    animation: nh-petal-turn 7s var(--particle-delay, 0s) ease-in-out infinite;
+  }
 }
