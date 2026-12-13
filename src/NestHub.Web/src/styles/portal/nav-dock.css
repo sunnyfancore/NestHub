@@ -9,7 +9,7 @@
   .portal-page.navigation-dock {
     --nh-content-max: 960px;
     --nh-hero-max: 640px;
-    --nh-search-height: 54px;
+    --nh-search-height: 48px;
     --nh-search-radius: 999px;
     --nh-grid-template: repeat(6, minmax(0, 1fr));
     --nh-grid-gap: 20px 14px;
@@ -53,7 +53,7 @@
       --nh-icon-box: 56px;
       --nh-icon-img: 30px;
       --nh-pin-icon: 56px;
-      --nh-search-height: 50px;
+      --nh-search-height: 46px;
     }
   }
 
@@ -192,6 +192,18 @@
       var(--nh-glass-highlight),
       0 0 0 4px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent),
       0 18px 40px -22px rgb(0 0 0 / 0.4);
+  }
+
+  .navigation-dock .portal-search-engine-btn {
+    border-radius: var(--nh-radius-pill);
+    background: color-mix(in srgb, var(--nh-text) 8%, transparent);
+    color: var(--nh-text);
+  }
+
+  .navigation-dock .portal-search-engine-btn:hover,
+  .navigation-dock .portal-search-engine-btn[aria-expanded="true"] {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
   }
 
   .navigation-dock .portal-search-submit {

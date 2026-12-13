@@ -218,23 +218,13 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent);
   }
 
-  .navigation-workspace .portal-search-leading {
-    margin-left: 14px;
-    font-size: 16px;
-  }
-
   .navigation-workspace .portal-search-field {
     font-size: 14.5px;
   }
 
+  .navigation-workspace .portal-search-engine-btn,
   .navigation-workspace .portal-search-submit {
-    min-width: 68px;
-    margin: 5px;
-    padding-inline: 14px;
     border-radius: calc(var(--nh-search-radius) - 4px);
-    font-size: 13.5px;
-    letter-spacing: 0.02em;
-    box-shadow: none;
   }
 
   .navigation-workspace .portal-view-switch {

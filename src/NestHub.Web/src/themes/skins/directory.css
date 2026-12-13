@@ -20,7 +20,7 @@
     box-shadow: none;
   }
 
-  :root[data-portal-theme="directory"] :is(.portal-search-submit, .portal-tool-btn, .portal-engine-tab, .portal-sidebar__link, .portal-view-switch) {
+  :root[data-portal-theme="directory"] :is(.portal-search-engine-btn, .portal-search-submit, .portal-tool-btn, .portal-sidebar__link, .portal-view-switch) {
     border-radius: 6px;
   }
 

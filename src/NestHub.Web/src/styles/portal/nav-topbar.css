@@ -9,7 +9,7 @@
   .portal-page.navigation-topbar {
     --nh-content-max: 1320px;
     --nh-hero-max: 720px;
-    --nh-search-height: 56px;
+    --nh-search-height: 48px;
     --nh-search-radius: 999px;
     --nh-card-radius-topbar: 14px;
     --nh-grid-template: repeat(5, minmax(0, 1fr));
@@ -41,7 +41,7 @@
 
   @media (max-width: 599px) {
     .portal-page.navigation-topbar {
-      --nh-search-height: 50px;
+      --nh-search-height: 46px;
       --nh-pin-cols: 3;
       --nh-pin-gap: 10px;
     }
@@ -237,8 +237,9 @@
       0 24px 56px -32px rgb(16 24 40 / 0.2);
   }
 
+  .navigation-topbar .portal-search-engine-btn,
   .navigation-topbar .portal-search-submit {
-    border-radius: calc(var(--nh-search-radius) - 6px);
+    border-radius: var(--nh-radius-pill);
   }
 
   @media (max-width: 1160px) {

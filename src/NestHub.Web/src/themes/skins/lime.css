@@ -45,18 +45,18 @@
   }
 
   /* Lime fill always carries dark ink (--nh-text-on-accent). */
-  :root[data-portal-theme="lime"] .portal-search-submit {
+  :root[data-portal-theme="lime"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: var(--nh-accent);
     color: var(--nh-text-on-accent);
-    box-shadow: none;
+  }
+
+  /* Lime is a fill, never text: the create pill uses graphite ink on the soft tint. */
+  :root[data-portal-theme="lime"] .portal-create-btn {
+    border-color: color-mix(in srgb, var(--nh-accent-2) 60%, transparent);
   }
 
   :root[data-portal-theme="lime"] .portal-search-submit:hover {
     background: var(--nh-accent-hover);
-  }
-
-  :root[data-portal-theme="lime"] .portal-create-btn {
-    border-color: color-mix(in srgb, var(--nh-accent-2) 60%, transparent);
   }
 
   :root[data-portal-theme="lime"] .portal-section__title h2 {

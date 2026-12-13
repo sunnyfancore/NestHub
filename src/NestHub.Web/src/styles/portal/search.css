@@ -254,7 +254,7 @@
     outline-offset: 1px;
   }
 
-  /* ── Search bar ── */
+  /* ── Search bar: compact inline engine selector + input + "/" hint + icon submit ── */
   .portal-searchbar__inner {
     position: relative;
     width: 100%;
@@ -266,14 +266,14 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    height: var(--nh-search-height);
+    height: var(--nh-search-height, 46px);
     border: 1px solid var(--nh-border);
     border-radius: var(--nh-search-radius);
     background: var(--nh-surface-raised);
     box-shadow:
       0 1px 2px rgb(16 24 40 / 0.04),
-      0 8px 24px -10px color-mix(in srgb, var(--nh-accent) 22%, rgb(16 24 40 / 0.2)),
-      0 18px 40px -24px rgb(16 24 40 / 0.18);
+      0 8px 24px -10px color-mix(in srgb, var(--nh-accent) 20%, rgb(16 24 40 / 0.16)),
+      0 18px 40px -24px rgb(16 24 40 / 0.14);
     transition:
       border-color var(--nh-dur-base) var(--nh-ease),
       box-shadow var(--nh-dur-base) var(--nh-ease),
@@ -287,24 +287,41 @@
   .portal-search-shell:focus-within {
     border-color: var(--nh-accent-ink);
     box-shadow:
-      0 0 0 4px color-mix(in srgb, var(--nh-accent-ink) 14%, transparent),
-      0 12px 32px -12px color-mix(in srgb, var(--nh-accent) 34%, transparent);
+      0 0 0 3px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent),
+      0 12px 32px -12px color-mix(in srgb, var(--nh-accent) 30%, transparent);
   }
 
-  .portal-search-leading {
-    display: inline-grid;
-    place-items: center;
+  .portal-search-engine-btn {
+    display: inline-flex;
     flex-shrink: 0;
-    width: 22px;
-    margin-left: 18px;
-    color: var(--nh-text-muted);
-    font-size: 18px;
-    pointer-events: none;
-    transition: color var(--nh-dur-fast) var(--nh-ease);
+    align-items: center;
+    gap: 5px;
+    height: calc(100% - 10px);
+    margin: 0 0 0 5px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: calc(var(--nh-search-radius) - 4px);
+    background: var(--nh-surface-sunken);
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
   }
 
-  .portal-search-shell:focus-within .portal-search-leading {
+  .portal-search-engine-btn:hover,
+  .portal-search-engine-btn[aria-expanded="true"] {
+    background: var(--nh-accent-soft);
     color: var(--nh-accent-ink);
+  }
+
+  .portal-search-engine-btn :is(.el-icon, .ui-icon, svg) {
+    opacity: 0.7;
   }
 
   .portal-search-field {
@@ -317,7 +334,7 @@
     background: transparent;
     color: var(--nh-text);
     font: inherit;
-    font-size: 15.5px;
+    font-size: 14.5px;
   }
 
   .portal-search-field::placeholder {
@@ -334,17 +351,17 @@
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
-    min-width: 24px;
-    height: 24px;
+    min-width: 22px;
+    height: 22px;
     margin-right: 4px;
-    padding: 0 7px;
+    padding: 0 6px;
     border: 1px solid var(--nh-border-strong);
     border-bottom-width: 2px;
     border-radius: 6px;
     background: var(--nh-surface-sunken);
     color: var(--nh-text-muted);
     font-family: var(--nh-font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     line-height: 1;
     pointer-events: none;
@@ -355,32 +372,26 @@
     display: none;
   }
 
-  /* Solid accent submit, inset 6px inside the bar. */
+  /* Compact icon-only submit button, activates on hover or input focus. */
   .portal-search-submit {
-    display: inline-flex;
+    display: inline-grid;
     flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 84px;
-    height: calc(var(--nh-search-height) - 14px);
-    margin: 6px;
-    padding: 0 18px;
+    place-items: center;
+    width: calc(var(--nh-search-height, 46px) - 10px);
+    height: calc(var(--nh-search-height, 46px) - 10px);
+    margin: 0 5px 0 0;
+    padding: 0;
     border: 0;
-    border-radius: calc(var(--nh-search-radius) - 5px);
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
+    border-radius: calc(var(--nh-search-radius) - 4px);
+    background: transparent;
+    color: var(--nh-text-muted);
     font: inherit;
-    font-size: 14.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: 16px;
     line-height: 1;
-    white-space: nowrap;
     cursor: pointer;
-    box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--nh-accent) 60%, transparent);
     transition:
       background-color var(--nh-dur-fast) var(--nh-ease),
-      box-shadow var(--nh-dur-base) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
       transform var(--nh-dur-fast) var(--nh-ease);
   }
 
@@ -389,16 +400,21 @@
     font-size: 16px;
   }
 
+  .portal-search-submit:hover,
+  .portal-search-shell:focus-within .portal-search-submit {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+  }
+
   .portal-search-submit:hover {
     background: var(--nh-accent-hover);
-    box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--nh-accent) 70%, transparent);
   }
 
   .portal-search-submit:active {
-    transform: translateY(1px);
+    transform: scale(0.94);
   }
 
-  :is(.portal-hamburger, .portal-search-submit):focus-visible {
+  :is(.portal-hamburger, .portal-search-engine-btn, .portal-search-submit):focus-visible {
     outline: 2px solid var(--nh-focus);
     outline-offset: 2px;
   }

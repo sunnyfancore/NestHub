@@ -382,12 +382,9 @@
       font-size: 16px;
     }
 
-    .portal-search-submit {
-      min-width: 64px;
-      margin: 5px;
-      padding-inline: 14px;
-      font-size: 14px;
-      letter-spacing: 0.02em;
+    .portal-search-engine-btn {
+      padding-inline: 9px;
+      font-size: 12.5px;
     }
 
     .portal-section__head {

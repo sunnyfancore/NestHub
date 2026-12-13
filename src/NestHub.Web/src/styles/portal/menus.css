@@ -17,12 +17,12 @@
     box-shadow: var(--nh-shadow-3);
   }
 
-  /* Anchored under the "更多" tab, right-aligned to the tab row. */
+  /* Anchored under the left-side engine picker inside .portal-search-shell. */
   .portal-engine-menu {
     position: absolute;
     top: calc(100% + 8px);
-    right: 0;
-    left: auto;
+    left: 0;
+    right: auto;
     min-width: 148px;
   }
 

@@ -305,8 +305,8 @@ const extraSearchEngines: Array<{ label: string; value: SearchEngine }> = [
 const searchEngines = [...primarySearchEngines, ...extraSearchEngines]
 const searchEngineValues = searchEngines.map((item) => item.value)
 
-const activeExtraEngine = computed(() =>
-  extraSearchEngines.find((item) => item.value === searchEngine.value) || null,
+const currentSearchEngineLabel = computed(() =>
+  searchEngines.find((item) => item.value === searchEngine.value)?.label || 'Google',
 )
 
 const categoryParents = computed(() =>
@@ -1719,55 +1719,17 @@ onBeforeUnmount(() => {
             :class="{ 'portal-workspace-bar': navigationLayout === 'workspace' }"
             :style="navigationLayout === 'workspace' ? undefined : { display: 'contents' }"
           >
-            <div class="portal-engine-tabs">
-              <div class="portal-engine-scroll" role="tablist" aria-label="选择搜索引擎">
-                <button
-                  v-for="option in primarySearchEngines"
-                  :key="option.value"
-                  type="button"
-                  role="tab"
-                  :aria-selected="option.value === searchEngine"
-                  class="portal-engine-tab"
-                  :class="{ 'is-active': option.value === searchEngine }"
-                  @click="selectSearchEngine(option.value)"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-
-              <div class="portal-engine-more">
-                <button
-                  type="button"
-                  class="portal-engine-tab portal-engine-tab--more"
-                  :class="{ 'is-active': Boolean(activeExtraEngine) }"
-                  :aria-expanded="searchEngineMenuVisible"
-                  @click.stop="toggleSearchEngineMenu"
-                >
-                  <span>{{ activeExtraEngine ? activeExtraEngine.label : '更多' }}</span>
-                  <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="11" />
-                </button>
-
-                <transition name="portal-engine-pop">
-                  <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
-                    <button
-                      v-for="option in extraSearchEngines"
-                      :key="option.value"
-                      type="button"
-                      class="portal-engine-menu__item"
-                      :class="{ 'is-active': option.value === searchEngine }"
-                      @click="selectSearchEngine(option.value)"
-                    >
-                      {{ option.label }}
-                    </button>
-                  </div>
-                </transition>
-              </div>
-            </div>
-
             <div class="portal-search-shell" @focusout="handleSearchFocusOut">
-              <span class="portal-search-leading" aria-hidden="true">
-                <UiIcon name="search" :size="18" />
-              </span>
+              <button
+                class="portal-search-engine-btn"
+                type="button"
+                :aria-expanded="searchEngineMenuVisible"
+                aria-label="选择搜索引擎"
+                @click.stop="toggleSearchEngineMenu"
+              >
+                <span>{{ currentSearchEngineLabel }}</span>
+                <UiIcon :name="searchEngineMenuVisible ? 'caret-up' : 'caret-down'" :size="12" />
+              </button>
               <input
                 ref="searchInputRef"
                 v-model="searchKeyword"
@@ -1794,8 +1756,23 @@ onBeforeUnmount(() => {
                 aria-label="搜索"
                 @click="runSearch"
               >
-                <span>搜索</span>
+                <UiIcon name="search" :size="16" />
               </button>
+
+              <transition name="portal-engine-pop">
+                <div v-if="searchEngineMenuVisible" class="portal-engine-menu" @click.stop>
+                  <button
+                    v-for="option in searchEngines"
+                    :key="option.value"
+                    type="button"
+                    class="portal-engine-menu__item"
+                    :class="{ 'is-active': option.value === searchEngine }"
+                    @click="selectSearchEngine(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </transition>
 
               <transition name="portal-suggest">
                 <div

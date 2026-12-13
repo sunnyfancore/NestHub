@@ -49,11 +49,11 @@
     box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.72), 0 0 0 1px rgb(124 196 236 / 0.08);
   }
 
-  :root[data-portal-theme="ocean"] .portal-search-submit {
+  :root[data-portal-theme="ocean"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: linear-gradient(135deg, var(--nh-accent-2), var(--nh-accent) 62%, var(--nh-accent-hover));
   }
 
-  html.dark:root[data-portal-theme="ocean"] .portal-search-submit {
+  html.dark:root[data-portal-theme="ocean"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: var(--nh-accent);
   }
 

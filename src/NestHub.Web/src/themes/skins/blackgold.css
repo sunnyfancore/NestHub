@@ -32,7 +32,7 @@
       0 0 28px -16px rgb(212 180 108 / 0.24);
   }
 
-  :root[data-portal-theme="blackgold"] .portal-search-submit {
+  :root[data-portal-theme="blackgold"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
   }
 

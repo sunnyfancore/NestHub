@@ -60,11 +60,11 @@
     box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(143 165 255 / 0.06);
   }
 
-  :root[data-portal-theme="default2"] .portal-search-submit {
+  :root[data-portal-theme="default2"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: linear-gradient(135deg, #5260ee, var(--nh-accent) 55%, var(--nh-accent-hover));
   }
 
-  html.dark:root[data-portal-theme="default2"] .portal-search-submit {
+  html.dark:root[data-portal-theme="default2"] :is(.portal-search-submit:hover, .portal-search-shell:focus-within .portal-search-submit) {
     background: var(--nh-accent);
   }
 

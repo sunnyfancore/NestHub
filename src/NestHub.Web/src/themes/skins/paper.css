@@ -56,7 +56,7 @@
     box-shadow: 0 12px 28px -18px rgb(0 0 0 / 0.65);
   }
 
-  :root[data-portal-theme="paper"] :is(.portal-tool-btn, .portal-search-submit) {
+  :root[data-portal-theme="paper"] :is(.portal-tool-btn, .portal-search-engine-btn, .portal-search-submit) {
     border-radius: 6px;
   }
 
