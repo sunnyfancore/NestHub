@@ -1714,8 +1714,8 @@ onBeforeUnmount(() => {
               :title="isPublicView ? '切换到我的视图' : '切换到公共视图'"
               @click="setPublicView(!isPublicView)"
             >
-              <span :class="{ 'is-active': !isPublicView }">我的视图</span>
-              <span :class="{ 'is-active': isPublicView }">公共视图</span>
+              <span :class="{ 'is-active': !isPublicView }">我的</span>
+              <span :class="{ 'is-active': isPublicView }">公共</span>
             </button>
           </div>
 

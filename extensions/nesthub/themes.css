@@ -105,6 +105,14 @@
   --radius:16px;--radius-control:14px;
   --page-image:radial-gradient(70% 45% at 50% 0%,rgb(159 211 176 / .22),transparent 70%);--page-image-size:100% 100%;
 }
+:root[data-theme=sunset]{
+  color-scheme:light;
+  --page:#fdf6f0;--field:#ffffff;--sunken:#f7ebe1;--menu:#ffffff;
+  --ink:#2e1d18;--label:#5a3c32;--muted:#76564b;--line:#f0dfd2;--line-strong:#dfc5b2;
+  --accent:#c24523;--accent-hover:#a63719;--on-accent:#ffffff;--accent-text:#b33d1d;--focus:#c24523;--tint:#fdebe2;
+  --radius:16px;--radius-control:14px;
+  --page-image:radial-gradient(75% 48% at 50% 0%,rgb(245 148 102 / .24),transparent 70%);--page-image-size:100% 100%;
+}
 
 /* Per-theme accents that go beyond colour tokens. */
 :root[data-theme=liquid] :is(input,select,textarea){-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}

@@ -482,7 +482,7 @@ test('a near-expiry session asks the background to renew proactively', async () 
 // ── Round 3: theme parity, duplicate detection and quick submit ──
 const repoRoot = path.join(__dirname, '../..');
 const readText = file => fs.readFileSync(path.join(repoRoot, file), 'utf8');
-const portalThemes = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad'];
+const portalThemes = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad', 'sunset'];
 /** Reads the first (light or dark-only) Portal palette block of `theme` from palettes.css. */
 function portalPalette(theme) {
   const css = readText('src/NestHub.Web/src/styles/tokens/palettes.css');
@@ -497,7 +497,7 @@ function collectorTokens(theme) {
   return name => block.match(new RegExp(`(?:^|[;\\s])${name}:([^;]+);`))[1].trim();
 }
 
-test('all 11 collector themes use the exact Portal palette tokens, swatches and order', () => {
+test('all 12 collector themes use the exact Portal palette tokens, swatches and order', () => {
   const registry = readText('src/NestHub.Web/src/themes/registry.ts');
   assert.deepEqual([...registry.matchAll(/\{ name: '(\w+)', title:/g)].map(match => match[1]), portalThemes);
   const html = readText('extensions/nesthub/popup.html');
@@ -536,7 +536,7 @@ test('legacy coral colours and stale alias styles are gone from the collector', 
   assert.match(readText('extensions/nesthub/popup.css'), /\.theme-swatch\{width:9px;height:9px/);
 });
 
-test('theme descriptions cover the 11 Portal themes and legacy aliases migrate', async () => {
+test('theme descriptions cover the 12 Portal themes and legacy aliases migrate', async () => {
   const app = await setup();
   assert.equal(app.element('themeDescription').textContent, '靛蓝强调、白色面板与精细网格，经典清晰耐看。');
   const seen = new Set();

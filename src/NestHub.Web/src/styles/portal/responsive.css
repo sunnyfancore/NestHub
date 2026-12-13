@@ -133,14 +133,24 @@
 }
 
 @layer nh.components {
-  /* Icon-only admin button on narrower laptops; keep the accessible name via aria-label/title. */
-  @media (max-width: 1279px) {
+  /* Laptop widths (1280-1536px, incl. 1080p@125%/150%): keep right action cluster compact. */
+  @media (max-width: 1520px) {
     .portal-tool-btn--label {
-      padding-inline: 10px;
+      padding-inline: 9px;
     }
 
     .portal-tool-btn--label > :not(:is(.el-icon, .ui-icon, svg)) {
       display: none;
+    }
+  }
+
+  @media (max-width: 1380px) {
+    .portal-create-btn > :not(:is(.el-icon, .ui-icon, svg)) {
+      display: none;
+    }
+
+    .portal-create-btn {
+      padding-inline: 10px 9px;
     }
   }
 

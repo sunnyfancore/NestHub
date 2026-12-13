@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 // Same order and names as the Portal theme registry (src/NestHub.Web/src/themes/registry.ts).
-const themeNames = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad'];
+const themeNames = ['default2', 'ocean', 'neon', 'paper', 'sakura', 'lime', 'blackgold', 'liquid', 'directory', 'workspace', 'launchpad', 'sunset'];
 const themeAliases = { coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' };
 const themeDescriptions = {
   default2: '靛蓝强调、白色面板与精细网格，经典清晰耐看。',
@@ -13,9 +13,10 @@ const themeDescriptions = {
   liquid: '冰透渐变与液态玻璃面板，柔和高光，清透灵动。',
   directory: '白底深蓝链接与紧凑分隔，适合大量网址快速查找。',
   workspace: '靛紫强调与整齐卡片，适合工作资源和团队常用工具。',
-  launchpad: '森绿点缀与宽松留白，适合作为个人浏览器起始页。'
+  launchpad: '森绿点缀与宽松留白，适合作为个人浏览器起始页。',
+  sunset: '暖杏暮霞与琥珀余晖，温柔通透，适合沉浸桌面起始页。'
 };
-/** Resolves a stored or requested theme, including legacy aliases, to one of the 11 Portal themes. */
+/** Resolves a stored or requested theme, including legacy aliases, to one of the 12 Portal themes. */
 const resolveTheme = value => {
   const name = themeAliases[value] || value;
   return themeNames.includes(name) ? name : 'default2';

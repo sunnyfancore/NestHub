@@ -4,7 +4,7 @@
  */
 export type ThemeName =
   | 'default2' | 'ocean' | 'neon' | 'paper' | 'sakura' | 'lime'
-  | 'blackgold' | 'liquid' | 'directory' | 'workspace' | 'launchpad'
+  | 'blackgold' | 'liquid' | 'directory' | 'workspace' | 'launchpad' | 'sunset'
 
 export type NavLayout = 'classic' | 'topbar' | 'dock' | 'workspace'
 
@@ -39,6 +39,7 @@ export const themes: readonly ThemeDef[] = Object.freeze([
   { name: 'directory', title: '网址簿 · 极简目录', nav: 'workspace', scheme: 'both', bg: { light: '#f5f8fa', dark: '#121a21' }, decor: 'particles', loadSkin: () => import('./skins/directory.css') },
   { name: 'workspace', title: '效率台 · 无框工作台', nav: 'workspace', scheme: 'both', bg: { light: '#f2f4f8', dark: '#12151f' }, decor: 'particles', loadSkin: () => import('./skins/workspace.css') },
   { name: 'launchpad', title: '起始页 · 沉浸桌面', nav: 'dock', scheme: 'both', bg: { light: '#f7f8f4', dark: '#121813' }, decor: 'particles', loadSkin: () => import('./skins/launchpad.css') },
+  { name: 'sunset', title: '晚霞 · 暮光桌面', nav: 'dock', scheme: 'both', bg: { light: '#fdf6f0', dark: '#191215' }, decor: 'particles', loadSkin: () => import('./skins/sunset.css') },
 ] satisfies ThemeDef[])
 
 export const themeOptions: ReadonlyArray<{ name: ThemeName; title: string }> = Object.freeze(

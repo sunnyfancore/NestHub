@@ -164,6 +164,14 @@ public sealed class AdminService
             },
             new AdminThemeOptionDto
             {
+                Name = "sunset",
+                Title = "晚霞 · 暮光桌面",
+                Version = "1.5.0",
+                Description = "暖杏暮霞渐变与柔光微尘，大时钟与磨砂图标展示区搭配底部悬浮 Dock，支持日暮双模式。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
                 Name = "neon",
                 Title = "霓虹 · 未来暗夜",
                 Version = "1.5.0",

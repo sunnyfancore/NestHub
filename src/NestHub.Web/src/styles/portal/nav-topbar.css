@@ -184,6 +184,12 @@
     outline-offset: -2px;
   }
 
+  @media (max-width: 1440px) {
+    .navigation-topbar .portal-topbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+  }
+
   @media (max-width: 1160px) {
     .navigation-topbar .portal-topbar {
       padding-inline: var(--nh-content-pad);
@@ -240,6 +246,12 @@
   .navigation-topbar .portal-search-engine-btn,
   .navigation-topbar .portal-search-submit {
     border-radius: var(--nh-radius-pill);
+  }
+
+  @media (max-width: 1440px) {
+    .navigation-topbar .portal-topbar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
   }
 
   @media (max-width: 1160px) {

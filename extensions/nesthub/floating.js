@@ -15,7 +15,8 @@
     liquid: { fill: '#2f6a99', ink: '#ffffff', edge: '#ffffff99', focus: '#2f6a99', bg: '#eaf2f8', surface: '#fbfdff', text: '#3e5a72', line: '#b5cadb', dark: false },
     directory: { fill: '#1a5f8c', ink: '#ffffff', edge: '#144c71', focus: '#1a5f8c', bg: '#f5f8fa', surface: '#ffffff', text: '#3f5666', line: '#dce5eb', dark: false },
     workspace: { fill: '#4b55c4', ink: '#ffffff', edge: '#3c46a6', focus: '#4b55c4', bg: '#f2f4f8', surface: '#ffffff', text: '#414c66', line: '#dfe4ee', dark: false },
-    launchpad: { fill: '#3b6a4f', ink: '#ffffff', edge: '#2f5740', focus: '#3b6a4f', bg: '#f7f8f4', surface: '#ffffff', text: '#3f5547', line: '#dfe7df', dark: false }
+    launchpad: { fill: '#3b6a4f', ink: '#ffffff', edge: '#2f5740', focus: '#3b6a4f', bg: '#f7f8f4', surface: '#ffffff', text: '#3f5547', line: '#dfe7df', dark: false },
+    sunset: { fill: '#c24523', ink: '#ffffff', edge: '#a63719', focus: '#c24523', bg: '#fdf6f0', surface: '#fffcfa', text: '#5a3c32', line: '#f0dfd2', dark: false }
   };
   const aliases = { coral: 'default2', nord: 'ocean', glass: 'liquid', midnight: 'blackgold' };
   const resolveTheme = value => { const name = aliases[value] || value; return Object.hasOwn(themes, name) ? name : 'default2'; };

@@ -224,6 +224,17 @@
     font-size: 12.5px;
   }
 
+  @media (max-width: 1520px) {
+    .navigation-workspace .portal-topbar {
+      grid-template-columns: auto minmax(260px, 1fr) auto;
+    }
+
+    .navigation-workspace .portal-topbar__search {
+      max-width: 620px;
+      margin-inline: auto;
+    }
+  }
+
   @media (max-width: 1279px) {
     .navigation-workspace .portal-topbar {
       grid-template-columns: auto minmax(220px, 1fr) auto;

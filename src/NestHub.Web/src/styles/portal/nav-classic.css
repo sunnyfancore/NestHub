@@ -95,6 +95,17 @@
     padding-top: 20px;
   }
 
+  @media (max-width: 1520px) {
+    .navigation-classic .portal-topbar {
+      grid-template-columns: auto minmax(280px, 1fr) auto;
+    }
+
+    .navigation-classic .portal-topbar__search {
+      max-width: 640px;
+      margin-inline: auto;
+    }
+  }
+
   @media (max-width: 1160px) {
     .navigation-classic .portal-topbar {
       grid-template-columns: auto minmax(0, 1fr) auto;

@@ -1,0 +1,117 @@
+/*
+ * sunset · 晚霞 · 暮光桌面 (dock): warm apricot-and-rose twilight start page inspired by
+ * golden-hour horizons. Luminous warm clock gradient, frosted horizon search pill, curated
+ * sunset glass showcases, floating dusk dock and gently drifting golden embers.
+ */
+@layer nh.theme {
+  :root[data-portal-theme="sunset"] {
+    --nh-particle-color: #d96b3b;
+    --nh-clock-gradient: linear-gradient(180deg, #3c1e16 20%, #c24523 100%);
+    --nh-glass-bg: rgb(255 251 247 / 0.74);
+    --nh-glass-border: rgb(224 185 162 / 0.52);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.78);
+  }
+
+  html.dark:root[data-portal-theme="sunset"] {
+    --nh-particle-color: #f6b384;
+    --nh-clock-gradient: linear-gradient(180deg, #fff4ec 22%, #f49b6c 100%);
+    --nh-glass-bg: rgb(42 30 35 / 0.72);
+    --nh-glass-border: rgb(244 155 108 / 0.24);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 215 190 / 0.1);
+  }
+
+  :root[data-portal-theme="sunset"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--nh-accent-2), var(--nh-accent));
+    color: var(--nh-text-on-accent);
+  }
+
+  :root[data-portal-theme="sunset"] .portal-search-shell {
+    border-color: color-mix(in srgb, var(--nh-accent) 22%, var(--nh-glass-border));
+    background: color-mix(in srgb, var(--nh-surface-raised) 82%, transparent);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 16px 38px -18px color-mix(in srgb, var(--nh-accent) 28%, transparent),
+      0 2px 6px rgb(46 29 24 / 0.05);
+  }
+
+  html.dark:root[data-portal-theme="sunset"] .portal-search-shell {
+    background: rgb(42 30 35 / 0.74);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 18px 42px -18px rgb(0 0 0 / 0.7),
+      0 0 28px -16px rgb(244 155 108 / 0.24);
+  }
+
+  :root[data-portal-theme="sunset"] .portal-section {
+    padding: 20px 22px 22px;
+    border: 1px solid color-mix(in srgb, var(--nh-border) 82%, transparent);
+    border-radius: 24px;
+    background: color-mix(in srgb, var(--nh-surface-raised) 66%, transparent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 14px 36px -22px rgb(194 69 35 / 0.16);
+  }
+
+  html.dark:root[data-portal-theme="sunset"] .portal-section {
+    border-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-border));
+    background: linear-gradient(180deg, rgb(44 31 36 / 0.62), rgb(31 22 26 / 0.48));
+    box-shadow: inset 0 1px 0 rgb(255 215 190 / 0.08), 0 18px 40px -22px rgb(0 0 0 / 0.72);
+  }
+
+  :root[data-portal-theme="sunset"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.75),
+      0 10px 22px -12px rgb(194 69 35 / 0.26),
+      0 2px 5px rgb(46 29 24 / 0.06);
+  }
+
+  html.dark:root[data-portal-theme="sunset"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    background: linear-gradient(180deg, #35262c, #241a1e);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 26%, var(--nh-border)),
+      0 12px 24px -12px rgb(0 0 0 / 0.78);
+  }
+
+  :root[data-portal-theme="sunset"] .portal-dock-item.is-active {
+    background: linear-gradient(135deg, var(--nh-accent-2), var(--nh-accent));
+    color: var(--nh-text-on-accent);
+    box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--nh-accent) 55%, transparent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="sunset"] :is(.portal-card, .portal-pin-tile):hover {
+      border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-glass-border));
+      box-shadow:
+        var(--nh-glass-highlight),
+        0 12px 26px -14px color-mix(in srgb, var(--nh-accent) 28%, transparent);
+    }
+  }
+
+  /* Embers gently rise and glow like twilight lanterns. */
+  :root[data-portal-theme="sunset"] .theme-particles__trail {
+    animation-name: nh-particle-rise;
+  }
+
+  :root[data-portal-theme="sunset"] .theme-particles__glyph {
+    text-shadow: 0 0 8px color-mix(in srgb, var(--nh-particle-color) 60%, transparent);
+  }
+
+  :root[data-portal-theme="sunset"] .theme-ambient span {
+    width: min(50vw, 720px);
+    height: min(50vw, 720px);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent-2) 26%, transparent), transparent);
+    animation-duration: 16s;
+  }
+
+  :root[data-portal-theme="sunset"] .theme-ambient span + span {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent) 20%, transparent), transparent);
+  }
+
+  /* Drawer (<= 1160px) */
+  :root[data-portal-theme="sunset"] .portal-sidebar__link {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  :root[data-portal-theme="sunset"] .portal-sidebar__link::before {
+    display: none;
+  }
+}
