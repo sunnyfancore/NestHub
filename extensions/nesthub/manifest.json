@@ -20,6 +20,9 @@
   "background": {
     "service_worker": "background.js"
   },
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
   "optional_host_permissions": [
     "http://*/*",
     "https://*/*"

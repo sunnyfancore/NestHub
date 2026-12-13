@@ -21,6 +21,14 @@ const resolveTheme = value => {
   const name = themeAliases[value] || value;
   return themeNames.includes(name) ? name : 'default2';
 };
+const newTabThemeHintKey = 'nesthub.newtab.theme';
+/** Stores only the non-secret theme slug in extension localStorage so newtab.html paints the matching boot background synchronously. */
+function syncNewTabThemeHint(theme) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(newTabThemeHintKey, resolveTheme(theme));
+  } catch { /* Restricted storage must never break popup actions. */ }
+}
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   for (const name of themeNames) $('theme-' + name).setAttribute('aria-pressed', String(name === theme));
@@ -436,6 +444,7 @@ async function changeTheme() {
   try {
     if (connection?.token) await api('site/theme', { themeName: theme }, 'PATCH');
     await chrome.storage.local.set({ theme });
+    syncNewTabThemeHint(theme);
     const result = await chrome.runtime.sendMessage({ type: 'theme-sync', tenantId: targetTenantId });
     if (!result?.ok) throw new Error(result?.error || '主题已保存，刷新导航页面后生效。');
     status(connection?.token ? '主题已同步到导航页面与插件。' : '插件主题已保存，连接站点后可同步导航主题。');
@@ -466,10 +475,10 @@ $('saveStartup').addEventListener('click', async () => {
   try {
     const raw = connection?.site || $('site').value.trim();
     let url = '';
-    if (raw) url = normalizeSite(raw).href;
+    if (raw) url = `${normalizeSite(raw).origin}/`;
     if ((enabled || newTabEnabled) && !url) throw new Error('请先连接导航站点。');
     const permissions = {};
-    if (enabled || newTabEnabled) permissions.permissions = ['tabs'];
+    if (enabled) permissions.permissions = ['tabs'];
     if (floatingEnabled) permissions.origins = ['http://*/*', 'https://*/*'];
     // Request the complete set directly in the click gesture, before any other async work.
     if (Object.keys(permissions).length && !await chrome.permissions.request(permissions))
@@ -584,17 +593,18 @@ chrome.runtime.onMessage?.addListener(message => {
 async function init() {
   // Keep the access token unavailable to content scripts.
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const settings = await chrome.storage.local.get(['connection', 'site', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
+  const settings = await chrome.storage.local.get(['connection', 'site', 'startupUrl', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
   // Unvalidated tokens are no longer persisted; drop the value older versions saved.
   if (settings.draftToken !== undefined) chrome.storage.local.remove(['draftToken']).catch(() => {});
   const theme = resolveTheme(settings.theme);
   applyTheme(theme);
   $('theme').value = theme;
   $('openOnStartup').checked = settings.openOnStartup === true;
-  $('openOnNewTab').checked = settings.openOnNewTab === true;
+  $('openOnNewTab').checked = settings.openOnNewTab !== false;
   $('startupAddress').textContent = settings.connection?.site ? `导航地址：${settings.connection.site}` : '连接导航站点后自动使用该地址。';
   $('floating').checked = settings.floatingEnabled === true;
   $('site').value = settings.connection?.site || settings.site || '';
+  syncNewTabThemeHint(theme);
   const tab = await collectedTab();
   if (tab?.url && /^https?:\/\//i.test(tab.url)) {
     sourcePageUrl = new URL(tab.url).href;

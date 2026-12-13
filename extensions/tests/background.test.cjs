@@ -25,7 +25,7 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   tabs.forEach(tab => { if (tab.windowId == null) tab.windowId = 1; });
   const browserWindows = options.windows || [...new Set([1, ...tabs.map(tab => tab.windowId)])].map((id, index) => ({ id, type: 'normal', incognito: false, focused: index === 0 }));
   const perms = { tabs: true, origins: true };
-  const calls = { storageGet: 0, permissionsContains: 0, windowsGet: 0, windowsGetAll: 0, tabsGet: 0 };
+  const calls = { storageGet: 0, navStorageGet: 0, permissionsContains: 0, windowsGet: 0, windowsGetAll: 0, tabsGet: 0 };
   const hooks = {};
   const clock = { now: 1_000_000 };
   const registered = [], windows = [], injected = [], removed = [];
@@ -46,7 +46,7 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
       storage: {
         local: {
           setAccessLevel: async () => {},
-          get: async () => { calls.storageGet++; if (hooks.storageGet) await hooks.storageGet(); return storage; },
+          get: async keys => { calls.storageGet++; if (Array.isArray(keys) && keys.includes('openOnStartup')) calls.navStorageGet++; if (hooks.storageGet) await hooks.storageGet(keys); return storage; },
           set: async data => Object.assign(storage, data),
           remove: async keys => keys.forEach(key => delete storage[key])
         },
@@ -182,12 +182,19 @@ test('opt-in registers floating button, opens original tab collection window and
   assert.equal((await app.send({ type: 'floating-open' }, webpage)).ok, false);
 });
 
-test('startup reuses the blank tab and simultaneous events do not open duplicate pages', async () => {
-  const app = setup([{ id: 1, windowId: 1, url: 'chrome://newtab/' }]);
+test('startup avoids duplicating an already-open extension newtab page or target URL', async () => {
+  const app = setup([{ id: 1, windowId: 1, url: 'chrome-extension://test/newtab.html' }]);
   app.storage.connection.site = 'https://nav.example';
   app.storage.startupUrl = 'https://obsolete.example/';
   app.storage.openOnStartup = true;
   app.startup(); app.startup();
+  await settle();
+  // When openOnNewTab is enabled (default), newtab.html already redirects itself — no duplicate tab or extra update.
+  assert.equal(app.openedTabs.length, 0);
+  assert.equal(app.updatedTabs.length, 0);
+  // When openOnNewTab is paused, openOnStartup reuses the open newtab.html tab cleanly.
+  app.storage.openOnNewTab = false;
+  app.startup();
   await settle();
   assert.equal(app.openedTabs.length, 0);
   assert.equal(app.updatedTabs.length, 1);
@@ -195,18 +202,15 @@ test('startup reuses the blank tab and simultaneous events do not open duplicate
   assert.equal('active' in app.updatedTabs[0], false);
 });
 
-test('new-tab navigation updates only blank tabs and is opt-in', async () => {
+test('background never registers tabs.onCreated or tabs.onUpdated so webpage redirects and OAuth popups are never touched', async () => {
   const app = setup();
   app.storage.connection.site = 'https://nav.example';
+  app.storage.openOnNewTab = true;
   app.createTab({ id: 2, url: 'chrome://newtab/' });
+  app.createTab({ id: 3, url: 'about:blank' });
+  app.updateTab(3, { url: 'https://accounts.example/oauth/authorize' });
   await settle();
   assert.equal(app.updatedTabs.length, 0);
-  app.storage.openOnNewTab = true;
-  app.createTab({ id: 3, url: 'chrome://newtab/' });
-  app.createTab({ id: 4, url: 'https://work.example/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 1);
-  assert.equal(app.updatedTabs[0].id, 3);
   assert.equal(app.openedTabs.length, 0);
 });
 
@@ -266,12 +270,13 @@ test('overlapping floating toggles do not register the same content script twice
   assert.equal(app.registered.length, 1);
 });
 
-test('malformed saved navigation address does not crash new-tab handling', async () => {
+test('malformed saved navigation address does not crash startup handling', async () => {
   const app = setup();
-  app.storage.openOnNewTab = true;
+  app.storage.openOnStartup = true;
   app.storage.connection.site = 'not a url';
-  app.createTab({id: 30, url: 'chrome://newtab/'});
+  app.startup();
   await settle();
+  assert.equal(app.openedTabs.length, 0);
   assert.equal(app.updatedTabs.length, 0);
 });
 
@@ -298,248 +303,113 @@ test('registration failure rolls back all combined settings', async () => {
   assert.equal(app.storage.startupUrl, 'https://old.example/');
 });
 
-test('browser new-tab URLs (including third-party NTP and transient about:blank) are taken over without forcing focus', async () => {
-  const app = newTabApp();
-  const blanks = ['chrome://newtab/', 'chrome://new-tab-page/', 'chrome://new-tab-page-third-party/', 'edge://newtab/', 'edge://new-tab-page-third-party/', 'about:newtab'];
-  blanks.forEach((url, index) => app.createTab({ id: 10 + index, url }));
-  blanks.forEach((pendingUrl, index) => app.createTab({ id: 20 + index, url: '', pendingUrl, active: false }));
-  app.createTab({ id: 30, url: 'about:blank', pendingUrl: 'chrome://newtab/' });
-  app.createTab({ id: 31, url: 'chrome://newtab' });
-  await settle();
-  assert.deepEqual(
-    app.updatedTabs.map(update => update.id).sort((a, b) => a - b),
-    [10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 30, 31]
-  );
-  assert.ok(app.updatedTabs.every(update => update.url === nav && !('active' in update)));
+test('openOnNewTab settings save does not require tabs permission while openOnStartup does', async () => {
+  const app = setup();
+  app.perms.tabs = false;
+  const newTabOnly = await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nest.example/', floatingEnabled: false } }, popup);
+  assert.equal(newTabOnly.ok, true);
+  assert.equal(app.storage.openOnNewTab, true);
+  const startupRes = await app.send({ type: 'settings-save', settings: { openOnStartup: true, openOnNewTab: true, startupUrl: 'https://nest.example/', floatingEnabled: false } }, popup);
+  assert.equal(startupRes.ok, false);
 });
 
-test('about:blank, window.open and OAuth popup redirects are never taken over', async () => {
-  const app = newTabApp();
-  app.createTab({ id: 40, url: 'about:blank' });
-  app.createTab({ id: 41, url: '', pendingUrl: 'about:blank' });
-  app.createTab({ id: 42 });
-  app.updateTab(42, { url: 'about:blank' });
-  app.updateTab(42, { url: 'https://accounts.example/oauth/authorize' });
-  app.updateTab(42, { url: 'chrome://newtab/' });
-  app.createTab({ id: 43, url: 'about:blank' });
-  app.updateTab(43, { url: 'https://pay.example/checkout' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-});
-
-test('tabs with openerTabId redirect only for explicit browser new-tab pages, never for webpage popups', async () => {
-  const app = newTabApp();
-  // "New tab to the right" / tab-group "+" have openerTabId with an explicit browser NTP URL.
-  app.createTab({ id: 50, url: 'chrome://newtab/', openerTabId: 0 });
-  app.createTab({ id: 51, pendingUrl: 'chrome://newtab/', openerTabId: 9 });
-  app.createTab({ id: 52, openerTabId: 0 });
-  app.updateTab(52, { url: 'chrome://newtab/' });
-  // Webpage window.open / OAuth popups carry about:blank or http(s) URLs and must never be taken over.
-  app.createTab({ id: 53, url: 'about:blank', openerTabId: 3 });
-  app.createTab({ id: 54, pendingUrl: 'https://accounts.example/oauth', openerTabId: 3 });
-  app.createTab({ id: 55, openerTabId: 3 });
-  app.updateTab(55, { url: 'about:blank' });
-  app.updateTab(55, { url: 'https://pay.example/checkout' });
-  await settle();
-  assert.deepEqual(app.updatedTabs.map(update => update.id).sort((a, b) => a - b), [50, 51, 52]);
-});
-
-test('popup, app, devtools and incognito windows or tabs are rejected', async () => {
-  const app = newTabApp([], { windows: [
-    { id: 1, type: 'normal', incognito: false, focused: true },
-    { id: 2, type: 'popup', incognito: false },
-    { id: 3, type: 'app', incognito: false },
-    { id: 4, type: 'devtools', incognito: false },
-    { id: 5, type: 'normal', incognito: true }
-  ] });
-  for (const windowId of [2, 3, 4, 5, 99]) app.createTab({ id: 60 + windowId, windowId, url: 'chrome://newtab/' });
-  app.createTab({ id: 70, windowId: 1, url: 'chrome://newtab/', incognito: true });
-  app.createTab({ id: 71, windowId: 1, incognito: true });
-  app.updateTab(71, { url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-  app.createTab({ id: 72, windowId: 1, url: 'chrome://newtab/' });
-  await settle();
-  assert.deepEqual(app.updatedTabs.map(update => update.id), [72]);
-});
-
-test('a blank url mixed with a real pendingUrl (or the reverse) is rejected', async () => {
-  const app = newTabApp();
-  app.createTab({ id: 80, url: 'chrome://newtab/', pendingUrl: 'https://site.example/' });
-  app.createTab({ id: 81, url: 'https://site.example/', pendingUrl: 'chrome://newtab/' });
-  app.createTab({ id: 82, url: 'chrome://newtab/', pendingUrl: 'about:blank' });
-  app.createTab({ id: 83 });
-  app.updateTab(83, { url: 'chrome://newtab/', pendingUrl: 'https://site.example/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-});
-
-test('an address-less new tab is decided once by its first address, within the TTL', async () => {
-  const app = newTabApp();
-  app.createTab({ id: 90 });
-  app.updateTab(90, { status: 'loading' });
-  app.updateTab(90, { url: 'chrome://newtab/' });
-  app.createTab({ id: 91 });
-  app.updateTab(91, { url: 'https://real.example/' });
-  app.updateTab(91, { url: 'chrome://newtab/' });
-  app.createTab({ id: 92 });
-  app.clock.now += 4001;
-  app.updateTab(92, { url: 'chrome://newtab/' });
-  await settle();
-  assert.deepEqual(app.updatedTabs.map(update => update.id), [90]);
-  // The redirected tab is not taken over again when it later shows a new-tab page.
-  app.updateTab(90, { url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 1);
-});
-
-test('existing tabs navigating to a new-tab page are never taken over', async () => {
-  const app = newTabApp([{ id: 100, url: 'https://old.example/' }]);
-  app.updateTab(100, { url: 'chrome://newtab/' });
-  app.updatedTab(101, { url: 'chrome://newtab/' }, { id: 101, windowId: 1, url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-});
-
-test('a tab that starts navigating, closes or turns into about:blank while settings load is left alone', async () => {
-  const app = newTabApp();
-  app.hooks.tabsGet = async id => {
-    const tab = app.tabs.find(tab => tab.id === id);
-    if (id === 110) tab.pendingUrl = 'https://typed.example/';
-    if (id === 111) app.removeTab(111);
-    if (id === 112) tab.url = 'https://redirected.example/';
-    if (id === 113) tab.url = 'about:blank';
-  };
-  for (const id of [110, 111, 112, 113]) app.createTab({ id, url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-});
-
-test('openOnStartup alone never takes over later windows or new tabs', async () => {
+test('openOnStartup alone never opens pages on later ordinary windows', async () => {
   const app = setup([{ id: 120, windowId: 1, url: 'https://restored.example/' }], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
   app.startup();
   await settle();
   assert.equal(app.openedTabs.length, 1);
   app.openWindow({ id: 2 });
-  app.createTab({ id: 121, windowId: 2, url: 'chrome://newtab/' });
-  app.createTab({ id: 122, windowId: 1, url: 'chrome://newtab/' });
   await settle();
-  assert.equal(app.updatedTabs.length, 0);
   assert.equal(app.openedTabs.length, 1);
 });
 
-test('startup without a ready window waits once for the first normal window only', async () => {
+test('startup without a ready window waits once for the first normal window only, respecting TTL', async () => {
   const app = setup([], false, { windows: [], settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
   app.startup();
   await settle();
-  assert.equal(app.openedTabs.length + app.updatedTabs.length, 0);
+  assert.equal(app.openedTabs.length, 0);
   app.openWindow({ id: 3, type: 'popup' });
-  app.openWindow({ id: 4 });
-  app.createTab({ id: 130, windowId: 3, url: 'chrome://newtab/' });
-  app.createTab({ id: 131, windowId: 4 });
-  app.updateTab(131, { url: 'chrome://newtab/' });
+  app.openWindow({ id: 4, type: 'normal', incognito: true });
   await settle();
-  assert.deepEqual(app.updatedTabs.map(update => update.id), [131]);
-  app.openWindow({ id: 5 });
-  app.createTab({ id: 132, windowId: 5, url: 'chrome://newtab/' });
+  assert.equal(app.openedTabs.length, 0);
+  app.openWindow({ id: 5, type: 'normal', incognito: false });
   await settle();
-  assert.equal(app.updatedTabs.length, 1);
-});
+  assert.equal(app.openedTabs.length, 1);
+  assert.equal(app.openedTabs[0].windowId, 5);
+  app.openWindow({ id: 6, type: 'normal', incognito: false });
+  await settle();
+  assert.equal(app.openedTabs.length, 1);
 
-test('startup wait is cleared by a real first tab or by expiry', async () => {
-  const settings = { connection: { site: 'https://nav.example' }, openOnStartup: true };
-  const linked = setup([], false, { windows: [], settings });
-  linked.startup();
-  await settle();
-  linked.openWindow({ id: 6 });
-  linked.createTab({ id: 140, windowId: 6, url: 'https://clicked-link.example/' });
-  linked.createTab({ id: 141, windowId: 6, url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(linked.updatedTabs.length, 0);
-  const late = setup([], false, { windows: [], settings });
+  const late = setup([], false, { windows: [], settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
   late.startup();
   await settle();
   late.clock.now += 8001;
-  late.openWindow({ id: 7 });
-  late.createTab({ id: 142, windowId: 7, url: 'chrome://newtab/' });
+  late.openWindow({ id: 7, type: 'normal', incognito: false });
   await settle();
-  assert.equal(late.updatedTabs.length, 0);
+  assert.equal(late.openedTabs.length, 0);
 });
 
-test('concurrent startup, created and updated events produce a single redirect', async () => {
-  for (const openOnNewTab of [false, true]) {
-    const app = setup([], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true, openOnNewTab } });
-    app.createTab({ id: 150, url: 'chrome://newtab/' });
-    app.startup();
-    app.updatedTab(150, { url: 'chrome://newtab/' }, { id: 150, windowId: 1, url: 'chrome://newtab/' });
-    app.startup();
-    await settle();
-    assert.deepEqual(app.updatedTabs.map(update => update.id), [150], `openOnNewTab=${openOnNewTab}`);
-    assert.equal(app.openedTabs.length, 0);
-  }
-});
-
-test('session restore keeps restored tabs and opens exactly one navigation tab', async () => {
-  const restored = [{ id: 160, windowId: 1, url: 'https://a.example/' }, { id: 161, windowId: 1, url: 'about:blank' }, { id: 162, windowId: 2, url: 'https://b.example/' }];
-  const app = setup(restored, false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
+test('session restore keeps restored tabs, preserves focus, and never overwrites a navigating extension tab', async () => {
+  const restored = [
+    { id: 160, windowId: 1, url: 'https://a.example/' },
+    { id: 161, windowId: 1, url: 'chrome-extension://test/newtab.html', pendingUrl: 'https://typed.example/' },
+    { id: 162, windowId: 2, url: 'https://b.example/' }
+  ];
+  const app = setup(restored, false, { settings: { connection: { site: 'https://nav.example/admin?secret=1#top' }, openOnStartup: true, openOnNewTab: false } });
   app.startup(); app.startup();
   await settle();
-  assert.equal(app.updatedTabs.length, 0);
-  assert.deepEqual(app.openedTabs.map(({ url, windowId, active }) => ({ url, windowId, active })), [{ url: nav, windowId: 1, active: undefined }]);
+  assert.equal(app.updatedTabs.length, 0, 'a newtab navigating to a real pendingUrl is never overwritten');
+  assert.deepEqual(app.openedTabs.map(({ url, windowId, active }) => ({ url, windowId, active })), [{ url: nav, windowId: 1, active: false }]);
   app.startup();
   await settle();
   assert.equal(app.openedTabs.length, 1, 'an already open navigation page is not duplicated');
 });
 
-test('navigation cache is invalidated by storage and permission changes only', async () => {
-  const app = newTabApp();
-  app.createTab({ id: 170, url: 'chrome://newtab/' });
+test('startup rejects remote plaintext http URLs and allows loopback http', async () => {
+  const remoteHttp = setup([{ id: 165, windowId: 1, url: 'https://a.example/' }], false, { settings: { connection: { site: 'http://insecure.example' }, openOnStartup: true } });
+  remoteHttp.startup();
   await settle();
-  const reads = app.calls.storageGet;
-  app.emit('storage.onChanged', { theme: { newValue: 'dark' } }, 'local');
-  app.emit('storage.onChanged', { openOnNewTab: { newValue: false } }, 'sync');
-  app.createTab({ id: 171, url: 'chrome://newtab/' });
+  assert.equal(remoteHttp.openedTabs.length, 0);
+
+  const localHttp = setup([{ id: 166, windowId: 1, url: 'https://a.example/' }], false, { settings: { connection: { site: 'http://localhost:5173/admin' }, openOnStartup: true } });
+  localHttp.startup();
   await settle();
-  assert.equal(app.calls.storageGet, reads, 'unrelated changes keep the cache');
-  app.storage.openOnNewTab = false;
-  app.createTab({ id: 172, url: 'chrome://newtab/' });
-  await settle();
-  app.storage.openOnNewTab = true;
-  app.grantTabs(false);
-  app.createTab({ id: 173, url: 'chrome://newtab/' });
-  await settle();
-  app.grantTabs(true);
-  app.storage.connection = { site: 'https://moved.example' };
-  app.createTab({ id: 174, url: 'chrome://newtab/' });
-  await settle();
-  assert.deepEqual(app.updatedTabs.map(update => [update.id, update.url]), [[170, nav], [171, nav], [174, 'https://moved.example/']]);
+  assert.equal(localHttp.openedTabs[0].url, 'http://localhost:5173/');
 });
 
-test('a settings load that finishes after an invalidation never overwrites newer settings', async () => {
-  const app = newTabApp();
-  const gate = deferred();
-  app.hooks.storageGet = () => { app.hooks.storageGet = null; return gate.promise; };
-  app.createTab({ id: 180, url: 'chrome://newtab/' });
+test('startup config cache is invalidated by relevant storage and permission changes only', async () => {
+  const app = setup([{ id: 170, windowId: 1, url: 'https://a.example/' }], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
+  app.startup();
   await settle();
-  app.storage.openOnNewTab = false;
+  const reads = app.calls.navStorageGet;
+  app.emit('storage.onChanged', { theme: { newValue: 'dark' } }, 'local');
+  app.emit('storage.onChanged', { openOnStartup: { newValue: false } }, 'sync');
+  app.startup();
+  await settle();
+  assert.equal(app.calls.navStorageGet, reads, 'unrelated changes keep the cache');
+  app.storage.connection = { site: 'https://moved.example' };
+  app.startup();
+  await settle();
+  assert.equal(app.calls.navStorageGet, reads + 1);
+  assert.equal(app.openedTabs.at(-1).url, 'https://moved.example/');
+});
+
+test('a startup settings load that finishes after an invalidation never overwrites newer settings', async () => {
+  const app = setup([{ id: 180, windowId: 1, url: 'https://a.example/' }], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
+  const gate = deferred();
+  app.hooks.storageGet = keys => {
+    if (Array.isArray(keys) && keys.includes('openOnStartup')) { app.hooks.storageGet = null; return gate.promise; }
+  };
+  app.startup();
+  await settle();
+  app.storage.openOnStartup = false;
   gate.resolve();
   await settle();
-  app.createTab({ id: 181, url: 'chrome://newtab/' });
-  await settle();
-  assert.equal(app.updatedTabs.length, 0);
-  assert.equal(app.calls.storageGet, 2);
+  assert.equal(app.openedTabs.length, 0);
+  assert.equal(app.calls.navStorageGet, 2);
 });
 
-test('hot path: a cached config and window skip storage, permission and window IPCs', async () => {
-  const app = newTabApp();
-  app.createTab({ id: 190, url: 'chrome://newtab/' });
-  await settle();
-  assert.deepEqual([app.calls.storageGet, app.calls.permissionsContains, app.calls.windowsGet], [1, 1, 1]);
-  app.createTab({ id: 191, url: 'chrome://newtab/' });
-  app.createTab({ id: 192, url: 'chrome://newtab/' });
-  await settle();
-  assert.deepEqual([app.calls.storageGet, app.calls.permissionsContains, app.calls.windowsGet], [1, 1, 1]);
-  assert.equal(app.updatedTabs.length, 3);
+test('startup queries windows and config in parallel', async () => {
   const cold = setup([], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
   const order = [];
   cold.hooks.storageGet = async () => { order.push('storage'); await new Promise(resolve => setImmediate(resolve)); };

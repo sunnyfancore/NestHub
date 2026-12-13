@@ -65,10 +65,10 @@
   <section class="panel settings">
     <h2 class="panel-title">插件设置</h2>
     <label class="inline"><input id="openOnStartup" type="checkbox">启动浏览器时打开导航</label>
-    <label class="inline"><input id="openOnNewTab" type="checkbox">新标签页也打开导航</label>
+    <label class="inline"><input id="openOnNewTab" type="checkbox">新标签页自动打开导航</label>
     <small id="startupAddress">自动使用已连接的导航地址，无需重复填写。</small>
     <button id="openNavigation" type="button" class="secondary-button">立即打开导航</button>
-    <small>复用空白新标签页，不额外多开一页；首次开启需授权读取标签页地址。</small>
+    <small>新标签页直达导航，不拦截其他网页跳转且无需标签页权限；关闭后显示本地极简起始页。仅启动时打开需授权标签页权限。</small>
     <label class="inline"><input id="floating" type="checkbox">在网页上显示贴边收藏按钮</label>
     <small>拖动可调整位置；修改以上选项后统一保存，首次启用时合并请求权限。</small>
     <button id="saveStartup" type="button" class="primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>

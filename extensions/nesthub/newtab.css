@@ -1,0 +1,197 @@
+/* Zero-flash themed boot canvas + minimalist local fallback page when auto-redirect is paused, disconnected or unconfigured. */
+:root {
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --accent: #4353e8;
+  --accent-hover: #3544d4;
+  --on-accent: #ffffff;
+  --danger: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f141e;
+    --surface: #171e2c;
+    --border: #263147;
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #6878ff;
+    --accent-hover: #7c8bff;
+    --on-accent: #0f1424;
+    --danger: #f87171;
+  }
+}
+
+/* Match the 12 NestHub Portal boot backgrounds so switching to the remote site avoids jarring flashes. */
+:root[data-theme="ocean"] { --bg: #eef5fa; --accent: #176792; --accent-hover: #125275; }
+:root[data-theme="paper"] { --bg: #f4efe6; --surface: #fcfaf6; --border: #dfd6c7; --ink: #2c241b; --muted: #766654; --accent: #8a5a24; --accent-hover: #72491b; }
+:root[data-theme="sakura"] { --bg: #fff4f8; --surface: #fffafd; --border: #f3d7e4; --ink: #3c1e2e; --muted: #8c5c75; --accent: #b5306f; --accent-hover: #99255c; }
+:root[data-theme="lime"] { --bg: #f4f5ef; --accent: #c9f36b; --accent-hover: #b8e850; --on-accent: #1f2b14; }
+:root[data-theme="liquid"] { --bg: #eaf2f8; --accent: #2f6a99; --accent-hover: #255780; }
+:root[data-theme="directory"] { --bg: #f5f8fa; --accent: #1a5f8c; --accent-hover: #144d73; }
+:root[data-theme="workspace"] { --bg: #f2f4f8; --accent: #4b55c4; --accent-hover: #3d46ad; }
+:root[data-theme="launchpad"] { --bg: #f7f8f4; --accent: #3b6a4f; --accent-hover: #2f5740; }
+:root[data-theme="sunset"] { --bg: #fdf6f0; --surface: #fffbf7; --border: #eed8ca; --ink: #2e1d18; --muted: #856256; --accent: #c24523; --accent-hover: #a6381a; }
+
+:root[data-theme="neon"] { --bg: #0e0d18; --surface: #171526; --border: #2a2642; --ink: #f4f3ff; --muted: #9b95ba; --accent: #5ef2c8; --accent-hover: #42e5b7; --on-accent: #0b1613; }
+:root[data-theme="blackgold"] { --bg: #121212; --surface: #1b1916; --border: #332d23; --ink: #f6efe0; --muted: #a69a82; --accent: #d4b46c; --accent-hover: #e2c580; --on-accent: #1a150b; }
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="ocean"] { --bg: #0d1b27; --surface: #132736; --border: #213e54; --accent: #46b9df; --accent-hover: #64c7e8; --on-accent: #062033; }
+  :root[data-theme="paper"] { --bg: #1d1a16; --surface: #26221c; --border: #3c352b; --ink: #f3ece0; --muted: #a99d8b; --accent: #d8a667; --accent-hover: #e4b87d; --on-accent: #1f160a; }
+  :root[data-theme="sakura"] { --bg: #211823; --surface: #2b202e; --border: #443149; --ink: #fdeef6; --muted: #c29bb1; --accent: #f08cbe; --accent-hover: #f5a3cc; --on-accent: #2a101e; }
+  :root[data-theme="lime"] { --bg: #161b15; --surface: #1f261d; --border: #313d2e; }
+  :root[data-theme="liquid"] { --bg: #0f1a26; --surface: #172738; --border: #273f59; --accent: #7cc4ec; --accent-hover: #96d1f2; --on-accent: #071f33; }
+  :root[data-theme="directory"] { --bg: #121a21; --surface: #1a2630; --border: #2a3c4c; --accent: #6cb8e6; --accent-hover: #86c7ee; --on-accent: #081e2d; }
+  :root[data-theme="workspace"] { --bg: #12151f; --surface: #1a1f2e; --border: #2c334a; --accent: #7f8bff; --accent-hover: #959fff; --on-accent: #0f1324; }
+  :root[data-theme="launchpad"] { --bg: #121813; --surface: #1b241d; --border: #2d3c30; --accent: #8cc99f; --accent-hover: #a2d6b2; --on-accent: #0e2014; }
+  :root[data-theme="sunset"] { --bg: #191215; --surface: #251b1f; --border: #3d2c33; --ink: #fdf2eb; --muted: #c4a398; --accent: #f49b6c; --accent-hover: #f7ae86; --on-accent: #2b130b; }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  color: var(--ink);
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keep the canvas completely quiet while resolving storage so redirecting tabs never flash fallback UI. */
+html[data-state="loading"] body {
+  visibility: hidden;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: min(100%, 520px);
+}
+
+.clock-block {
+  text-align: center;
+  user-select: none;
+}
+
+.clock {
+  font-size: clamp(48px, 8vw, 68px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.date {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.status-card {
+  width: 100%;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px -18px rgb(0 0 0 / 0.22);
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.hint {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.hint.is-error {
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btn-primary {
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+}

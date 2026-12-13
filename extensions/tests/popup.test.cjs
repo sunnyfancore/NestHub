@@ -312,6 +312,18 @@ test('denied combined permissions leave saved settings untouched and allow retry
   assert.equal(app.element('saveStartup').disabled, false);
 });
 
+test('openOnNewTab alone saves without requesting tabs permission and stores only theme hint in localStorage', async () => {
+  const app = await setup(false, false, { openOnStartup: false, openOnNewTab: false, floatingEnabled: false, theme: 'sunset' }, false);
+  const store = new Map();
+  app.context.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  app.element('openOnNewTab').checked = true;
+  await app.element('saveStartup').handlers.click();
+  assert.equal(app.permissionRequests.length, 0);
+  assert.equal(app.storage.openOnNewTab, true);
+  assert.equal(app.storage.startupUrl, 'https://nest.example/');
+  assert.equal(store.get('nesthub.newtab'), undefined, 'URL is never mirrored into localStorage');
+});
+
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
 const autoConnection = { site: 'https://nest.example', token: 'auto-token', authMode: 'session', source: 'website', expiresAtUtc: '2030-01-01T00:00:00Z', tenantId: 'tenant-id', sessionVersion: 1 };
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" data-state="loading">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>新标签页 · NestHub</title>
+  <link rel="icon" type="image/png" href="icons/icon-32.png">
+  <script src="newtab.js"></script>
+  <link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+  <main class="shell" aria-live="polite">
+    <header class="clock-block">
+      <div id="clock" class="clock" aria-label="当前时间"></div>
+      <div id="date" class="date"></div>
+    </header>
+
+    <section class="status-card">
+      <div class="brand-row">
+        <img class="brand-icon" src="icons/icon-48.png" alt="">
+        <div>
+          <h1 id="heading" class="heading">NestHub 新标签页</h1>
+          <p id="hint" class="hint">正在读取导航配置…</p>
+        </div>
+      </div>
+      <div id="actions" class="actions" hidden>
+        <a id="openSite" class="btn btn-primary" href="#" hidden>前往我的导航</a>
+        <button id="enableRedirect" type="button" class="btn btn-secondary" hidden>恢复自动打开导航</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

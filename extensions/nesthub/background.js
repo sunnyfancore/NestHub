@@ -1,14 +1,16 @@
 const scriptId = 'nesthub-floating';
 const matches = ['http://*/*', 'https://*/*'];
 let floatingSync = Promise.resolve();
-function syncFloating() {
-  const task = floatingSync.catch(() => {}).then(syncFloatingNow);
+function syncFloating(overrideEnabled) {
+  const task = floatingSync.catch(() => {}).then(() => syncFloatingNow(overrideEnabled));
   floatingSync = task;
   return task;
 }
-async function syncFloatingNow() {
+async function syncFloatingNow(overrideEnabled) {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const { floatingEnabled } = await chrome.storage.local.get('floatingEnabled');
+  const floatingEnabled = typeof overrideEnabled === 'boolean'
+    ? overrideEnabled
+    : (await chrome.storage.local.get('floatingEnabled')).floatingEnabled;
   const allowed = await chrome.permissions.contains({ origins: matches });
   const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: [scriptId] });
   if (floatingEnabled && allowed) {
@@ -345,30 +347,12 @@ chrome.runtime.onInstalled.addListener(() => {
   syncFloating().catch(console.error);
   syncSiteScript().catch(console.error);
 });
-// Only real browser new-tab pages are taken over. about:blank alone is deliberately excluded: it is the
-// transient state of window.open(), OAuth/SSO popups, payment redirects and target="_blank" script tabs.
-const blankNewTabUrls = new Set([
-  'chrome://newtab/',
-  'chrome://newtab',
-  'chrome://new-tab-page/',
-  'chrome://new-tab-page',
-  'chrome://new-tab-page-third-party/',
-  'chrome://new-tab-page-third-party',
-  'chrome-search://local-ntp/local-ntp.html',
-  'edge://newtab/',
-  'edge://newtab',
-  'edge://new-tab-page-third-party/',
-  'edge://new-tab-page-third-party',
-  'about:newtab'
-]);
+// New-tab navigation is handled directly by chrome_url_overrides (newtab.html + newtab.js), so background.js
+// never listens to tabs.onCreated / tabs.onUpdated and can never hijack window.open(), OAuth or site redirects.
+// Only optional browser-startup navigation (for session-restore users) runs here on runtime.onStartup.
 const navSettingKeys = ['connection', 'site', 'startupUrl', 'openOnStartup', 'openOnNewTab'];
-const pendingTabTtl = 4000;
 const startupWaitTtl = 8000;
-const pendingNewTabs = new Map(); // tabId -> expiry for tabs created without any address yet
-const windowInfo = new Map(); // windowId -> { type, incognito }; both are immutable for a window's lifetime
-const tabFlights = new Map(); // per-tab lock shared by the startup and new-tab paths
-const redirectedTabs = new Set(); // a tab is taken over at most once
-let startupPending = null; // { windowId, expires }: one-shot wait when onStartup saw no usable window/tab yet
+let startupPending = null; // { expires }: one-shot wait when onStartup fired before the first normal window opened
 let startupFlight = null;
 let navCache = null;
 let navCacheFlight = null;
@@ -376,10 +360,8 @@ let navCacheVersion = 0;
 const now = () => Date.now();
 function navigationUrl(settings) {
   const address = settings.connection?.site || settings.site || settings.startupUrl;
-  if (!address) return null;
-  let url;
-  try { url = new URL(address); } catch { return null; }
-  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  const origin = secureOrigin(address);
+  return origin ? `${origin}/` : null;
 }
 function invalidateNavCache() {
   navCacheVersion += 1;
@@ -387,9 +369,8 @@ function invalidateNavCache() {
   navCacheFlight = null;
 }
 /**
- * Returns the normalized navigation config ({ openOnStartup, openOnNewTab, url, hasTabs }) from memory,
+ * Returns the normalized startup navigation config ({ openOnStartup, openOnNewTab, url, hasTabs }) from memory,
  * loading storage and the tabs permission in parallel on a miss. Secrets are never cached here.
- * A load that finishes after an invalidation is discarded and reloaded instead of overwriting newer state.
  */
 function loadNavConfig() {
   if (navCache) return Promise.resolve(navCache);
@@ -402,7 +383,7 @@ function loadNavConfig() {
     if (version !== navCacheVersion) return loadNavConfig();
     navCache = {
       openOnStartup: settings.openOnStartup === true,
-      openOnNewTab: settings.openOnNewTab === true,
+      openOnNewTab: settings.openOnNewTab !== false,
       url: navigationUrl(settings),
       hasTabs: hasTabs === true
     };
@@ -420,136 +401,71 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 });
 chrome.permissions.onAdded?.addListener(invalidateNavCache);
 chrome.permissions.onAdded?.addListener(() => { syncSiteScript().catch(console.error); });
-function isBlankNewTabUrl(raw) {
-  if (typeof raw !== 'string' || !raw) return false;
-  const normalized = raw.split(/[?#]/)[0].toLowerCase();
-  return blankNewTabUrls.has(normalized);
+function isExtensionNewTab(url) {
+  if (typeof url !== 'string' || !url) return false;
+  const newTabUrl = chrome.runtime.getURL('newtab.html');
+  return url === newTabUrl || url.startsWith(`${newTabUrl}?`) || url.startsWith(`${newTabUrl}#`);
 }
-/**
- * Strict snapshot check: not incognito, and the tab is genuinely opening a browser new-tab page.
- * Webpages (window.open, target="_blank", OAuth popups) can never navigate to chrome:// or edge:// newtab URLs,
- * so tabs with openerTabId (e.g. "New tab to the right" or tab-group "+") are still allowed when their target URL
- * is an explicit browser new-tab URL, while about:blank alone and any real URL are always rejected.
- */
-function isBlankNewTab(tab) {
+/** Strict check: the tab is exclusively the extension's newtab page (not navigating away to a real site). */
+function isPureExtensionNewTab(tab) {
   if (!tab || tab.id == null || tab.incognito) return false;
   const url = tab.url || '';
   const pending = tab.pendingUrl || '';
-  if (pending) return isBlankNewTabUrl(pending) && (!url || url === 'about:blank' || isBlankNewTabUrl(url));
-  return isBlankNewTabUrl(url);
+  if (pending) return isExtensionNewTab(pending) && (!url || url === 'about:blank' || isExtensionNewTab(url));
+  return isExtensionNewTab(url);
 }
-function rememberWindow(window) {
-  if (window?.id == null) return null;
-  const info = { type: window.type, incognito: window.incognito === true };
-  windowInfo.set(window.id, info);
-  return info;
-}
-async function isNormalWindow(windowId) {
-  if (windowId == null || windowId < 0) return false;
-  let info = windowInfo.get(windowId);
-  if (!info) info = rememberWindow(await chrome.windows.get(windowId).catch(() => null));
-  return info?.type === 'normal' && !info.incognito;
-}
-function startupWaiting(windowId) {
-  if (startupPending && now() > startupPending.expires) startupPending = null;
-  return Boolean(startupPending) && (startupPending.windowId == null || startupPending.windowId === windowId);
-}
-/**
- * Navigates a strictly blank new tab to the saved address, at most once per tab.
- * `startup` allows the redirect when only openOnStartup is enabled (browser startup reuse).
- * Calls for the same tab are serialized so the startup and new-tab paths never race each other.
- */
-function redirectBlankTab(tab, startup = false) {
-  if (!isBlankNewTab(tab) || redirectedTabs.has(tab.id)) return Promise.resolve(false);
-  const previous = tabFlights.get(tab.id) || Promise.resolve(false);
-  const task = previous.catch(() => false).then(() => redirectedTabs.has(tab.id) ? false : attemptRedirect(tab, startup));
-  tabFlights.set(tab.id, task);
-  task.catch(() => {}).finally(() => { if (tabFlights.get(tab.id) === task) tabFlights.delete(tab.id); });
-  return task;
-}
-async function attemptRedirect(tab, startup) {
-  const [config, normal] = await Promise.all([loadNavConfig(), isNormalWindow(tab.windowId)]);
-  if (!normal || !config.url || !config.hasTabs) return false;
-  if (!config.openOnNewTab && !(config.openOnStartup && (startup || startupWaiting(tab.windowId)))) return false;
-  // Re-verify right before navigating: the tab may have closed, started loading a real page, or moved meanwhile.
-  const current = chrome.tabs.get ? await chrome.tabs.get(tab.id).catch(() => null) : tab;
-  if (!isBlankNewTab(current) || current.windowId !== tab.windowId || redirectedTabs.has(tab.id)) return false;
-  redirectedTabs.add(tab.id);
-  // No `active: true`: background tabs stay in the background and focus is never stolen.
-  await chrome.tabs.update(tab.id, { url: config.url });
-  if (startupWaiting(tab.windowId)) startupPending = null;
-  return true;
-}
-/** Handles the first known address of a new tab: redirect a blank new tab, otherwise abandon it for good. */
-function handleTabAddress(tab) {
-  if (isBlankNewTab(tab)) return redirectBlankTab(tab);
-  // A real page (or about:blank / opened-by-page tab) showed up first: the browser was not started blank.
-  if (startupWaiting(tab.windowId)) startupPending = null;
-  return Promise.resolve(false);
-}
-function openStartupPage() {
-  if (!startupFlight) startupFlight = runStartupPage().finally(() => { startupFlight = null; });
+function openStartupPage(retried = false) {
+  if (!startupFlight) startupFlight = runStartupPage(retried).finally(() => { startupFlight = null; });
   return startupFlight;
 }
-async function runStartupPage() {
+async function runStartupPage(retried = false) {
   const [config, windows] = await Promise.all([
     loadNavConfig(),
     chrome.windows.getAll({ windowTypes: ['normal'], populate: true })
   ]);
-  windows.forEach(rememberWindow);
-  if (!config.openOnStartup || !config.url || !config.hasTabs) return;
+  if (!config.openOnStartup || !config.url || !config.hasTabs) {
+    startupPending = null;
+    return;
+  }
   const candidates = windows.filter(window => window.type === 'normal' && !window.incognito);
   const tabsOf = window => window.tabs || [];
-  if (candidates.some(window => tabsOf(window).some(tab => tab.url === config.url || tab.pendingUrl === config.url))) {
+  const hasNavOrNewTab = tab => {
+    const urls = [tab.url, tab.pendingUrl].filter(Boolean);
+    return urls.some(url => url === config.url) || (config.openOnNewTab && isPureExtensionNewTab(tab));
+  };
+  if (candidates.some(window => tabsOf(window).some(hasNavOrNewTab))) {
     startupPending = null;
     return;
   }
   const target = candidates.find(window => window.focused) || candidates[0];
-  if (!target || !tabsOf(target).length) {
-    startupPending = { windowId: target?.id ?? null, expires: now() + startupWaitTtl };
+  if (!target) {
+    startupPending = { expires: now() + startupWaitTtl };
     return;
+  }
+  const targetTabs = tabsOf(target);
+  if (!targetTabs.length && !retried && typeof setTimeout === 'function') {
+    // Window exists at onStartup before Chrome finishes populating its tabs; re-check once after a short beat.
+    await new Promise(resolve => setTimeout(resolve, 150));
+    return runStartupPage(true);
   }
   startupPending = null;
-  const blanks = tabsOf(target).filter(isBlankNewTab);
-  const blank = blanks.find(tab => tab.active) || blanks[0];
-  if (blank) { await redirectBlankTab(blank, true); return; }
-  // Session-restored pages stay untouched; add a single navigation tab next to them.
-  await chrome.tabs.create({ url: config.url, windowId: target.id });
+  const blank = targetTabs.find(isPureExtensionNewTab);
+  if (blank?.id != null) {
+    const current = chrome.tabs.get ? await chrome.tabs.get(blank.id).catch(() => null) : blank;
+    if (isPureExtensionNewTab(current) && current.windowId === target.id) {
+      await chrome.tabs.update(blank.id, { url: config.url });
+      return;
+    }
+  }
+  // Session-restored pages stay untouched and keep keyboard focus.
+  await chrome.tabs.create({ url: config.url, windowId: target.id, ...(targetTabs.length ? { active: false } : {}) });
 }
 chrome.windows.onCreated?.addListener(window => {
-  rememberWindow(window);
-  // Never opens pages by itself: it only binds a pending startup wait to the first normal window.
-  if (window?.type !== 'normal' || window.incognito || !startupWaiting(window.id)) return;
-  if (startupPending.windowId == null) startupPending.windowId = window.id;
-});
-chrome.windows.onRemoved?.addListener(id => {
-  windowInfo.delete(id);
-  if (startupPending?.windowId === id) startupPending = null;
-});
-chrome.tabs.onCreated?.addListener(tab => {
-  if (tab?.id == null) return;
-  if (tab.url || tab.pendingUrl) { handleTabAddress(tab).catch(console.error); return; }
-  if (tab.incognito) return;
-  const time = now();
-  for (const [id, expires] of pendingNewTabs) if (time > expires) pendingNewTabs.delete(id);
-  pendingNewTabs.set(tab.id, time + pendingTabTtl);
-});
-chrome.tabs.onUpdated?.addListener((tabId, change, tab) => {
-  // Existing tabs are never taken over; only tabs created without an address are inspected, once.
-  const expires = pendingNewTabs.get(tabId);
-  if (expires == null) return;
-  const snapshot = { ...tab, id: tabId, url: change?.url || tab?.url };
-  if (!snapshot.url && !snapshot.pendingUrl) {
-    if (now() > expires) pendingNewTabs.delete(tabId);
-    return;
-  }
-  pendingNewTabs.delete(tabId);
-  if (now() > expires) return;
-  handleTabAddress(snapshot).catch(console.error);
-});
-chrome.tabs.onRemoved?.addListener(id => {
-  pendingNewTabs.delete(id);
-  redirectedTabs.delete(id);
+  // Never opens pages on ordinary new windows: only completes a pending runtime.onStartup wait once.
+  if (window?.type !== 'normal' || window.incognito || !startupPending) return;
+  if (now() > startupPending.expires) { startupPending = null; return; }
+  startupPending = null;
+  openStartupPage().catch(console.error);
 });
 chrome.runtime.onStartup.addListener(() => {
   syncFloating().catch(console.error);
@@ -643,23 +559,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'settings-save') {
       const value = message.settings;
       if (!value || ['openOnStartup', 'openOnNewTab', 'floatingEnabled'].some(key => typeof value[key] !== 'boolean') || typeof value.startupUrl !== 'string') throw new Error('无效设置');
-      if ((value.openOnStartup || value.openOnNewTab) && !navigationUrl({ startupUrl: value.startupUrl })) throw new Error('请先连接有效的导航站点。');
-      if ((value.openOnStartup || value.openOnNewTab) && !await chrome.permissions.contains({ permissions: ['tabs'] })) throw new Error('缺少标签页权限，设置未保存。');
+      const normalizedUrl = value.startupUrl ? navigationUrl({ startupUrl: value.startupUrl }) : '';
+      if ((value.openOnStartup || value.openOnNewTab) && !normalizedUrl) throw new Error('请先连接有效的导航站点。');
+      if (value.openOnStartup && !await chrome.permissions.contains({ permissions: ['tabs'] })) throw new Error('缺少标签页权限，设置未保存。');
       if (value.floatingEnabled && !await chrome.permissions.contains({ origins: matches })) throw new Error('缺少网页访问权限，设置未保存。');
-      nextSettings = { openOnStartup: value.openOnStartup, openOnNewTab: value.openOnNewTab, startupUrl: value.startupUrl, floatingEnabled: value.floatingEnabled };
+      nextSettings = { openOnStartup: value.openOnStartup, openOnNewTab: value.openOnNewTab, startupUrl: normalizedUrl || '', floatingEnabled: value.floatingEnabled };
     } else {
-    if (typeof message.enabled !== 'boolean') throw new Error('无效设置');
+      if (typeof message.enabled !== 'boolean') throw new Error('无效设置');
       nextSettings = { floatingEnabled: message.enabled };
     }
-    const previous = { ...await chrome.storage.local.get(Object.keys(nextSettings)) };
-    await chrome.storage.local.set(nextSettings);
-    invalidateNavCache();
-    let enabled;
-    try { enabled = await syncFloating(); }
-    catch (error) {
-      const absent = Object.keys(nextSettings).filter(key => !(key in previous));
-      await chrome.storage.local.set(previous);
-      if (absent.length) await chrome.storage.local.remove(absent);
+    // Apply content script registration BEFORE committing storage so a registration failure never leaves dirty settings.
+    const enabled = await syncFloating(nextSettings.floatingEnabled);
+    try {
+      await chrome.storage.local.set(nextSettings);
+      invalidateNavCache();
+    } catch (error) {
       await syncFloating().catch(() => {});
       throw error;
     }
