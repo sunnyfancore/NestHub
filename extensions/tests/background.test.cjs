@@ -298,13 +298,18 @@ test('registration failure rolls back all combined settings', async () => {
   assert.equal(app.storage.startupUrl, 'https://old.example/');
 });
 
-test('all four blank new-tab URLs are taken over via url or pendingUrl, without forcing focus', async () => {
+test('browser new-tab URLs (including third-party NTP and transient about:blank) are taken over without forcing focus', async () => {
   const app = newTabApp();
-  const blanks = ['chrome://newtab/', 'chrome://new-tab-page/', 'edge://newtab/', 'about:newtab'];
+  const blanks = ['chrome://newtab/', 'chrome://new-tab-page/', 'chrome://new-tab-page-third-party/', 'edge://newtab/', 'edge://new-tab-page-third-party/', 'about:newtab'];
   blanks.forEach((url, index) => app.createTab({ id: 10 + index, url }));
   blanks.forEach((pendingUrl, index) => app.createTab({ id: 20 + index, url: '', pendingUrl, active: false }));
+  app.createTab({ id: 30, url: 'about:blank', pendingUrl: 'chrome://newtab/' });
+  app.createTab({ id: 31, url: 'chrome://newtab' });
   await settle();
-  assert.deepEqual(app.updatedTabs.map(update => update.id).sort(), [10, 11, 12, 13, 20, 21, 22, 23]);
+  assert.deepEqual(
+    app.updatedTabs.map(update => update.id).sort((a, b) => a - b),
+    [10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 30, 31]
+  );
   assert.ok(app.updatedTabs.every(update => update.url === nav && !('active' in update)));
 });
 
@@ -322,15 +327,21 @@ test('about:blank, window.open and OAuth popup redirects are never taken over', 
   assert.equal(app.updatedTabs.length, 0);
 });
 
-test('tabs opened by another tab are rejected, including openerTabId 0', async () => {
+test('tabs with openerTabId redirect only for explicit browser new-tab pages, never for webpage popups', async () => {
   const app = newTabApp();
+  // "New tab to the right" / tab-group "+" have openerTabId with an explicit browser NTP URL.
   app.createTab({ id: 50, url: 'chrome://newtab/', openerTabId: 0 });
-  app.createTab({ id: 51, url: 'chrome://newtab/', openerTabId: 9 });
+  app.createTab({ id: 51, pendingUrl: 'chrome://newtab/', openerTabId: 9 });
   app.createTab({ id: 52, openerTabId: 0 });
   app.updateTab(52, { url: 'chrome://newtab/' });
-  app.createTab({ id: 53, pendingUrl: 'about:newtab', openerTabId: 3 });
+  // Webpage window.open / OAuth popups carry about:blank or http(s) URLs and must never be taken over.
+  app.createTab({ id: 53, url: 'about:blank', openerTabId: 3 });
+  app.createTab({ id: 54, pendingUrl: 'https://accounts.example/oauth', openerTabId: 3 });
+  app.createTab({ id: 55, openerTabId: 3 });
+  app.updateTab(55, { url: 'about:blank' });
+  app.updateTab(55, { url: 'https://pay.example/checkout' });
   await settle();
-  assert.equal(app.updatedTabs.length, 0);
+  assert.deepEqual(app.updatedTabs.map(update => update.id).sort((a, b) => a - b), [50, 51, 52]);
 });
 
 test('popup, app, devtools and incognito windows or tabs are rejected', async () => {
@@ -390,13 +401,13 @@ test('existing tabs navigating to a new-tab page are never taken over', async ()
   assert.equal(app.updatedTabs.length, 0);
 });
 
-test('a tab that starts navigating, closes or gains an opener while settings load is left alone', async () => {
+test('a tab that starts navigating, closes or turns into about:blank while settings load is left alone', async () => {
   const app = newTabApp();
   app.hooks.tabsGet = async id => {
     const tab = app.tabs.find(tab => tab.id === id);
     if (id === 110) tab.pendingUrl = 'https://typed.example/';
     if (id === 111) app.removeTab(111);
-    if (id === 112) tab.openerTabId = 4;
+    if (id === 112) tab.url = 'https://redirected.example/';
     if (id === 113) tab.url = 'about:blank';
   };
   for (const id of [110, 111, 112, 113]) app.createTab({ id, url: 'chrome://newtab/' });

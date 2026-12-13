@@ -345,9 +345,22 @@ chrome.runtime.onInstalled.addListener(() => {
   syncFloating().catch(console.error);
   syncSiteScript().catch(console.error);
 });
-// Only real browser new-tab pages are taken over. about:blank is deliberately excluded: it is the transient
-// state of window.open(), OAuth/SSO popups, payment redirects and target="_blank" script tabs.
-const blankNewTabUrls = new Set(['chrome://newtab/', 'chrome://new-tab-page/', 'edge://newtab/', 'about:newtab']);
+// Only real browser new-tab pages are taken over. about:blank alone is deliberately excluded: it is the
+// transient state of window.open(), OAuth/SSO popups, payment redirects and target="_blank" script tabs.
+const blankNewTabUrls = new Set([
+  'chrome://newtab/',
+  'chrome://newtab',
+  'chrome://new-tab-page/',
+  'chrome://new-tab-page',
+  'chrome://new-tab-page-third-party/',
+  'chrome://new-tab-page-third-party',
+  'chrome-search://local-ntp/local-ntp.html',
+  'edge://newtab/',
+  'edge://newtab',
+  'edge://new-tab-page-third-party/',
+  'edge://new-tab-page-third-party',
+  'about:newtab'
+]);
 const navSettingKeys = ['connection', 'site', 'startupUrl', 'openOnStartup', 'openOnNewTab'];
 const pendingTabTtl = 4000;
 const startupWaitTtl = 8000;
@@ -407,11 +420,23 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 });
 chrome.permissions.onAdded?.addListener(invalidateNavCache);
 chrome.permissions.onAdded?.addListener(() => { syncSiteScript().catch(console.error); });
-/** Strict snapshot check: no opener, not incognito, and every non-empty url/pendingUrl is a blank new-tab page. */
+function isBlankNewTabUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return false;
+  const normalized = raw.split(/[?#]/)[0].toLowerCase();
+  return blankNewTabUrls.has(normalized);
+}
+/**
+ * Strict snapshot check: not incognito, and the tab is genuinely opening a browser new-tab page.
+ * Webpages (window.open, target="_blank", OAuth popups) can never navigate to chrome:// or edge:// newtab URLs,
+ * so tabs with openerTabId (e.g. "New tab to the right" or tab-group "+") are still allowed when their target URL
+ * is an explicit browser new-tab URL, while about:blank alone and any real URL are always rejected.
+ */
 function isBlankNewTab(tab) {
-  if (!tab || tab.id == null || tab.incognito || tab.openerTabId != null) return false;
-  const urls = [tab.url, tab.pendingUrl].filter(Boolean);
-  return urls.length > 0 && urls.every(url => blankNewTabUrls.has(url));
+  if (!tab || tab.id == null || tab.incognito) return false;
+  const url = tab.url || '';
+  const pending = tab.pendingUrl || '';
+  if (pending) return isBlankNewTabUrl(pending) && (!url || url === 'about:blank' || isBlankNewTabUrl(url));
+  return isBlankNewTabUrl(url);
 }
 function rememberWindow(window) {
   if (window?.id == null) return null;
@@ -504,7 +529,7 @@ chrome.windows.onRemoved?.addListener(id => {
 chrome.tabs.onCreated?.addListener(tab => {
   if (tab?.id == null) return;
   if (tab.url || tab.pendingUrl) { handleTabAddress(tab).catch(console.error); return; }
-  if (tab.openerTabId != null || tab.incognito) return;
+  if (tab.incognito) return;
   const time = now();
   for (const [id, expires] of pendingNewTabs) if (time > expires) pendingNewTabs.delete(id);
   pendingNewTabs.set(tab.id, time + pendingTabTtl);
@@ -628,6 +653,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const previous = { ...await chrome.storage.local.get(Object.keys(nextSettings)) };
     await chrome.storage.local.set(nextSettings);
+    invalidateNavCache();
     let enabled;
     try { enabled = await syncFloating(); }
     catch (error) {
