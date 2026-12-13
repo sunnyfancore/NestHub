@@ -12,8 +12,8 @@
     --nh-search-height: 56px;
     --nh-search-radius: 999px;
     --nh-grid-template: repeat(6, minmax(0, 1fr));
-    --nh-grid-gap: 20px 14px;
-    --nh-card-pad: 12px 6px 10px;
+    --nh-grid-gap: 14px 12px;
+    --nh-card-pad: 10px 6px 8px;
     --nh-card-min-height: 0px;
     --nh-icon-box: 58px;
     --nh-icon-img: 32px;
@@ -150,8 +150,8 @@
 
   /* ── Clock, greeting and frosted pill search ── */
   .navigation-dock .portal-content {
-    gap: 28px;
-    padding-top: clamp(24px, 7vh, 72px);
+    gap: 22px;
+    padding-top: clamp(16px, 3.8vh, 40px);
     padding-bottom: var(--nh-dock-clearance);
   }
 
@@ -221,7 +221,7 @@
   /* ── App-icon stage ── */
   .navigation-dock .portal-dock-stage {
     display: grid;
-    gap: 34px;
+    gap: 22px;
     width: 100%;
     max-width: 960px;
     min-width: 0;
@@ -245,8 +245,8 @@
   .navigation-dock .portal-section__head {
     flex-direction: column;
     justify-content: center;
-    gap: 12px;
-    margin-bottom: 22px;
+    gap: 10px;
+    margin-bottom: 16px;
     padding-bottom: 0;
     border-bottom: 0;
   }
@@ -469,14 +469,14 @@
     overflow: hidden;
     border: 1px solid var(--nh-glass-border, var(--nh-border));
     border-radius: 24px;
-    background: var(--nh-glass-bg, var(--nh-surface-raised));
+    background: color-mix(in srgb, var(--nh-surface-raised) 86%, transparent);
     box-shadow:
       var(--nh-glass-highlight, none),
-      0 20px 44px -18px rgb(0 0 0 / 0.45),
-      0 2px 8px rgb(0 0 0 / 0.08);
+      0 20px 44px -14px rgb(0 0 0 / 0.45),
+      0 2px 10px rgb(0 0 0 / 0.12);
     transform: translateX(-50%);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
-    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(22px) saturate(1.8);
+    backdrop-filter: blur(22px) saturate(1.8);
   }
 
   .portal-category-dock__inner {
