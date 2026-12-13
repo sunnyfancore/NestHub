@@ -1,60 +1,63 @@
-/* paper · 纸笺: leather-bound index, serif headings, ruled sheets and warm light. */
+/*
+ * paper · 纸笺 · 温润书卷 (topbar): warm editorial top bar, serif typography, double-ruled
+ * chapter headings, crisp paper cards and gentle sepia shadows.
+ */
 @layer nh.theme {
   :root[data-portal-theme="paper"] {
+    --nh-header-height: 64px;
     --nh-grid-gap: 12px;
     --nh-icon-radius: 6px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
-  :root[data-portal-theme="paper"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 2px;
-    background: var(--nh-sidebar-active-text);
-    color: #2a2118;
-    font-family: var(--nh-font-display);
-  }
-
-  :root[data-portal-theme="paper"] .portal-sidebar__link {
-    border-radius: 2px;
-    border-bottom-color: color-mix(in srgb, var(--nh-sidebar-text) 10%, transparent);
-  }
-
-  :root[data-portal-theme="paper"] .portal-sidebar__link-text {
-    font-family: var(--nh-font-display);
-    letter-spacing: 0.04em;
-  }
-
-  :root[data-portal-theme="paper"] .portal-sidebar__link::before {
-    display: none;
-  }
-
-  :root[data-portal-theme="paper"] .portal-sidebar__link.is-active {
-    box-shadow: inset 3px 0 0 var(--nh-sidebar-active-text);
-  }
-
   :root[data-portal-theme="paper"] .portal-page {
-    --nh-search-radius: 8px;
+    --nh-search-radius: 10px;
+    --nh-card-radius-topbar: 8px;
+  }
+
+  :root[data-portal-theme="paper"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 4px;
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    font-family: var(--nh-font-display);
+    box-shadow: none;
+  }
+
+  :root[data-portal-theme="paper"] .portal-topbar {
+    border-bottom-color: var(--nh-border);
+    background: color-mix(in srgb, #f4efe6 84%, transparent);
+  }
+
+  html.dark:root[data-portal-theme="paper"] .portal-topbar {
+    background: color-mix(in srgb, #1d1a16 86%, transparent);
+  }
+
+  :root[data-portal-theme="paper"] .portal-top-pills {
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+  }
+
+  :root[data-portal-theme="paper"] .portal-top-pill {
+    border-radius: 6px;
+    font-family: var(--nh-font-display);
+    letter-spacing: 0.02em;
+  }
+
+  :root[data-portal-theme="paper"] .portal-hero__eyebrow {
+    font-family: var(--nh-font-display);
   }
 
   :root[data-portal-theme="paper"] .portal-search-shell {
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent), 0 10px 24px -16px rgb(60 40 20 / 0.35);
+    border-color: var(--nh-border-strong);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent), 0 12px 26px -18px rgb(60 40 20 / 0.35);
   }
 
-  :root[data-portal-theme="paper"] .portal-section {
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--nh-border-strong) 60%, transparent);
-  }
-
-  :root[data-portal-theme="paper"] .portal-section__head {
-    padding-bottom: 12px;
-    border-bottom: 3px double var(--nh-border-strong);
-  }
-
-  /* Ledger rule replaces the accent bar. */
-  :root[data-portal-theme="paper"] .portal-section__title::before {
-    display: none;
+  html.dark:root[data-portal-theme="paper"] .portal-search-shell {
+    box-shadow: 0 12px 28px -18px rgb(0 0 0 / 0.65);
   }
 
   :root[data-portal-theme="paper"] :is(.portal-tool-btn, .portal-search-submit) {
-    border-radius: 4px;
+    border-radius: 6px;
   }
 
   :root[data-portal-theme="paper"] .portal-engine-tab {
@@ -68,12 +71,24 @@
     background: transparent;
   }
 
+  :root[data-portal-theme="paper"] .portal-pin-tile {
+    border-radius: 10px;
+    background: var(--nh-card);
+  }
+
+  /* Editorial double rule beneath each chapter heading. */
+  :root[data-portal-theme="paper"] .portal-section__head {
+    padding-bottom: 10px;
+    border-bottom: 3px double var(--nh-border-strong);
+  }
+
   :root[data-portal-theme="paper"] .portal-section__icon {
     border-radius: 4px;
     background: var(--nh-surface-sunken);
   }
 
   :root[data-portal-theme="paper"] .portal-section__title h2 {
+    font-family: var(--nh-font-display);
     font-size: 18px;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -97,8 +112,12 @@
     box-shadow: none;
   }
 
-  :root[data-portal-theme="paper"] .portal-card__icon {
+  :root[data-portal-theme="paper"] :is(.portal-card__icon, .portal-pin-tile__icon) {
     background: var(--nh-surface-sunken);
+  }
+
+  :root[data-portal-theme="paper"] .portal-card {
+    background: var(--nh-card);
   }
 
   :root[data-portal-theme="paper"] .portal-card__copy p {
@@ -106,18 +125,34 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="paper"] .portal-card:hover {
-      box-shadow: 0 6px 16px -10px rgb(60 40 20 / 0.45);
-      transform: translateY(-1px);
+    :root[data-portal-theme="paper"] :is(.portal-card, .portal-pin-tile):hover {
+      border-color: var(--nh-border-strong);
+      background: var(--nh-card-hover);
+      box-shadow: 0 8px 18px -12px rgb(60 40 20 / 0.42);
+      transform: translateY(-2px);
+    }
+
+    html.dark:root[data-portal-theme="paper"] :is(.portal-card, .portal-pin-tile):hover {
+      box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.65);
     }
   }
 
-  :root[data-portal-theme="paper"] .theme-particles__glyph {
-    font-size: calc(var(--particle-size, 12px) * 1.6);
+  /* Drawer (<= 1160px) */
+  :root[data-portal-theme="paper"] .portal-sidebar__link {
+    border-radius: 2px;
+    border-bottom-color: color-mix(in srgb, var(--nh-sidebar-text) 10%, transparent);
   }
 
-  :root[data-portal-theme="paper"] .theme-ambient span {
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--nh-accent-2) 20%, transparent), transparent);
-    animation-duration: 22s;
+  :root[data-portal-theme="paper"] .portal-sidebar__link-text {
+    font-family: var(--nh-font-display);
+    letter-spacing: 0.04em;
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link::before {
+    display: none;
+  }
+
+  :root[data-portal-theme="paper"] .portal-sidebar__link.is-active {
+    box-shadow: inset 3px 0 0 var(--nh-sidebar-active-text);
   }
 }

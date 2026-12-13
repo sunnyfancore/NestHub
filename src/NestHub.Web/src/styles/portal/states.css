@@ -32,6 +32,10 @@
     .portal-card:hover,
     .portal-card:active,
     .portal-card:hover .portal-card__icon,
+    .portal-pin-tile:hover,
+    .portal-pin-tile:active,
+    .portal-pin-tile:hover .portal-pin-tile__icon,
+    .portal-pin-chip:active,
     .portal-icon-btn:active,
     .portal-btn:active {
       transform: none;

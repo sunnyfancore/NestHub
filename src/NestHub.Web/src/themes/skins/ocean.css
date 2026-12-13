@@ -1,18 +1,97 @@
-/* ocean · 海洋: deep-navy navigation, pill controls, tide light and rising bubbles. */
+/*
+ * ocean · 海洋 · 蔚蓝顶栏 (topbar): coastal light over an open translucent sticky bar,
+ * circular brand/section marks, pill controls, tide-underlined headings and rising bubbles.
+ */
 @layer nh.theme {
   :root[data-portal-theme="ocean"] {
+    --nh-header-height: 64px;
     --nh-icon-box: 40px;
     --nh-icon-img: 24px;
     --nh-icon-radius: 12px;
-    --nh-search-radius: 28px;
+    --nh-search-radius: 999px;
     --nh-particle-color: var(--nh-accent-2);
   }
 
-  :root[data-portal-theme="ocean"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+  :root[data-portal-theme="ocean"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
     border-radius: 50%;
-    background: linear-gradient(140deg, color-mix(in srgb, var(--nh-accent) 75%, var(--nh-accent-2)), var(--nh-accent));
+    background: linear-gradient(140deg, color-mix(in srgb, var(--nh-accent) 70%, var(--nh-accent-2)), var(--nh-accent));
   }
 
+  :root[data-portal-theme="ocean"] .portal-topbar {
+    background: color-mix(in srgb, #eef5fa 76%, transparent);
+  }
+
+  html.dark:root[data-portal-theme="ocean"] .portal-topbar {
+    background: color-mix(in srgb, #0d1b27 78%, transparent);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-top-pill.is-active {
+    box-shadow:
+      0 1px 2px rgb(16 42 63 / 0.08),
+      0 4px 12px -4px rgb(23 103 146 / 0.24),
+      0 0 0 1px rgb(23 103 146 / 0.14);
+  }
+
+  html.dark:root[data-portal-theme="ocean"] .portal-top-pill.is-active {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(124 196 236 / 0.24);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-search-shell {
+    border-color: rgb(23 103 146 / 0.14);
+    box-shadow:
+      0 1px 2px rgb(16 42 63 / 0.04),
+      0 14px 34px -16px rgb(42 163 201 / 0.34),
+      0 26px 56px -34px rgb(23 103 146 / 0.24);
+  }
+
+  html.dark:root[data-portal-theme="ocean"] .portal-search-shell {
+    border-color: var(--nh-border);
+    box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.72), 0 0 0 1px rgb(124 196 236 / 0.08);
+  }
+
+  :root[data-portal-theme="ocean"] .portal-search-submit {
+    background: linear-gradient(135deg, var(--nh-accent-2), var(--nh-accent) 62%, var(--nh-accent-hover));
+  }
+
+  html.dark:root[data-portal-theme="ocean"] .portal-search-submit {
+    background: var(--nh-accent);
+  }
+
+  :root[data-portal-theme="ocean"] :is(.portal-search-submit, .portal-tool-btn, .portal-child-tabs, .portal-child-tab) {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  /* Heading carries its own tide underline instead of the accent bar. */
+  :root[data-portal-theme="ocean"] .portal-section__title h2 {
+    padding-bottom: 4px;
+    background: linear-gradient(90deg, var(--nh-accent-2), var(--nh-accent)) no-repeat 0 100% / 28px 3px;
+  }
+
+  :root[data-portal-theme="ocean"] .portal-section__icon {
+    border-radius: 50%;
+  }
+
+  :root[data-portal-theme="ocean"] :is(.portal-card, .portal-pin-tile) {
+    background: rgb(255 255 255 / 0.88);
+  }
+
+  html.dark:root[data-portal-theme="ocean"] :is(.portal-card, .portal-pin-tile) {
+    background: rgb(22 42 56 / 0.84);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="ocean"] :is(.portal-card, .portal-pin-tile):hover {
+      border-color: color-mix(in srgb, var(--nh-accent-2) 48%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow: 0 12px 26px -12px color-mix(in srgb, var(--nh-accent) 26%, transparent);
+    }
+
+    html.dark:root[data-portal-theme="ocean"] :is(.portal-card, .portal-pin-tile):hover {
+      box-shadow: 0 16px 32px -14px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(124 196 236 / 0.22);
+    }
+  }
+
+  /* Drawer (<= 1160px) */
   :root[data-portal-theme="ocean"] .portal-sidebar__link {
     border-radius: var(--nh-radius-pill);
   }
@@ -33,35 +112,6 @@
 
   :root[data-portal-theme="ocean"] .portal-sidebar__child-link {
     border-radius: var(--nh-radius-pill);
-  }
-
-  :root[data-portal-theme="ocean"] :is(.portal-search-submit, .portal-tool-btn) {
-    border-radius: var(--nh-radius-pill);
-  }
-
-  /* Heading carries its own tide underline instead of the accent bar. */
-  :root[data-portal-theme="ocean"] .portal-section__title::before {
-    display: none;
-  }
-
-  :root[data-portal-theme="ocean"] .portal-section__title h2 {
-    padding-bottom: 4px;
-    background: linear-gradient(90deg, var(--nh-accent-2), var(--nh-accent)) no-repeat 0 100% / 28px 3px;
-  }
-
-  :root[data-portal-theme="ocean"] :is(.portal-child-tabs, .portal-child-tab) {
-    border-radius: var(--nh-radius-pill);
-  }
-
-  :root[data-portal-theme="ocean"] .portal-section__icon {
-    border-radius: 50%;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="ocean"] .portal-card:hover {
-      box-shadow: 0 10px 24px color-mix(in srgb, var(--nh-accent) 14%, transparent);
-      transform: translateY(-3px);
-    }
   }
 
   /* Bubbles rise and sway instead of falling. */

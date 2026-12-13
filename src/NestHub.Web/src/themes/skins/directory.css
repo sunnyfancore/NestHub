@@ -1,113 +1,46 @@
 /*
- * directory · 网址簿: dense classic link directory. Each category is a compact ruled panel and
- * links inside are text-first rows (no nested card boxes) on its own auto-fill grid.
+ * directory · 网址簿 · 极简目录 (workspace): crisp editorial link directory built on the
+ * borderless workspace shell. Sharp 6px geometry, two-tone accent heading underline and
+ * scannable link titles across card, tile and list modes.
  */
 @layer nh.theme {
   :root[data-portal-theme="directory"] {
-    --nh-sidebar-width: 208px;
-    --nh-content-max: 1440px;
-    --nh-content-pad: 24px;
-    --nh-grid-min: 156px;
-    --nh-grid-gap: 2px 14px;
-    --nh-card-pad: 7px 8px;
-    --nh-card-min-height: 38px;
-    --nh-icon-box: 22px;
-    --nh-icon-img: 16px;
-    --nh-icon-radius: 5px;
+    --nh-header-height: 56px;
   }
 
-  /* Compact panels and a dense grid; declared on .portal-page so they beat the responsive tokens. */
-  :root[data-portal-theme="directory"] .portal-page {
-    --nh-section-pad: 16px 18px 14px;
-    --nh-grid-template: repeat(auto-fill, minmax(min(var(--nh-grid-min), 100%), 1fr));
+  :root[data-portal-theme="directory"] .portal-page.navigation-workspace {
     --nh-search-radius: 8px;
+    --nh-radius-card: 8px;
   }
 
-  @media (max-width: 760px) {
-    :root[data-portal-theme="directory"] .portal-page {
-      --nh-section-pad: 12px 12px 10px;
-      --nh-grid-template: repeat(2, minmax(0, 1fr));
-      --nh-card-pad: 9px 8px;
-      --nh-card-min-height: 42px;
-      --nh-icon-box: 22px;
-      --nh-icon-img: 16px;
-    }
-  }
-
-  :root[data-portal-theme="directory"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 4px;
+  :root[data-portal-theme="directory"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 6px;
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
     box-shadow: none;
   }
 
-  :root[data-portal-theme="directory"] .portal-sidebar__link {
-    min-height: 38px;
-    margin-bottom: 1px;
-    border-radius: 3px;
+  :root[data-portal-theme="directory"] :is(.portal-search-submit, .portal-tool-btn, .portal-engine-tab, .portal-sidebar__link, .portal-view-switch) {
+    border-radius: 6px;
   }
 
-  :root[data-portal-theme="directory"] .portal-sidebar__link-icon {
-    width: 20px;
-    font-size: 12px;
-  }
-
-  :root[data-portal-theme="directory"] svg.portal-sidebar__link-icon {
-    padding: 4px 2px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-sidebar__link::before {
-    border-radius: 0;
-  }
-
-  :root[data-portal-theme="directory"] .portal-search-shell {
-    box-shadow: var(--nh-shadow-1);
-  }
-
-  :root[data-portal-theme="directory"] :is(.portal-search-submit, .portal-tool-btn, .portal-engine-tab) {
+  :root[data-portal-theme="directory"] .portal-view-switch__btn {
     border-radius: 4px;
   }
 
-  :root[data-portal-theme="directory"] .portal-content {
-    gap: 16px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-section {
-    contain-intrinsic-size: auto 180px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-section__title::before {
-    display: none;
-  }
-
   :root[data-portal-theme="directory"] .portal-section__head {
-    margin-bottom: 10px;
     padding-bottom: 10px;
     border-bottom: 0;
     background:
       linear-gradient(var(--nh-accent), var(--nh-accent)) no-repeat 0 100% / 40px 2px,
-      linear-gradient(var(--nh-border), var(--nh-border)) no-repeat 0 100% / 100% 2px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-section__title {
-    gap: 8px;
+      linear-gradient(var(--nh-border), var(--nh-border)) no-repeat 0 100% / 100% 1px;
   }
 
   :root[data-portal-theme="directory"] .portal-section__icon {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    font-size: 12px;
-  }
-
-  :root[data-portal-theme="directory"] i.portal-section__icon {
-    padding: 5px 0;
-  }
-
-  :root[data-portal-theme="directory"] svg.portal-section__icon {
-    padding: 4px;
+    border-radius: 5px;
   }
 
   :root[data-portal-theme="directory"] .portal-section__title h2 {
-    font-size: 15px;
     font-weight: 700;
   }
 
@@ -118,83 +51,23 @@
   }
 
   :root[data-portal-theme="directory"] .portal-child-tab {
-    min-height: 28px;
-    padding: 3px 10px;
-    border-radius: 4px;
-    font-size: 13px;
+    border-radius: 5px;
   }
 
-  @media (max-width: 599px) {
-    :root[data-portal-theme="directory"] .portal-child-tab {
-      min-height: 34px;
-    }
-
-    :root[data-portal-theme="directory"] .portal-sidebar__link {
-      min-height: 44px;
-    }
-  }
-
-  :root[data-portal-theme="directory"] .portal-card {
-    gap: 8px;
-    border-color: transparent;
-    border-radius: 4px;
-    background: transparent;
+  :root[data-portal-theme="directory"] .portal-child-tab.is-active {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
     box-shadow: none;
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__main {
-    gap: 8px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__icon {
-    background: transparent;
-    box-shadow: none;
-    font-size: 13px;
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__fallback {
-    font-size: 11px;
-    text-shadow: none;
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__pin {
-    top: -2px;
-    left: calc(var(--nh-icon-box) - 6px);
-    width: 8px;
-    height: 8px;
-    border-width: 1.5px;
-    border-color: var(--nh-surface);
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__arrow {
-    display: none;
   }
 
   :root[data-portal-theme="directory"] .portal-card__copy strong {
     color: var(--nh-accent-ink);
-    font-size: 13.5px;
-    font-weight: 500;
-  }
-
-  :root[data-portal-theme="directory"] .portal-card__copy p {
-    display: none;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="directory"] .portal-card:hover {
-      border-color: transparent;
-      background: var(--nh-surface-sunken);
-      box-shadow: none;
-      transform: none;
-    }
-
     :root[data-portal-theme="directory"] .portal-card:hover .portal-card__copy strong {
       text-decoration: underline;
       text-underline-offset: 3px;
-    }
-
-    :root[data-portal-theme="directory"] .portal-card:hover .portal-card__icon {
-      transform: none;
     }
   }
 }

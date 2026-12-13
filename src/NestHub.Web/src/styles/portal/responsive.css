@@ -8,8 +8,9 @@
  *   <= 599px    phone: compact panels, 48px search, single-row top bar, 2 columns
  *   <= 359px    1 column
  * Grid/spacing changes are token overrides on .portal-page, so theme skins inherit them;
- * declared in nh.nav so they also beat navigation-layout tokens. Skins that need their own
- * grid (directory, launchpad) set --nh-grid-template on .portal-page in nh.theme.
+ * declared in nh.nav. The layout archetypes (nav-topbar / nav-dock / nav-workspace.css) set
+ * their own column counts on .portal-page.navigation-* (higher specificity, same layer); a skin
+ * that needs a different grid sets --nh-grid-template on .portal-page in nh.theme.
  */
 @layer nh.nav {
   .portal-page {
@@ -248,10 +249,6 @@
 
     .portal-sidebar__footer-btn--full {
       grid-column: 1 / -1;
-    }
-
-    .portal-rail-toggle {
-      display: none;
     }
 
     .portal-hamburger {

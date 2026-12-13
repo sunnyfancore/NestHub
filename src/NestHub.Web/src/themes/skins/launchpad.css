@@ -1,62 +1,60 @@
-/* launchpad · 起始页: calm start page, oversized hero search and app-style icon tiles. */
+/*
+ * launchpad · 起始页 · 沉浸桌面 (dock): calm botanical desktop start page. Soft sage light,
+ * crisp white squircle app icons, frosted pill search and a floating glass category dock.
+ * Core layout lives in nav-dock.css; this skin sets the botanical tone and finish.
+ */
 @layer nh.theme {
   :root[data-portal-theme="launchpad"] {
-    --nh-content-max: 1180px;
-    --nh-icon-box: 52px;
-    --nh-icon-img: 30px;
-    --nh-icon-radius: 16px;
-    --nh-card-pad: 18px 10px 14px;
-    --nh-grid-gap: 14px;
-    --nh-hero-max: 720px;
-    --nh-search-radius: 30px;
+    --nh-clock-gradient: linear-gradient(180deg, #1d3225 24%, #356046);
   }
 
-  @media (min-width: 1161px) {
-    :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: repeat(auto-fill, minmax(124px, 1fr));
-      --nh-search-height: 58px;
-    }
-
-    :root[data-portal-theme="launchpad"] .portal-hero {
-      margin-block: 28px 16px;
-    }
+  html.dark:root[data-portal-theme="launchpad"] {
+    --nh-clock-gradient: linear-gradient(180deg, #eef6f0 24%, #9fd3b0);
   }
 
-  @media (max-width: 1160px) {
-    :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: repeat(auto-fill, minmax(112px, 1fr));
-    }
+  :root[data-portal-theme="launchpad"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 50%;
+    background: linear-gradient(140deg, var(--nh-accent-2), var(--nh-accent));
   }
 
-  /* >= 600px: auto-fill (3+ columns); 360-599px: 2 columns; <= 359px: 1 column. */
-  @media (max-width: 760px) {
-    :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: repeat(auto-fill, minmax(104px, 1fr));
-      --nh-card-pad: 14px 6px 12px;
-      --nh-icon-box: 46px;
-      --nh-icon-radius: 14px;
-    }
+  :root[data-portal-theme="launchpad"] .portal-search-shell {
+    border-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-glass-border));
+    background: color-mix(in srgb, var(--nh-surface-raised) 82%, transparent);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 14px 36px -18px color-mix(in srgb, var(--nh-accent) 26%, transparent),
+      0 2px 6px rgb(33 53 40 / 0.05);
   }
 
-  @media (max-width: 599px) {
-    :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: repeat(2, minmax(0, 1fr));
-    }
+  html.dark:root[data-portal-theme="launchpad"] .portal-search-shell {
+    background: color-mix(in srgb, var(--nh-surface-raised) 74%, transparent);
+    box-shadow: var(--nh-glass-highlight), 0 18px 40px -20px rgb(0 0 0 / 0.65);
   }
 
-  @media (max-width: 359px) {
-    :root[data-portal-theme="launchpad"] .portal-page {
-      --nh-grid-template: minmax(0, 1fr);
-    }
+  :root[data-portal-theme="launchpad"] .portal-section__icon {
+    border-radius: 50%;
   }
 
-  /* The hero header is taller than the brand row, so drop the shared hairline. */
+  :root[data-portal-theme="launchpad"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.7),
+      0 10px 22px -12px rgb(33 53 40 / 0.28),
+      0 2px 5px rgb(33 53 40 / 0.06);
+  }
+
+  html.dark:root[data-portal-theme="launchpad"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.07),
+      0 12px 24px -12px rgb(0 0 0 / 0.6);
+  }
+
+  :root[data-portal-theme="launchpad"] .portal-category-dock {
+    background: color-mix(in srgb, var(--nh-surface-raised) 78%, transparent);
+  }
+
+  /* Drawer (<= 1160px) */
   :root[data-portal-theme="launchpad"] .portal-sidebar__logo {
     border-bottom-color: transparent;
-  }
-
-  :root[data-portal-theme="launchpad"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 50%;
   }
 
   :root[data-portal-theme="launchpad"] .portal-sidebar__link {
@@ -69,125 +67,5 @@
 
   :root[data-portal-theme="launchpad"] .portal-sidebar__link-icon {
     border-radius: 50%;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-search-shell {
-    border-color: transparent;
-    background: var(--nh-surface-raised);
-    box-shadow: 0 10px 32px color-mix(in srgb, var(--nh-accent) 12%, transparent), var(--nh-shadow-1);
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-search-shell:focus-within {
-    border-color: var(--nh-accent-ink);
-  }
-
-  :root[data-portal-theme="launchpad"] :is(.portal-search-submit, .portal-tool-btn, .portal-child-tabs, .portal-child-tab) {
-    border-radius: var(--nh-radius-pill);
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-content {
-    gap: 26px;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-section__head {
-    justify-content: center;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-section__title::before {
-    display: none;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-section__icon {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    font-size: 12px;
-  }
-
-  :root[data-portal-theme="launchpad"] i.portal-section__icon {
-    padding: 6px 0;
-  }
-
-  :root[data-portal-theme="launchpad"] svg.portal-section__icon {
-    padding: 5px;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-section__title h2 {
-    color: var(--nh-text-secondary);
-    font-size: 14px;
-    font-weight: 650;
-    letter-spacing: 0.12em;
-  }
-
-  /* App-style tiles: no card chrome until hover. */
-  :root[data-portal-theme="launchpad"] .portal-card {
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__main {
-    flex-direction: column;
-    gap: 10px;
-    width: 100%;
-    text-align: center;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__icon {
-    background: var(--nh-surface-raised);
-    box-shadow: var(--nh-shadow-2);
-    font-size: 22px;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__fallback {
-    font-size: 21px;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__pin {
-    left: calc(50% + var(--nh-icon-box) / 2 - 8px);
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__arrow {
-    display: none;
-  }
-
-  /* App tiles keep their centred stack: the more trigger sits in the free top-right corner. */
-  :root[data-portal-theme="launchpad"] .portal-card__more {
-    top: 4px;
-    right: 4px;
-    bottom: auto;
-    width: 28px;
-    height: 28px;
-    transform: none;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card:has(.portal-card__more) .portal-card__main {
-    padding-right: 0;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__copy {
-    width: 100%;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__copy strong {
-    font-size: 13px;
-    font-weight: 550;
-  }
-
-  :root[data-portal-theme="launchpad"] .portal-card__copy p {
-    display: none;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="launchpad"] .portal-card:hover {
-      border-color: var(--nh-border);
-      background: var(--nh-card);
-      box-shadow: var(--nh-shadow-1);
-      transform: translateY(-3px);
-    }
-
-    :root[data-portal-theme="launchpad"] .portal-card:hover .portal-card__icon {
-      transform: translateY(-1px) scale(1.06);
-    }
   }
 }

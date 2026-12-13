@@ -1,0 +1,576 @@
+/*
+ * Archetype 2 · 桌面起始页 (dock): an immersive desktop start page. No desktop sidebar; a
+ * transparent top strip (brand + glass utility pill), a live clock & greeting above a frosted
+ * pill search, a centred stage of app-icon squircle tiles and a floating macOS-style glass
+ * category dock pinned to the bottom edge. The sidebar remains the drawer at <= 1160px.
+ * Skins: launchpad, neon, blackgold, sakura (each paints its own atmospheric canvas).
+ */
+@layer nh.nav {
+  .portal-page.navigation-dock {
+    --nh-content-max: 960px;
+    --nh-hero-max: 640px;
+    --nh-search-height: 54px;
+    --nh-search-radius: 999px;
+    --nh-grid-template: repeat(6, minmax(0, 1fr));
+    --nh-grid-gap: 20px 14px;
+    --nh-card-pad: 12px 6px 10px;
+    --nh-card-min-height: 0px;
+    --nh-icon-box: 58px;
+    --nh-icon-img: 32px;
+    --nh-icon-radius: 16px;
+    --nh-pin-cols: 6;
+    --nh-pin-gap: 20px 14px;
+    --nh-pin-icon: 58px;
+    --nh-pin-radius: 16px;
+    /* Glass recipe shared by the utility pill, search, child tabs and the category dock. */
+    --nh-glass-bg: color-mix(in srgb, var(--nh-surface-raised) 62%, transparent);
+    --nh-glass-border: color-mix(in srgb, var(--nh-text) 10%, transparent);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.35);
+    --nh-dock-clearance: calc(108px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root.dark .portal-page.navigation-dock {
+    --nh-glass-bg: color-mix(in srgb, var(--nh-surface-raised) 58%, transparent);
+    --nh-glass-border: color-mix(in srgb, var(--nh-text) 12%, transparent);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  }
+
+  @media (max-width: 959px) {
+    .portal-page.navigation-dock {
+      --nh-grid-template: repeat(4, minmax(0, 1fr));
+      --nh-pin-cols: 4;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page.navigation-dock {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-grid-gap: 18px 8px;
+      --nh-pin-cols: 3;
+      --nh-pin-gap: 18px 8px;
+      --nh-card-pad: 10px 4px 8px;
+      --nh-icon-box: 56px;
+      --nh-icon-img: 30px;
+      --nh-pin-icon: 56px;
+      --nh-search-height: 50px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .portal-page.navigation-dock {
+      --nh-icon-box: 50px;
+      --nh-icon-img: 28px;
+      --nh-icon-radius: 14px;
+      --nh-pin-icon: 50px;
+      --nh-pin-radius: 14px;
+    }
+  }
+
+  @media (min-width: 1161px) {
+    .navigation-dock .portal-sidebar {
+      display: none;
+    }
+  }
+
+  .navigation-dock .portal-main {
+    grid-column: 1;
+    width: 100%;
+  }
+
+  /* ── Minimal transparent top strip: brand left, glass utility pill right ── */
+  .navigation-dock .portal-topbar {
+    position: relative;
+    max-width: none;
+    padding: 14px max(var(--nh-content-pad), calc((100% - 1280px) / 2)) 0;
+    border-bottom: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .navigation-dock .portal-topbar__brand {
+    display: inline-flex;
+  }
+
+  .navigation-dock .portal-topbar__actions {
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--nh-glass-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-glass-bg);
+    box-shadow: var(--nh-glass-highlight), 0 8px 24px -14px rgb(0 0 0 / 0.35);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+
+  .navigation-dock .portal-topbar__actions :is(.portal-tool-btn, .portal-login-btn, .portal-create-btn) {
+    height: 34px;
+    border-color: transparent;
+    border-radius: var(--nh-radius-pill);
+    box-shadow: none;
+  }
+
+  .navigation-dock .portal-topbar__actions .portal-tool-btn {
+    min-width: 34px;
+    background: transparent;
+  }
+
+  .navigation-dock .portal-topbar__actions .portal-tool-btn:hover {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--nh-text) 8%, transparent);
+  }
+
+  .navigation-dock .portal-topbar__actions .portal-view-toggle {
+    height: 34px;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--nh-text) 6%, transparent);
+  }
+
+  .navigation-dock .portal-hamburger {
+    border-color: var(--nh-glass-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-glass-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+  }
+
+  @media (max-width: 599px) {
+    .navigation-dock .portal-topbar {
+      padding: 10px 12px 0;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .navigation-dock .portal-topbar__brand-title {
+      display: none;
+    }
+  }
+
+  /* ── Clock, greeting and frosted pill search ── */
+  .navigation-dock .portal-content {
+    gap: 28px;
+    padding-top: clamp(24px, 7vh, 72px);
+    padding-bottom: var(--nh-dock-clearance);
+  }
+
+  /* With a footer below, the footer carries the dock clearance instead. */
+  .navigation-dock .portal-main:has(> .portal-footer) .portal-content {
+    padding-bottom: 40px;
+  }
+
+  .navigation-dock .portal-footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    border-top: 0;
+  }
+
+  .navigation-dock .portal-hero {
+    align-items: center;
+    gap: 14px;
+    margin: 0 auto 6px;
+  }
+
+  .navigation-dock .portal-hero > :not(.portal-hero__clock) {
+    width: 100%;
+  }
+
+  .navigation-dock .portal-search-shell {
+    border-color: var(--nh-glass-border);
+    background: var(--nh-glass-bg);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 18px 40px -22px rgb(0 0 0 / 0.4),
+      0 2px 6px rgb(0 0 0 / 0.04);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+  }
+
+  .navigation-dock .portal-search-shell:focus-within {
+    border-color: var(--nh-accent-ink);
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 0 0 4px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent),
+      0 18px 40px -22px rgb(0 0 0 / 0.4);
+  }
+
+  .navigation-dock .portal-search-submit {
+    border-radius: var(--nh-radius-pill);
+  }
+
+  .navigation-dock .portal-engine-tab.is-active {
+    border-color: var(--nh-glass-border);
+    background: var(--nh-glass-bg);
+    color: var(--nh-text);
+  }
+
+  /* ── App-icon stage ── */
+  .navigation-dock .portal-dock-stage {
+    display: grid;
+    gap: 28px;
+    width: 100%;
+    max-width: 960px;
+    min-width: 0;
+    margin-inline: auto;
+  }
+
+  /*
+   * Sections lose their chrome. One category is shown at a time, so containment is not
+   * needed and hover auras / focus rings may paint past the section edge.
+   */
+  .navigation-dock .portal-section {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    content-visibility: visible;
+  }
+
+  .navigation-dock .portal-section__head {
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 22px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .navigation-dock .portal-section__title {
+    justify-content: center;
+    gap: 8px;
+    min-height: 24px;
+  }
+
+  .navigation-dock .portal-section__title::before {
+    display: none;
+  }
+
+  .navigation-dock .portal-section__icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    font-size: 11px;
+  }
+
+  .navigation-dock i.portal-section__icon {
+    padding: 5.5px 0;
+  }
+
+  .navigation-dock svg.portal-section__icon {
+    padding: 4.5px;
+  }
+
+  .navigation-dock .portal-section__title h2 {
+    color: var(--nh-text-secondary);
+    font-size: 13.5px;
+    font-weight: 650;
+    letter-spacing: 0.14em;
+  }
+
+  .navigation-dock .portal-section__count {
+    background: var(--nh-glass-bg);
+    color: var(--nh-text-secondary);
+  }
+
+  .navigation-dock .portal-section__more {
+    position: absolute;
+    top: -4px;
+    right: 0;
+  }
+
+  .navigation-dock .portal-child-tabs {
+    justify-content: flex-start;
+    max-width: min(100%, 720px);
+    border-color: var(--nh-glass-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-glass-bg);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    backdrop-filter: blur(14px) saturate(1.4);
+  }
+
+  .navigation-dock .portal-child-tab {
+    border-radius: var(--nh-radius-pill);
+    color: var(--nh-text-secondary);
+  }
+
+  .navigation-dock .portal-child-tab.is-active {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    box-shadow: none;
+  }
+
+  /* ── Cards become app icons: squircle + one centred title line ── */
+  .navigation-dock .portal-card {
+    flex-direction: column;
+    justify-content: flex-start;
+    border-color: transparent;
+    border-radius: 20px;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .navigation-dock .portal-card__main {
+    flex-direction: column;
+    gap: 9px;
+    width: 100%;
+    text-align: center;
+  }
+
+  .navigation-dock :is(.portal-card__icon, .portal-pin-tile__icon) {
+    background: var(--nh-surface-raised);
+    font-size: 24px;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.4),
+      0 10px 20px -10px rgb(0 0 0 / 0.38),
+      0 2px 4px rgb(0 0 0 / 0.06);
+  }
+
+  .navigation-dock .portal-card__icon:has(> img.is-loaded) {
+    background: var(--nh-icon-tile);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 60%, transparent),
+      0 10px 20px -10px rgb(0 0 0 / 0.38),
+      0 2px 4px rgb(0 0 0 / 0.06);
+  }
+
+  .navigation-dock :is(.portal-card__icon, .portal-pin-tile__icon) .portal-card__fallback {
+    font-size: 23px;
+  }
+
+  .navigation-dock .portal-card__copy {
+    width: 100%;
+  }
+
+  .navigation-dock .portal-card__copy strong {
+    font-size: 12.5px;
+    font-weight: 550;
+    text-align: center;
+  }
+
+  .navigation-dock :is(.portal-card__copy p, .portal-card__arrow) {
+    display: none;
+  }
+
+  .navigation-dock .portal-card__pin {
+    top: -3px;
+    left: calc(50% + var(--nh-icon-box) / 2 - 8px);
+  }
+
+  /* The "more" trigger tucks into the tile's top-right corner on every pointer type. */
+  .navigation-dock .portal-card__more {
+    top: 2px;
+    right: 2px;
+    bottom: auto;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    opacity: 0.72;
+    transform: none;
+  }
+
+  .navigation-dock .portal-card:has(.portal-card__more) .portal-card__main {
+    padding-right: 0;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
+    .navigation-dock .portal-card__more {
+      border: 1px solid var(--nh-glass-border);
+      background: var(--nh-glass-bg);
+      opacity: 0;
+    }
+
+    .navigation-dock .portal-card:is(:hover, :focus-within) .portal-card__more,
+    .navigation-dock .portal-card__more[aria-expanded="true"] {
+      opacity: 1;
+    }
+
+    .navigation-dock .portal-card__more:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 32%, var(--nh-glass-border));
+      background: var(--nh-accent-soft);
+      color: var(--nh-accent-ink);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .navigation-dock .portal-card:hover {
+      border-color: var(--nh-glass-border);
+      background: color-mix(in srgb, var(--nh-surface-raised) 42%, transparent);
+      box-shadow: var(--nh-glass-highlight), 0 12px 28px -18px rgb(0 0 0 / 0.35);
+      transform: translateY(-2px);
+    }
+
+    .navigation-dock .portal-card:hover .portal-card__icon {
+      transform: translateY(-2px) scale(1.06);
+    }
+
+    .navigation-dock .portal-card:hover .portal-card__copy strong {
+      color: var(--nh-text);
+    }
+  }
+
+  /* Pinned favourites use the same app-icon look when the dock shows them. */
+  .navigation-dock .portal-pinned__head {
+    justify-content: center;
+    margin-bottom: 22px;
+  }
+
+  .navigation-dock .portal-pinned__title {
+    color: var(--nh-text-secondary);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 650;
+    letter-spacing: 0.14em;
+  }
+
+  .navigation-dock .portal-pin-tile {
+    padding: 12px 6px 10px;
+    border-color: transparent;
+    border-radius: 20px;
+    background: transparent;
+  }
+
+  .navigation-dock .portal-pin-tile__label {
+    font-weight: 550;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .navigation-dock .portal-pin-tile:hover {
+      border-color: var(--nh-glass-border);
+      background: color-mix(in srgb, var(--nh-surface-raised) 42%, transparent);
+      box-shadow: var(--nh-glass-highlight), 0 12px 28px -18px rgb(0 0 0 / 0.35);
+    }
+  }
+
+  /* ── Floating glass category dock ── */
+  .portal-category-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    max-width: calc(100vw - 24px);
+    overflow: hidden;
+    border: 1px solid var(--nh-glass-border, var(--nh-border));
+    border-radius: 24px;
+    background: var(--nh-glass-bg, var(--nh-surface-raised));
+    box-shadow:
+      var(--nh-glass-highlight, none),
+      0 20px 44px -18px rgb(0 0 0 / 0.45),
+      0 2px 8px rgb(0 0 0 / 0.08);
+    transform: translateX(-50%);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+  }
+
+  .portal-category-dock__inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
+    scroll-padding-inline: 6px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .portal-category-dock__inner::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-dock-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    max-width: 168px;
+    height: 42px;
+    margin: 0;
+    padding: 0 15px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-dock-item > :is(svg, i, .ui-icon) {
+    flex-shrink: 0;
+    font-size: 15px;
+  }
+
+  .portal-dock-item > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .portal-dock-item:hover {
+    background: color-mix(in srgb, var(--nh-text) 8%, transparent);
+    color: var(--nh-text);
+  }
+
+  .portal-dock-item:active {
+    transform: scale(0.95);
+  }
+
+  .portal-dock-item.is-active {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--nh-accent) 60%, transparent);
+  }
+
+  .portal-dock-item:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: -2px;
+  }
+
+  @media (max-width: 599px) {
+    .portal-category-dock {
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      border-radius: 22px;
+    }
+
+    .portal-category-dock__inner {
+      padding: 5px;
+    }
+
+    .portal-dock-item {
+      height: 42px;
+      padding-inline: 13px;
+      font-size: 13px;
+    }
+  }
+
+  /*
+   * The utility dock would collide with the category dock: its actions stay in the top
+   * strip and the drawer footer. Back-to-top floats above the category dock.
+   */
+  .navigation-dock .portal-bottom-dock {
+    display: none;
+  }
+
+  .navigation-dock .portal-back-top,
+  .navigation-dock.portal-page:has(.portal-bottom-dock) .portal-back-top {
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  }
+}

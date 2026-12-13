@@ -1,0 +1,551 @@
+/*
+ * Archetype 3 · 无框工作台 (workspace): a seamless borderless sidebar that blends into the
+ * canvas, an integrated Spotlight + 卡片/磁贴/列表 view switch, a pinned quick-chip strip and
+ * borderless canvas sections with hairline dividers (Notion / Linear / Raindrop calm).
+ * View modes come from .view-card / .view-tile / .view-list on .portal-page; card is the
+ * default when no view class is present. Skins: workspace, directory, lime.
+ */
+@layer nh.nav {
+  .portal-page.navigation-workspace {
+    --nh-sidebar-width: 216px;
+    --nh-content-max: 1360px;
+    --nh-hero-max: none;
+    --nh-search-height: 44px;
+    --nh-search-radius: var(--nh-radius-control);
+    --nh-view-switch-height: 44px;
+    --nh-grid-template: repeat(4, minmax(0, 1fr));
+    --nh-grid-gap: 12px;
+    --nh-card-pad: 12px 14px;
+    --nh-card-min-height: 66px;
+    --nh-icon-box: 38px;
+    --nh-icon-img: 22px;
+    --nh-icon-radius: 10px;
+  }
+
+  @media (max-width: 1279px) {
+    .portal-page.navigation-workspace {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 959px) {
+    .portal-page.navigation-workspace {
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page.navigation-workspace {
+      --nh-grid-gap: 10px;
+      --nh-card-pad: 10px 11px;
+      --nh-card-min-height: 60px;
+      --nh-icon-box: 36px;
+      --nh-icon-img: 21px;
+      --nh-search-height: 46px;
+      --nh-view-switch-height: 40px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .portal-page.navigation-workspace {
+      --nh-grid-template: minmax(0, 1fr);
+    }
+  }
+
+  /* ── Seamless sidebar: canvas-toned column, hairline edge, solid pill active state ── */
+  .navigation-workspace .portal-sidebar {
+    border-right: 1px solid color-mix(in srgb, var(--nh-sidebar-border) 90%, transparent);
+    background: var(--nh-sidebar-bg);
+  }
+
+  .navigation-workspace .portal-sidebar__logo {
+    padding-inline: 16px;
+    border-bottom-color: transparent;
+  }
+
+  .navigation-workspace :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    font-size: 14px;
+    box-shadow: none;
+  }
+
+  .navigation-workspace .portal-sidebar__logo-img {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .navigation-workspace :is(.portal-sidebar__logo-title, .portal-sidebar__logo-title-full) {
+    font-size: 15px;
+  }
+
+  .navigation-workspace .portal-sidebar__nav {
+    padding: 6px 10px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .navigation-workspace .portal-sidebar__link {
+    gap: 9px;
+    min-height: 36px;
+    margin-bottom: 1px;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-weight: 550;
+  }
+
+  .navigation-workspace .portal-sidebar__link::before {
+    display: none;
+  }
+
+  .navigation-workspace .portal-sidebar__link-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+
+  .navigation-workspace svg.portal-sidebar__link-icon {
+    padding: 4px;
+  }
+
+  .navigation-workspace i.portal-sidebar__link-icon {
+    padding-top: calc((22px - 1em) / 2);
+  }
+
+  .navigation-workspace .portal-sidebar__link.is-active {
+    background: var(--nh-sidebar-active-bg);
+    color: var(--nh-sidebar-active-text);
+    font-weight: 650;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.08),
+      0 4px 12px -6px color-mix(in srgb, var(--nh-sidebar-active-bg) 70%, transparent);
+  }
+
+  .navigation-workspace .portal-sidebar__link.is-active .portal-sidebar__link-icon {
+    opacity: 1;
+  }
+
+  .navigation-workspace .portal-sidebar__children {
+    margin: 2px 0 6px 20px;
+    padding-left: 8px;
+    border-left-color: color-mix(in srgb, var(--nh-sidebar-text) 14%, transparent);
+  }
+
+  .navigation-workspace .portal-sidebar__child-link {
+    min-height: 32px;
+    padding: 6px 9px;
+    border-radius: 7px;
+  }
+
+  .navigation-workspace .portal-sidebar__child-link.is-active {
+    background: color-mix(in srgb, var(--nh-sidebar-text) 9%, transparent);
+    color: var(--nh-sidebar-text);
+    box-shadow: inset 2px 0 0 var(--nh-sidebar-focus);
+  }
+
+  /* Phone drawer keeps 44px+ touch rows. */
+  @media (max-width: 599px) {
+    .navigation-workspace .portal-sidebar__link {
+      min-height: 46px;
+    }
+
+    .navigation-workspace .portal-sidebar__child-link {
+      min-height: 44px;
+    }
+  }
+
+  /* ── Top strip and the integrated Spotlight + view switch ── */
+  @media (min-width: 1161px) {
+    .navigation-workspace .portal-topbar {
+      padding-top: 10px;
+    }
+  }
+
+  .navigation-workspace .portal-content {
+    gap: 24px;
+    padding-top: 10px;
+  }
+
+  .navigation-workspace .portal-workspace-bar {
+    position: relative;
+    z-index: 15;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 14px;
+    min-width: 0;
+  }
+
+  .navigation-workspace .portal-workspace-bar > .portal-engine-tabs {
+    grid-column: 1 / -1;
+  }
+
+  .navigation-workspace .portal-workspace-bar > .portal-search-shell {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .navigation-workspace .portal-workspace-bar > .portal-view-switch {
+    grid-column: 2;
+    margin-left: 0;
+  }
+
+  .navigation-workspace .portal-hero {
+    gap: 10px;
+    max-width: none;
+    margin: 0;
+  }
+
+  .navigation-workspace .portal-engine-tabs,
+  .navigation-workspace .portal-engine-scroll {
+    justify-content: flex-start;
+  }
+
+  .navigation-workspace .portal-engine-tab {
+    height: 28px;
+    padding-inline: 11px;
+    font-size: 13px;
+  }
+
+  .navigation-workspace .portal-search-shell {
+    box-shadow: var(--nh-shadow-1);
+  }
+
+  .navigation-workspace .portal-search-shell:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-accent-ink) 16%, transparent);
+  }
+
+  .navigation-workspace .portal-search-leading {
+    margin-left: 14px;
+    font-size: 16px;
+  }
+
+  .navigation-workspace .portal-search-field {
+    font-size: 14.5px;
+  }
+
+  .navigation-workspace .portal-search-submit {
+    min-width: 68px;
+    margin: 5px;
+    padding-inline: 14px;
+    border-radius: calc(var(--nh-search-radius) - 4px);
+    font-size: 13.5px;
+    letter-spacing: 0.02em;
+    box-shadow: none;
+  }
+
+  .navigation-workspace .portal-view-switch {
+    margin-left: auto;
+  }
+
+  @media (max-width: 599px) {
+    .navigation-workspace .portal-workspace-bar {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .navigation-workspace .portal-workspace-bar > .portal-view-switch,
+    .navigation-workspace .portal-view-switch {
+      grid-column: 1;
+      width: 100%;
+    }
+
+    .navigation-workspace .portal-view-switch__btn {
+      flex: 1 1 0;
+    }
+
+    .navigation-workspace .portal-search-field {
+      font-size: 16px;
+    }
+  }
+
+  /* ── Pinned quick chips ── */
+  .navigation-workspace .portal-pinned--chips {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin-top: -8px;
+  }
+
+  .navigation-workspace .portal-pinned--chips .portal-pinned__head {
+    flex-shrink: 0;
+    margin: 0;
+  }
+
+  .navigation-workspace .portal-pinned--chips .portal-pinned__title {
+    color: var(--nh-text-muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+  }
+
+  .navigation-workspace .portal-pinned--chips .portal-pinned__chips {
+    flex: 1 1 auto;
+  }
+
+  /* ── Borderless canvas sections with a hairline divider (12px paint gutter, see topbar) ── */
+  .navigation-workspace .portal-section {
+    margin: -10px;
+    padding: 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .navigation-workspace .portal-section__head {
+    gap: 8px 14px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 90%, transparent);
+  }
+
+  .navigation-workspace .portal-section__title {
+    gap: 9px;
+    min-height: 28px;
+  }
+
+  .navigation-workspace .portal-section__title::before {
+    display: none;
+  }
+
+  .navigation-workspace .portal-section__icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    font-size: 12px;
+  }
+
+  .navigation-workspace i.portal-section__icon {
+    padding: 6px 0;
+  }
+
+  .navigation-workspace svg.portal-section__icon {
+    padding: 5px;
+  }
+
+  .navigation-workspace .portal-section__title h2 {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .navigation-workspace .portal-child-tabs {
+    padding: 2px;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+  }
+
+  .navigation-workspace .portal-child-tab {
+    min-height: 26px;
+    padding: 3px 11px;
+    color: var(--nh-text-secondary);
+    font-size: 12.5px;
+  }
+
+  .navigation-workspace .portal-child-tab.is-active {
+    color: var(--nh-text);
+  }
+
+  /* ── View: 卡片 (default) ── */
+  .navigation-workspace .portal-card {
+    border-color: var(--nh-border);
+    border-radius: var(--nh-radius-card);
+    background: var(--nh-card);
+    box-shadow: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .navigation-workspace .portal-card:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 42%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow: 0 6px 18px -12px rgb(16 24 40 / 0.28);
+      transform: translateY(-1px);
+    }
+  }
+
+  /* ── View: 磁贴 (compact centred icon tiles) ── */
+  .portal-page.navigation-workspace.view-tile {
+    --nh-grid-template: repeat(6, minmax(0, 1fr));
+    --nh-grid-gap: 10px;
+    --nh-card-pad: 14px 6px 11px;
+    --nh-card-min-height: 0px;
+    --nh-icon-box: 44px;
+    --nh-icon-img: 26px;
+    --nh-icon-radius: 12px;
+  }
+
+  @media (max-width: 1279px) {
+    .portal-page.navigation-workspace.view-tile {
+      --nh-grid-template: repeat(5, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 959px) {
+    .portal-page.navigation-workspace.view-tile {
+      --nh-grid-template: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page.navigation-workspace.view-tile {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-grid-gap: 8px;
+      --nh-icon-box: 42px;
+      --nh-icon-img: 25px;
+    }
+  }
+
+  .navigation-workspace.view-tile .portal-card {
+    flex-direction: column;
+  }
+
+  .navigation-workspace.view-tile .portal-card__main {
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    text-align: center;
+  }
+
+  .navigation-workspace.view-tile .portal-card__icon .portal-card__fallback {
+    font-size: 18px;
+  }
+
+  .navigation-workspace.view-tile .portal-card__copy {
+    width: 100%;
+  }
+
+  .navigation-workspace.view-tile .portal-card__copy strong {
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .navigation-workspace.view-tile :is(.portal-card__copy p, .portal-card__arrow) {
+    display: none;
+  }
+
+  .navigation-workspace.view-tile .portal-card__pin {
+    left: calc(50% + var(--nh-icon-box) / 2 - 8px);
+  }
+
+  .navigation-workspace.view-tile .portal-card__more {
+    top: 3px;
+    right: 3px;
+    bottom: auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    transform: none;
+  }
+
+  .navigation-workspace.view-tile .portal-card:has(.portal-card__more) .portal-card__main {
+    padding-right: 0;
+  }
+
+  /* ── View: 列表 (dense rows: [icon] [title] ... [muted description]) ── */
+  .portal-page.navigation-workspace.view-list {
+    --nh-grid-template: minmax(0, 1fr);
+    --nh-grid-gap: 0 28px;
+    --nh-card-pad: 6px 10px;
+    --nh-card-min-height: 46px;
+    --nh-icon-box: 28px;
+    --nh-icon-img: 18px;
+    --nh-icon-radius: 7px;
+  }
+
+  @media (min-width: 1280px) {
+    .portal-page.navigation-workspace.view-list {
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .navigation-workspace.view-list .portal-card {
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--nh-border) 75%, transparent);
+  }
+
+  .navigation-workspace.view-list .portal-card__main {
+    gap: 11px;
+    padding-right: 30px;
+  }
+
+  .navigation-workspace.view-list .portal-card__icon {
+    font-size: 13px;
+  }
+
+  .navigation-workspace.view-list .portal-card__icon .portal-card__fallback {
+    font-size: 12px;
+    text-shadow: none;
+  }
+
+  .navigation-workspace.view-list .portal-card__copy {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+
+  .navigation-workspace.view-list .portal-card__copy strong {
+    flex: 0 1 auto;
+    max-width: 62%;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .navigation-workspace.view-list .portal-card__copy p {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12.5px;
+    text-align: right;
+  }
+
+  .navigation-workspace.view-list .portal-card__pin {
+    top: -2px;
+    left: calc(var(--nh-icon-box) - 6px);
+    width: 8px;
+    height: 8px;
+    border-width: 1.5px;
+  }
+
+  .navigation-workspace.view-list .portal-card__arrow {
+    display: none;
+  }
+
+  .navigation-workspace.view-list .portal-card__more {
+    top: 50%;
+    right: 4px;
+    bottom: auto;
+    width: 26px;
+    height: 26px;
+    transform: translateY(-50%);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .navigation-workspace.view-list .portal-card:hover {
+      background: color-mix(in srgb, var(--nh-text) 4%, transparent);
+      box-shadow: inset 0 -1px 0 transparent;
+      transform: none;
+    }
+  }
+
+  .navigation-workspace.view-list .portal-card:active {
+    transform: none;
+  }
+
+  @media (max-width: 479px) {
+    .navigation-workspace.view-list .portal-card__copy p {
+      display: none;
+    }
+
+    .navigation-workspace.view-list .portal-card__copy strong {
+      max-width: none;
+    }
+  }
+}

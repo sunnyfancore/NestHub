@@ -20,7 +20,7 @@ const saving = ref(false)
 const CACHE_KEY = 'nesthub-portal-cache'
 const themes = ref<ThemeCard[]>([])
 const previewScheme = ref<'light' | 'dark'>('light')
-const navLabels: Record<NavLayout, string> = { directory: '目录导航', groups: '分组导航', index: '索引导航', rail: '图标侧栏' }
+const navLabels: Record<NavLayout, string> = { topbar: '现代顶栏', dock: '桌面起始页', workspace: '无框工作台' }
 const form = ref<SaveSiteSettingsRequest>({
   title: '',
   subtitle: '',
@@ -192,29 +192,47 @@ const segmentClass = (active: boolean) => cn(
                 :data-portal-nav="theme.nav"
                 aria-hidden="true"
               >
-                <span class="theme-preview__sidebar">
+                <span v-if="theme.nav === 'workspace'" class="theme-preview__sidebar">
                   <span class="theme-preview__brand"><i></i><b></b></span>
                   <span class="theme-preview__nav-list">
                     <template v-for="item in 5" :key="item">
                       <span class="theme-preview__nav" :class="{ 'is-active': item === 1 }"><i></i><b></b></span>
-                      <template v-if="item === 1">
-                        <span class="theme-preview__child is-active"></span>
-                        <span class="theme-preview__child"></span>
-                      </template>
                     </template>
                   </span>
                 </span>
                 <span class="theme-preview__main">
+                  <span v-if="theme.nav === 'topbar'" class="theme-preview__topbar">
+                    <span class="theme-preview__brand"><i></i><b></b></span>
+                    <span class="theme-preview__pills">
+                      <span class="theme-preview__pill is-active"></span>
+                      <span class="theme-preview__pill"></span>
+                      <span class="theme-preview__pill"></span>
+                      <span class="theme-preview__pill"></span>
+                    </span>
+                    <span class="theme-preview__dot"></span>
+                  </span>
+                  <span v-if="theme.nav === 'dock'" class="theme-preview__clock">
+                    <i></i><b></b>
+                  </span>
                   <span class="theme-preview__top">
                     <span class="theme-preview__search"><i></i></span>
+                    <span v-if="theme.nav === 'workspace'" class="theme-preview__switch">
+                      <i class="is-active"></i><i></i><i></i>
+                    </span>
                   </span>
                   <span class="theme-preview__content">
-                    <span v-for="section in 2" :key="section" class="theme-preview__section">
+                    <span v-for="section in (theme.nav === 'dock' ? 1 : 2)" :key="section" class="theme-preview__section">
                       <span class="theme-preview__heading"></span>
                       <span class="theme-preview__grid">
-                        <span v-for="item in (section === 1 ? 8 : 4)" :key="item" class="theme-preview__link"><i></i><b></b></span>
+                        <span v-for="item in (theme.nav === 'dock' ? 12 : section === 1 ? 8 : 4)" :key="item" class="theme-preview__link"><i></i><b></b></span>
                       </span>
                     </span>
+                  </span>
+                  <span v-if="theme.nav === 'dock'" class="theme-preview__dock">
+                    <span class="theme-preview__dock-item is-active"></span>
+                    <span class="theme-preview__dock-item"></span>
+                    <span class="theme-preview__dock-item"></span>
+                    <span class="theme-preview__dock-item"></span>
                   </span>
                 </span>
               </span>
@@ -299,8 +317,9 @@ const segmentClass = (active: boolean) => cn(
 
 /* ── Live preview: every colour/shape comes from the theme's --nh-* tokens ── */
 .theme-preview {
+  position: relative;
   display: grid;
-  grid-template-columns: 26% minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -310,6 +329,11 @@ const segmentClass = (active: boolean) => cn(
   background-repeat: var(--nh-bg-repeat, no-repeat);
   color: var(--nh-text);
   text-align: left;
+  transition: transform 0.3s ease;
+}
+
+.theme-preview[data-portal-nav="workspace"] {
+  grid-template-columns: 23% minmax(0, 1fr);
 }
 
 .theme-preview i,
@@ -321,61 +345,58 @@ const segmentClass = (active: boolean) => cn(
 .theme-preview__sidebar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  padding: 10px 8px;
-  border-right: 1px solid var(--nh-sidebar-border);
+  padding: 9px 7px;
+  border-right: 1px solid color-mix(in srgb, var(--nh-sidebar-border) 90%, transparent);
   background: var(--nh-sidebar-bg);
-}
-
-/* default2: classic floating sidebar panel. */
-.theme-preview[data-portal-theme="default2"] .theme-preview__sidebar {
-  margin: 6px 0 6px 6px;
-  border: 1px solid var(--nh-border);
-  border-radius: 8px;
-  box-shadow: var(--nh-shadow-2);
 }
 
 .theme-preview__brand {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
 .theme-preview__brand i {
-  width: 16px;
-  height: 16px;
-  border-radius: calc(var(--nh-radius-control) / 3);
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
   background: var(--nh-accent);
 }
 
 .theme-preview__brand b {
-  width: 60%;
-  height: 6px;
+  width: 26px;
+  height: 5px;
   border-radius: 3px;
+  background: color-mix(in srgb, var(--nh-text) 70%, transparent);
+}
+
+.theme-preview__sidebar .theme-preview__brand b {
+  width: 58%;
   background: color-mix(in srgb, var(--nh-sidebar-text) 70%, transparent);
 }
 
 .theme-preview__nav-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 
 .theme-preview__nav {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 15px;
+  gap: 4px;
+  height: 14px;
   padding: 0 5px;
-  border-radius: calc(var(--nh-radius-card) / 2);
+  border-radius: 4px;
 }
 
 .theme-preview__nav i {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--nh-sidebar-text) 55%, transparent);
 }
@@ -395,104 +416,246 @@ const segmentClass = (active: boolean) => cn(
   background: var(--nh-sidebar-active-text);
 }
 
-.theme-preview__child {
-  display: none;
-  height: 4px;
-  margin: 2px 0 2px 16px;
-  width: 50%;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--nh-sidebar-text) 30%, transparent);
-}
-
-.theme-preview__child.is-active {
-  background: var(--nh-sidebar-active-text);
-}
-
 .theme-preview__main {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
   padding: 8px 10px;
 }
 
-.theme-preview__top {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 2px;
+/* ── Archetype 1: Topbar ── */
+.theme-preview[data-portal-nav="topbar"] .theme-preview__main {
+  padding: 0 10px 8px;
 }
 
-/* Hero search: raised bar with the solid accent "搜索" button. */
+.theme-preview__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 -10px;
+  padding: 5px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 75%, transparent);
+  background: color-mix(in srgb, var(--nh-surface-raised) 74%, transparent);
+}
+
+.theme-preview__pills {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nh-text) 7%, transparent);
+}
+
+.theme-preview__pill {
+  width: 18px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nh-text) 16%, transparent);
+}
+
+.theme-preview__pill.is-active {
+  width: 22px;
+  background: var(--nh-surface-raised);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.theme-preview__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nh-accent) 22%, var(--nh-surface));
+}
+
+/* ── Archetype 2: Dock start page ── */
+.theme-preview[data-portal-nav="dock"] .theme-preview__main {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 12px 14px 26px;
+}
+
+.theme-preview__clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 1px;
+}
+
+.theme-preview__clock i {
+  width: 44px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--nh-text);
+  opacity: 0.88;
+}
+
+.theme-preview__clock b {
+  width: 62px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--nh-text-muted);
+  opacity: 0.55;
+}
+
+.theme-preview__dock {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid color-mix(in srgb, var(--nh-text) 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nh-surface-raised) 76%, transparent);
+  box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.35);
+  transform: translateX(-50%);
+}
+
+.theme-preview__dock-item {
+  width: 18px;
+  height: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nh-text) 20%, transparent);
+}
+
+.theme-preview__dock-item.is-active {
+  width: 24px;
+  background: var(--nh-accent);
+}
+
+/* ── Search bar + workspace view switch ── */
+.theme-preview__top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 2px 0 0;
+}
+
+.theme-preview[data-portal-nav="workspace"] .theme-preview__top {
+  justify-content: space-between;
+}
+
 .theme-preview__search {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  width: 72%;
-  height: 18px;
+  width: 68%;
+  height: 16px;
   padding: 0 2px;
   border: 1px solid var(--nh-border);
-  border-radius: calc(var(--nh-search-radius, 16px) / 2.6);
+  border-radius: 999px;
   background: var(--nh-surface-raised);
   box-shadow: var(--nh-shadow-2);
 }
 
+.theme-preview[data-portal-nav="workspace"] .theme-preview__search {
+  flex: 1;
+  width: auto;
+  height: 15px;
+  border-radius: 5px;
+}
+
 .theme-preview__search i {
   width: 16px;
-  height: 12px;
-  border-radius: calc(var(--nh-search-radius, 16px) / 3.4);
+  height: 10px;
+  border-radius: 999px;
   background: var(--nh-accent);
+}
+
+.theme-preview[data-portal-nav="workspace"] .theme-preview__search i {
+  border-radius: 3px;
+}
+
+.theme-preview__switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 15px;
+  padding: 2px;
+  border: 1px solid var(--nh-border);
+  border-radius: 5px;
+  background: var(--nh-surface-sunken);
+}
+
+.theme-preview__switch i {
+  width: 10px;
+  height: 9px;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.theme-preview__switch i.is-active {
+  background: var(--nh-surface-raised);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
 .theme-preview__content {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+  width: 100%;
   min-width: 0;
 }
 
-/* Boxed category panel with a ruled heading, matching the portal sections. */
 .theme-preview__section {
   display: block;
-  padding: 5px 6px 6px;
-  border: 1px solid var(--nh-section-border);
-  border-radius: calc(var(--nh-radius-section) / 2.5);
-  background: var(--nh-section-bg);
-  box-shadow: var(--nh-section-shadow);
 }
 
 .theme-preview__heading {
   display: block;
-  width: 30%;
-  height: 5px;
+  width: 24%;
+  height: 4px;
   margin-bottom: 5px;
-  border-left: 2px solid var(--nh-accent);
-  border-radius: 1px 3px 3px 1px;
-  background: color-mix(in srgb, var(--nh-text) 75%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nh-text) 72%, transparent);
+}
+
+.theme-preview[data-portal-nav="workspace"] .theme-preview__heading {
   box-shadow: 0 4px 0 -3px var(--nh-border);
+}
+
+.theme-preview[data-portal-nav="dock"] .theme-preview__heading {
+  width: 18%;
+  margin: 0 auto 6px;
+  opacity: 0.6;
 }
 
 .theme-preview__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: 5px;
+}
+
+.theme-preview[data-portal-nav="dock"] .theme-preview__grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px 6px;
 }
 
 .theme-preview__link {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  height: 14px;
-  padding: 0 3px;
-  border: 1px solid var(--nh-border);
-  border-radius: calc(var(--nh-radius-card) / 2.5);
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--nh-border) 82%, transparent);
+  border-radius: calc(var(--nh-radius-card) / 2.2);
   background: var(--nh-card);
+  box-shadow: 0 2px 6px -4px rgb(0 0 0 / 0.14);
 }
 
 .theme-preview__link i {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
   background: var(--nh-accent);
 }
 
@@ -504,111 +667,29 @@ const segmentClass = (active: boolean) => cn(
   opacity: 0.6;
 }
 
-/* Rail: icon-only column. */
-.theme-preview[data-portal-nav="rail"] {
-  grid-template-columns: 11% minmax(0, 1fr);
-}
-
-.theme-preview[data-portal-nav="rail"] .theme-preview__sidebar {
-  align-items: center;
-  padding-inline: 4px;
-}
-
-.theme-preview[data-portal-nav="rail"] :is(.theme-preview__brand b, .theme-preview__nav b) {
-  display: none;
-}
-
-.theme-preview[data-portal-nav="rail"] .theme-preview__nav {
-  justify-content: center;
-  width: 18px;
-  padding: 0;
-}
-
-.theme-preview[data-portal-nav="rail"] .theme-preview__nav i {
-  width: 8px;
-  height: 8px;
-}
-
-/* Groups: parent tiles with nested children; open sections. */
-.theme-preview[data-portal-nav="groups"] .theme-preview__nav {
-  height: 17px;
-}
-
-.theme-preview[data-portal-nav="groups"] .theme-preview__nav i {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-}
-
-.theme-preview[data-portal-nav="groups"] .theme-preview__child {
-  display: block;
-}
-
-.theme-preview[data-portal-nav="groups"] .theme-preview__link {
-  height: 18px;
-}
-
-/* Index: ruled index list, hero search and app-style tiles. */
-.theme-preview[data-portal-nav="index"] .theme-preview__nav {
-  border-radius: 2px;
-  box-shadow: 0 3px 0 -2px color-mix(in srgb, var(--nh-sidebar-text) 18%, transparent);
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__child {
-  display: block;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__top {
-  padding: 6px 0 4px;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__search {
-  height: 20px;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__heading {
-  margin-inline: auto;
-  border-left: 0;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__link {
+.theme-preview[data-portal-nav="dock"] .theme-preview__link {
   flex-direction: column;
   justify-content: center;
-  height: 22px;
-  border-color: transparent;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__link i {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-}
-
-.theme-preview[data-portal-nav="index"] .theme-preview__link b {
-  flex: none;
-  width: 70%;
-}
-
-/* Directory: dense text links. */
-.theme-preview[data-portal-theme="directory"] .theme-preview__grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-.theme-preview[data-portal-theme="directory"] .theme-preview__link {
+  gap: 3px;
+  height: auto;
+  padding: 0;
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
 }
 
-.theme-preview[data-portal-theme="directory"] .theme-preview__link b {
-  background: var(--nh-accent-ink);
+.theme-preview[data-portal-nav="dock"] .theme-preview__link i {
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  background: var(--nh-surface-raised);
+  box-shadow: 0 3px 8px -3px rgb(0 0 0 / 0.35), inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 32%, transparent);
 }
 
-.theme-preview {
-  transition: transform 0.3s ease;
+.theme-preview[data-portal-nav="dock"] .theme-preview__link b {
+  flex: none;
+  width: 72%;
+  height: 2.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {

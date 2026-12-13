@@ -65,7 +65,11 @@
     align-items: center;
     gap: 9px;
     min-width: 0;
+    margin: 0;
+    padding: 0;
     overflow: hidden;
+    border: 0;
+    background: transparent;
     color: var(--nh-text);
     font-family: var(--nh-font-display);
     font-size: 16px;
@@ -75,6 +79,13 @@
     text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .portal-topbar__brand:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 4px;
+    border-radius: var(--nh-radius-sm);
   }
 
   .portal-topbar__brand img {
@@ -89,6 +100,50 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* Brand mark: 30px rounded logo image or gradient monogram squircle, then the crisp title. */
+  .portal-topbar__brand .portal-topbar__brand-img {
+    width: 30px;
+    max-width: none;
+    height: 30px;
+    border-radius: var(--nh-radius-md);
+    object-fit: contain;
+  }
+
+  .portal-topbar__brand .portal-topbar__brand-img--full {
+    width: auto;
+    max-width: 136px;
+    height: 30px;
+    border-radius: 0;
+  }
+
+  .portal-topbar__brand-letter {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--nh-accent) 72%, var(--nh-accent-2)), var(--nh-accent));
+    color: var(--nh-text-on-accent);
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 4px 12px -4px color-mix(in srgb, var(--nh-accent) 55%, transparent);
+  }
+
+  .portal-topbar__brand-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--nh-text);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .portal-topbar__actions {

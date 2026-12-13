@@ -28,11 +28,13 @@
             launchpad: ['#f7f8f4', '#121813'],
           }
           var NAV = {
-            neon: 'rail',
-            blackgold: 'rail',
-            sakura: 'groups',
-            lime: 'groups',
-            launchpad: 'index',
+            launchpad: 'dock',
+            neon: 'dock',
+            blackgold: 'dock',
+            sakura: 'dock',
+            workspace: 'workspace',
+            directory: 'workspace',
+            lime: 'workspace',
           }
           var surface =
             p.indexOf('/admin') === 0
@@ -52,7 +54,7 @@
             name = A[name] || name
             if (!BG[name]) name = 'default2'
             d.dataset.portalTheme = name
-            d.dataset.portalNav = NAV[name] || 'directory'
+            d.dataset.portalNav = NAV[name] || 'topbar'
             if (name === 'neon' || name === 'blackgold') dark = true
             bg = BG[name][dark ? 1 : 0]
           }

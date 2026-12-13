@@ -1,20 +1,105 @@
-/* blackgold · 曜金: dark-only luxury rail, engraved gold hairlines and serif titling. */
+/*
+ * blackgold · 曜金 · 黑金桌面 (dock, dark-only): obsidian luxury start page with a serif
+ * champagne-gold clock, engraved gold hairlines, metallic search submit and a velvet glass dock.
+ */
 @layer nh.theme {
   :root[data-portal-theme="blackgold"] {
-    --nh-rail-width: 84px;
-    --nh-grid-gap: 14px;
-    --nh-icon-box: 40px;
-    --nh-icon-radius: 8px;
     --nh-particle-color: var(--nh-accent);
+    --nh-clock-gradient: linear-gradient(180deg, #faf4e6 20%, #dcc07e 100%);
+    --nh-glass-bg: rgb(26 24 21 / 0.76);
+    --nh-glass-border: color-mix(in srgb, var(--nh-accent) 26%, var(--nh-border));
+    --nh-glass-highlight: inset 0 1px 0 rgb(226 197 132 / 0.14);
   }
 
-  :root[data-portal-theme="blackgold"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 6px;
+  :root[data-portal-theme="blackgold"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 8px;
     background: linear-gradient(135deg, #f0d79a, var(--nh-accent) 55%, #9c7a3a);
     color: var(--nh-text-on-accent);
     font-family: var(--nh-font-display);
   }
 
+  :root[data-portal-theme="blackgold"] .portal-clock-time {
+    font-family: var(--nh-font-display);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-search-shell {
+    border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 20px 44px -18px rgb(0 0 0 / 0.78),
+      0 0 28px -16px rgb(212 180 108 / 0.24);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-search-submit {
+    background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-engine-tab.is-active {
+    border-color: color-mix(in srgb, var(--nh-accent) 44%, transparent);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-section__title h2 {
+    font-family: var(--nh-font-display);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-section__icon {
+    border: 1px solid color-mix(in srgb, var(--nh-accent) 42%, transparent);
+    border-radius: 7px;
+    background: transparent;
+  }
+
+  :root[data-portal-theme="blackgold"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    background: linear-gradient(180deg, #27241f, #1a1815);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 28%, var(--nh-border)),
+      0 12px 24px -12px rgb(0 0 0 / 0.78);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="blackgold"] :is(.portal-card, .portal-pin-tile):hover {
+      border-color: color-mix(in srgb, var(--nh-accent) 50%, transparent);
+      background: rgb(35 32 26 / 0.72);
+      box-shadow:
+        inset 0 1px 0 rgb(226 197 132 / 0.18),
+        0 14px 28px -14px rgb(0 0 0 / 0.75);
+    }
+
+    :root[data-portal-theme="blackgold"] :is(.portal-card, .portal-pin-tile):hover :is(.portal-card__icon, .portal-pin-tile__icon) {
+      box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 64%, transparent),
+        0 12px 26px -10px rgb(0 0 0 / 0.8);
+    }
+
+    :root[data-portal-theme="blackgold"] .portal-card:hover .portal-card__copy strong {
+      color: var(--nh-accent-ink);
+    }
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-category-dock {
+    border-color: color-mix(in srgb, var(--nh-accent) 30%, var(--nh-border));
+    box-shadow:
+      var(--nh-glass-highlight),
+      0 22px 48px -16px rgb(0 0 0 / 0.82);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-dock-item.is-active {
+    background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
+    color: var(--nh-text-on-accent);
+    box-shadow: 0 8px 18px -6px rgb(212 180 108 / 0.45);
+  }
+
+  :root[data-portal-theme="blackgold"] .portal-view-toggle span.is-active {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    box-shadow: none;
+  }
+
+  /* Drawer (<= 1160px) */
   :root[data-portal-theme="blackgold"] .portal-sidebar {
     border-right-color: color-mix(in srgb, var(--nh-accent) 14%, transparent);
   }
@@ -35,72 +120,6 @@
   :root[data-portal-theme="blackgold"] .portal-sidebar__link-icon {
     border: 1px solid color-mix(in srgb, var(--nh-sidebar-text) 16%, transparent);
     border-radius: 6px;
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-search-shell {
-    border-color: color-mix(in srgb, var(--nh-accent) 34%, var(--nh-border));
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-topbar {
-    border-bottom-color: color-mix(in srgb, var(--nh-accent) 16%, var(--nh-border));
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-search-submit {
-    background: linear-gradient(135deg, #e6cb8a, var(--nh-accent) 60%, #b8954d);
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-engine-tab.is-active {
-    border-color: color-mix(in srgb, var(--nh-accent) 45%, transparent);
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-section {
-    border-color: color-mix(in srgb, var(--nh-accent) 12%, var(--nh-border));
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 2%, var(--nh-surface)), var(--nh-surface));
-  }
-
-  /* Engraved gold hairline under each heading. */
-  :root[data-portal-theme="blackgold"] .portal-section__head {
-    padding-bottom: 14px;
-    border-bottom-color: transparent;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--nh-accent) 70%, transparent), color-mix(in srgb, var(--nh-accent) 12%, transparent) 55%, transparent) no-repeat 0 100% / 100% 1px;
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-section__title h2 {
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-section__icon {
-    border: 1px solid color-mix(in srgb, var(--nh-accent) 40%, transparent);
-    border-radius: 6px;
-    background: transparent;
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-card {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 3%, var(--nh-card)), var(--nh-card));
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-card__icon {
-    border: 1px solid color-mix(in srgb, var(--nh-accent) 26%, transparent);
-    background: transparent;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="blackgold"] .portal-card:hover {
-      border-color: color-mix(in srgb, var(--nh-accent) 70%, transparent);
-      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nh-accent) 14%, transparent), 0 10px 26px rgb(0 0 0 / 0.45);
-    }
-
-    :root[data-portal-theme="blackgold"] .portal-card:hover .portal-card__copy strong {
-      color: var(--nh-accent-ink);
-    }
-  }
-
-  :root[data-portal-theme="blackgold"] .portal-view-toggle span.is-active {
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
-    box-shadow: none;
   }
 
   :root[data-portal-theme="blackgold"] .theme-particles__glyph {

@@ -6,7 +6,7 @@ export type ThemeName =
   | 'default2' | 'ocean' | 'neon' | 'paper' | 'sakura' | 'lime'
   | 'blackgold' | 'liquid' | 'directory' | 'workspace' | 'launchpad'
 
-export type NavLayout = 'directory' | 'groups' | 'index' | 'rail'
+export type NavLayout = 'topbar' | 'dock' | 'workspace'
 
 export type SurfaceName = 'portal' | 'share' | 'admin' | 'auth'
 
@@ -28,17 +28,17 @@ export const THEME_ALIASES: Record<string, ThemeName> = {
 const DEFAULT_THEME: ThemeName = 'default2'
 
 export const themes: readonly ThemeDef[] = Object.freeze([
-  { name: 'default2', title: '经典 · 简洁导航', nav: 'directory', scheme: 'both', bg: { light: '#f4f6fa', dark: '#0f141e' }, decor: 'none', loadSkin: () => import('./skins/default2.css') },
-  { name: 'ocean', title: '海洋 · 蔚蓝清爽', nav: 'directory', scheme: 'both', bg: { light: '#eef5fa', dark: '#0d1b27' }, decor: 'particles', loadSkin: () => import('./skins/ocean.css') },
-  { name: 'neon', title: '霓虹 · 未来科技', nav: 'rail', scheme: 'dark-only', bg: { light: '#0e0d18', dark: '#0e0d18' }, decor: 'particles', loadSkin: () => import('./skins/neon.css') },
-  { name: 'paper', title: '纸笺 · 温润书卷', nav: 'directory', scheme: 'both', bg: { light: '#f4efe6', dark: '#1d1a16' }, decor: 'none', loadSkin: () => import('./skins/paper.css') },
-  { name: 'sakura', title: '樱糖 · 二次元粉色', nav: 'groups', scheme: 'both', bg: { light: '#fff4f8', dark: '#211823' }, decor: 'starfall', loadSkin: () => import('./skins/sakura.css') },
-  { name: 'lime', title: '青柠 · 清新自然', nav: 'groups', scheme: 'both', bg: { light: '#f4f5ef', dark: '#161b15' }, decor: 'particles', loadSkin: () => import('./skins/lime.css') },
-  { name: 'blackgold', title: '曜金 · 高级黑金', nav: 'rail', scheme: 'dark-only', bg: { light: '#121212', dark: '#121212' }, decor: 'none', loadSkin: () => import('./skins/blackgold.css') },
-  { name: 'liquid', title: '流光 · 液态玻璃', nav: 'directory', scheme: 'both', bg: { light: '#eaf2f8', dark: '#0f1a26' }, decor: 'particles', loadSkin: () => import('./skins/liquid.css') },
-  { name: 'directory', title: '网址簿 · 经典目录', nav: 'directory', scheme: 'both', bg: { light: '#f5f8fa', dark: '#121a21' }, decor: 'none', loadSkin: () => import('./skins/directory.css') },
-  { name: 'workspace', title: '效率台 · 侧栏工作台', nav: 'directory', scheme: 'both', bg: { light: '#f2f4f8', dark: '#12151f' }, decor: 'none', loadSkin: () => import('./skins/workspace.css') },
-  { name: 'launchpad', title: '起始页 · 极简导航', nav: 'index', scheme: 'both', bg: { light: '#f7f8f4', dark: '#121813' }, decor: 'particles', loadSkin: () => import('./skins/launchpad.css') },
+  { name: 'default2', title: '经典 · 现代顶栏', nav: 'topbar', scheme: 'both', bg: { light: '#f4f6fa', dark: '#0f141e' }, decor: 'none', loadSkin: () => import('./skins/default2.css') },
+  { name: 'ocean', title: '海洋 · 蔚蓝顶栏', nav: 'topbar', scheme: 'both', bg: { light: '#eef5fa', dark: '#0d1b27' }, decor: 'particles', loadSkin: () => import('./skins/ocean.css') },
+  { name: 'neon', title: '霓虹 · 未来暗夜', nav: 'dock', scheme: 'dark-only', bg: { light: '#0e0d18', dark: '#0e0d18' }, decor: 'particles', loadSkin: () => import('./skins/neon.css') },
+  { name: 'paper', title: '纸笺 · 温润书卷', nav: 'topbar', scheme: 'both', bg: { light: '#f4efe6', dark: '#1d1a16' }, decor: 'none', loadSkin: () => import('./skins/paper.css') },
+  { name: 'sakura', title: '樱糖 · 星光桌面', nav: 'dock', scheme: 'both', bg: { light: '#fff4f8', dark: '#211823' }, decor: 'starfall', loadSkin: () => import('./skins/sakura.css') },
+  { name: 'lime', title: '青柠 · 清新效率台', nav: 'workspace', scheme: 'both', bg: { light: '#f4f5ef', dark: '#161b15' }, decor: 'none', loadSkin: () => import('./skins/lime.css') },
+  { name: 'blackgold', title: '曜金 · 黑金桌面', nav: 'dock', scheme: 'dark-only', bg: { light: '#121212', dark: '#121212' }, decor: 'none', loadSkin: () => import('./skins/blackgold.css') },
+  { name: 'liquid', title: '流光 · 液态玻璃', nav: 'topbar', scheme: 'both', bg: { light: '#eaf2f8', dark: '#0f1a26' }, decor: 'particles', loadSkin: () => import('./skins/liquid.css') },
+  { name: 'directory', title: '网址簿 · 极简目录', nav: 'workspace', scheme: 'both', bg: { light: '#f5f8fa', dark: '#121a21' }, decor: 'none', loadSkin: () => import('./skins/directory.css') },
+  { name: 'workspace', title: '效率台 · 无框工作台', nav: 'workspace', scheme: 'both', bg: { light: '#f2f4f8', dark: '#12151f' }, decor: 'none', loadSkin: () => import('./skins/workspace.css') },
+  { name: 'launchpad', title: '起始页 · 沉浸桌面', nav: 'dock', scheme: 'both', bg: { light: '#f7f8f4', dark: '#121813' }, decor: 'none', loadSkin: () => import('./skins/launchpad.css') },
 ] satisfies ThemeDef[])
 
 export const themeOptions: ReadonlyArray<{ name: ThemeName; title: string }> = Object.freeze(

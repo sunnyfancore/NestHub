@@ -26,21 +26,18 @@
     --nh-shadow-3: 0 18px 44px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
   }
 
-  /* ── default2 · 经典 (hairline engineering grid, white panels, crisp indigo) ── */
+  /* ── default2 · 经典 (luminous indigo/violet aurora over a #f8fafc tint, floating white cards) ── */
   :root[data-portal-theme="default2"],
   .theme-preview[data-portal-theme="default2"] {
     color-scheme: light;
     --nh-bg: #f4f6fa;
     --nh-bg-image:
-      radial-gradient(1100px 380px at 50% -140px, rgb(67 83 232 / 0.07), transparent 70%),
-      linear-gradient(rgb(18 25 45 / 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(18 25 45 / 0.05) 1px, transparent 1px),
-      linear-gradient(rgb(18 25 45 / 0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(18 25 45 / 0.03) 1px, transparent 1px);
-    --nh-bg-size: 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-    --nh-bg-repeat: no-repeat, repeat, repeat, repeat, repeat;
+      radial-gradient(900px 460px at 12% -8%, rgb(124 108 245 / 0.14), transparent 64%),
+      radial-gradient(860px 420px at 88% -10%, rgb(67 83 232 / 0.12), transparent 62%),
+      radial-gradient(760px 520px at 50% 108%, rgb(56 189 248 / 0.07), transparent 70%),
+      linear-gradient(180deg, #f8fafc, #f4f6fa 560px);
     --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef1f6;
-    --nh-card: #f8fafc; --nh-card-hover: #ffffff;
+    --nh-card: #ffffff; --nh-card-hover: #ffffff;
     --nh-text: #12192d; --nh-text-secondary: #3d4659; --nh-text-muted: #5b6477;
     --nh-border: #e5eaf2; --nh-border-strong: #cfd6e3;
     --nh-accent: #4353e8; --nh-accent-2: #7c6cf5; --nh-accent-hover: #3644cf;
@@ -54,11 +51,10 @@
   .theme-preview.is-dark[data-portal-theme="default2"] {
     --nh-bg: #0f141e;
     --nh-bg-image:
-      radial-gradient(1100px 380px at 50% -140px, rgb(143 165 255 / 0.08), transparent 70%),
-      linear-gradient(rgb(226 232 244 / 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(226 232 244 / 0.05) 1px, transparent 1px),
-      linear-gradient(rgb(226 232 244 / 0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(226 232 244 / 0.03) 1px, transparent 1px);
+      radial-gradient(900px 460px at 12% -8%, rgb(178 157 255 / 0.12), transparent 64%),
+      radial-gradient(860px 420px at 88% -10%, rgb(143 165 255 / 0.11), transparent 62%),
+      radial-gradient(760px 520px at 50% 108%, rgb(56 189 248 / 0.05), transparent 70%),
+      linear-gradient(180deg, #0d121d, #0f141e 560px);
     --nh-surface: #151b28; --nh-surface-raised: #1a2130; --nh-surface-sunken: #111621;
     --nh-card: #1a2130; --nh-card-hover: #1f2738;
     --nh-text: #e8ecf5; --nh-text-secondary: #c3cad9; --nh-text-muted: #9aa4b8;
@@ -109,12 +105,13 @@
     color-scheme: dark;
     --nh-bg: #0e0d18;
     --nh-bg-image:
-      radial-gradient(80% 50% at 100% 0%, rgb(255 95 210 / 0.12), transparent 60%),
-      radial-gradient(70% 50% at 0% 100%, rgb(94 242 200 / 0.1), transparent 60%),
+      radial-gradient(900px 560px at 86% -6%, rgb(255 95 210 / 0.2), transparent 62%),
+      radial-gradient(900px 600px at 8% 106%, rgb(94 242 200 / 0.16), transparent 62%),
+      radial-gradient(760px 440px at 50% 38%, rgb(124 92 255 / 0.1), transparent 70%),
       linear-gradient(rgb(140 120 255 / 0.05) 1px, transparent 1px),
       linear-gradient(90deg, rgb(140 120 255 / 0.05) 1px, transparent 1px);
-    --nh-bg-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-    --nh-bg-repeat: no-repeat, no-repeat, repeat, repeat;
+    --nh-bg-size: 100% 100%, 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    --nh-bg-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
     --nh-surface: #15131f; --nh-surface-raised: #1b1829; --nh-surface-sunken: #110f1b;
     --nh-card: #19162a; --nh-card-hover: #211d37;
     --nh-text: #f0edfa; --nh-text-secondary: #cfc8e6; --nh-text-muted: #a69fc2;
@@ -168,7 +165,10 @@
   .theme-preview[data-portal-theme="sakura"] {
     color-scheme: light;
     --nh-bg: #fff4f8;
-    --nh-bg-image: radial-gradient(70% 50% at 92% 0%, rgb(248 205 227 / 0.7), transparent 60%);
+    --nh-bg-image:
+      radial-gradient(820px 520px at 10% -8%, rgb(248 205 227 / 0.5), transparent 62%),
+      radial-gradient(760px 480px at 92% 2%, rgb(222 204 246 / 0.45), transparent 62%),
+      radial-gradient(900px 560px at 50% 112%, rgb(255 214 232 / 0.5), transparent 70%);
     --nh-surface: #fffafc; --nh-surface-raised: #ffffff; --nh-surface-sunken: #fdeaf2;
     --nh-card: #ffffff; --nh-card-hover: #fff1f7;
     --nh-text: #4a2840; --nh-text-secondary: #6b4560; --nh-text-muted: #7f5a74;
@@ -183,7 +183,10 @@
   html.dark:root[data-portal-theme="sakura"],
   .theme-preview.is-dark[data-portal-theme="sakura"] {
     --nh-bg: #211823;
-    --nh-bg-image: radial-gradient(70% 50% at 92% 0%, rgb(98 59 83 / 0.6), transparent 60%);
+    --nh-bg-image:
+      radial-gradient(820px 520px at 10% -8%, rgb(98 59 83 / 0.62), transparent 62%),
+      radial-gradient(760px 480px at 92% 2%, rgb(82 62 122 / 0.48), transparent 62%),
+      radial-gradient(900px 560px at 50% 112%, rgb(120 60 95 / 0.34), transparent 70%);
     --nh-surface: #2b1f2d; --nh-surface-raised: #322434; --nh-surface-sunken: #261b28;
     --nh-card: #332536; --nh-card-hover: #3d2c40;
     --nh-text: #fbe9f3; --nh-text-secondary: #e3c7d7; --nh-text-muted: #c4a3b8;
@@ -205,10 +208,10 @@
     --nh-border: #e0e5d6; --nh-border-strong: #c5cfb5;
     --nh-accent: #c9f36b; --nh-accent-2: #9fd14a; --nh-accent-hover: #d6f88a;
     --nh-accent-soft: #ecf5d8; --nh-accent-ink: #3d6619; --nh-text-on-accent: #1f2b14; --nh-focus: #3d6619;
-    --nh-sidebar-bg: #1f251c; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a9b79c;
-    --nh-sidebar-hover: #2d3528; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #2c3427;
-    /* Mint ring stays distinct from the lime active pill. */
-    --nh-sidebar-danger: #ffa3a8; --nh-sidebar-focus: #8fe9d4;
+    /* Seamless canvas-toned sidebar; the lime pill always carries dark ink. */
+    --nh-sidebar-bg: #f4f5ef; --nh-sidebar-text: #2f3a27; --nh-sidebar-muted: #59654f;
+    --nh-sidebar-hover: #e8ece0; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #e0e5d6;
+    --nh-sidebar-danger: #b3262f; --nh-sidebar-focus: #3d6619;
     --nh-radius-card: 16px; --nh-radius-section: 22px; --nh-radius-control: 14px;
     --nh-particle-glyph: "❋";
   }
@@ -221,8 +224,8 @@
     --nh-border: #334030; --nh-border-strong: #485a42;
     --nh-accent: #c9f36b; --nh-accent-2: #9fd14a; --nh-accent-hover: #d6f88a;
     --nh-accent-soft: #2e3d22; --nh-accent-ink: #bfe874; --nh-text-on-accent: #1f2b14; --nh-focus: #c9f36b;
-    --nh-sidebar-bg: #12160f; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a3b293;
-    --nh-sidebar-hover: #1f261b; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #1e251a;
+    --nh-sidebar-bg: #161b15; --nh-sidebar-text: #dbe3d2; --nh-sidebar-muted: #a3b293;
+    --nh-sidebar-hover: #20271d; --nh-sidebar-active-bg: #c9f36b; --nh-sidebar-active-text: #1f2b14; --nh-sidebar-border: #263023;
     --nh-sidebar-danger: #ff8d94; --nh-sidebar-focus: #8fe9d4;
   }
 
@@ -234,8 +237,10 @@
     color-scheme: dark;
     --nh-bg: #121212;
     --nh-bg-image:
-      radial-gradient(60% 45% at 85% 0%, rgb(212 180 108 / 0.1), transparent 65%),
-      radial-gradient(50% 40% at 0% 100%, rgb(140 109 50 / 0.08), transparent 65%);
+      radial-gradient(900px 520px at 50% -12%, rgb(212 180 108 / 0.17), transparent 64%),
+      radial-gradient(720px 520px at 100% 100%, rgb(140 109 50 / 0.14), transparent 65%),
+      radial-gradient(600px 460px at 0% 70%, rgb(212 180 108 / 0.06), transparent 65%),
+      linear-gradient(180deg, #0c0c0b, #121212 520px);
     --nh-surface: #1b1a18; --nh-surface-raised: #22201d; --nh-surface-sunken: #161513;
     --nh-card: #1f1d1a; --nh-card-hover: #272420;
     --nh-text: #f2ece0; --nh-text-secondary: #d2c8b4; --nh-text-muted: #aea48f;
@@ -304,8 +309,8 @@
     --nh-border: #dce5eb; --nh-border-strong: #c3d1db;
     --nh-accent: #1a5f8c; --nh-accent-2: #3d87b8; --nh-accent-hover: #144c71;
     --nh-accent-soft: #e7f1f8; --nh-accent-ink: #1a5f8c; --nh-text-on-accent: #ffffff; --nh-focus: #1a5f8c;
-    --nh-sidebar-bg: #f9fbfc; --nh-sidebar-text: #2f4858; --nh-sidebar-muted: #566b7b;
-    --nh-sidebar-hover: #eef4f8; --nh-sidebar-active-bg: #e3eff7; --nh-sidebar-active-text: #164f75; --nh-sidebar-border: #dce5eb;
+    --nh-sidebar-bg: #f5f8fa; --nh-sidebar-text: #2f4858; --nh-sidebar-muted: #566b7b;
+    --nh-sidebar-hover: #e8eff4; --nh-sidebar-active-bg: #1a5f8c; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #dce5eb;
     --nh-radius-card: 6px; --nh-radius-section: 6px; --nh-radius-control: 6px;
     --nh-particle-glyph: "·";
   }
@@ -318,8 +323,8 @@
     --nh-border: #26343f; --nh-border-strong: #364956;
     --nh-accent: #6cb6e6; --nh-accent-2: #3d87b8; --nh-accent-hover: #8cc6ec;
     --nh-accent-soft: #183244; --nh-accent-ink: #7fc0ea; --nh-text-on-accent: #04202f; --nh-focus: #7fc0ea;
-    --nh-sidebar-bg: #141d25; --nh-sidebar-text: #cfdce6; --nh-sidebar-muted: #93a6b5;
-    --nh-sidebar-hover: #1c2833; --nh-sidebar-active-bg: #183244; --nh-sidebar-active-text: #a6d5f3; --nh-sidebar-border: #202c36;
+    --nh-sidebar-bg: #121a21; --nh-sidebar-text: #cfdce6; --nh-sidebar-muted: #93a6b5;
+    --nh-sidebar-hover: #1b2630; --nh-sidebar-active-bg: #6cb6e6; --nh-sidebar-active-text: #04202f; --nh-sidebar-border: #222f3a;
   }
 
   /* ── workspace · 效率台 ── */
@@ -333,9 +338,9 @@
     --nh-border: #dfe4ee; --nh-border-strong: #c7cfde;
     --nh-accent: #4b55c4; --nh-accent-2: #7a83e0; --nh-accent-hover: #3c46a6;
     --nh-accent-soft: #ecedfb; --nh-accent-ink: #444fb8; --nh-text-on-accent: #ffffff; --nh-focus: #4b55c4;
-    --nh-sidebar-bg: #1c2436; --nh-sidebar-text: #d4dcec; --nh-sidebar-muted: #9eabc4;
-    --nh-sidebar-hover: #262f45; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #273049;
-    --nh-sidebar-danger: #ffa3ae; --nh-sidebar-focus: #a7b0ff;
+    --nh-sidebar-bg: #f2f4f8; --nh-sidebar-text: #2f3a52; --nh-sidebar-muted: #59647d;
+    --nh-sidebar-hover: #e6e9f1; --nh-sidebar-active-bg: #4b55c4; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #dfe4ee;
+    --nh-sidebar-danger: #c0303d; --nh-sidebar-focus: #4b55c4;
     --nh-radius-card: 10px; --nh-radius-section: 12px; --nh-radius-control: 10px;
     --nh-particle-glyph: "+";
   }
@@ -348,8 +353,9 @@
     --nh-border: #2a3042; --nh-border-strong: #3a4259;
     --nh-accent: #a7b0ff; --nh-accent-2: #7a83e0; --nh-accent-hover: #bec5ff;
     --nh-accent-soft: #262c4d; --nh-accent-ink: #b2baff; --nh-text-on-accent: #161a40; --nh-focus: #a7b0ff;
-    --nh-sidebar-bg: #0e1119; --nh-sidebar-text: #cfd6e8; --nh-sidebar-muted: #9aa2b9;
-    --nh-sidebar-hover: #1a1f2d; --nh-sidebar-active-bg: #3b45a8; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #1b2030;
+    --nh-sidebar-bg: #12151f; --nh-sidebar-text: #cfd6e8; --nh-sidebar-muted: #9aa2b9;
+    --nh-sidebar-hover: #1c2130; --nh-sidebar-active-bg: #3b45a8; --nh-sidebar-active-text: #ffffff; --nh-sidebar-border: #222838;
+    --nh-sidebar-danger: #ff8d94; --nh-sidebar-focus: #a7b0ff;
   }
 
   /* ── launchpad · 起始页 ── */
@@ -357,7 +363,10 @@
   .theme-preview[data-portal-theme="launchpad"] {
     color-scheme: light;
     --nh-bg: #f7f8f4;
-    --nh-bg-image: radial-gradient(70% 45% at 50% 0%, rgb(159 211 176 / 0.22), transparent 70%);
+    --nh-bg-image:
+      radial-gradient(900px 520px at 16% -4%, rgb(159 211 176 / 0.3), transparent 65%),
+      radial-gradient(800px 480px at 88% 10%, rgb(200 224 170 / 0.26), transparent 62%),
+      radial-gradient(1000px 600px at 50% 112%, rgb(127 176 143 / 0.18), transparent 70%);
     --nh-surface: #ffffff; --nh-surface-raised: #ffffff; --nh-surface-sunken: #eef2ec;
     --nh-card: #ffffff; --nh-card-hover: #f4f8f2;
     --nh-text: #213528; --nh-text-secondary: #3f5547; --nh-text-muted: #56695c;
@@ -372,7 +381,10 @@
   html.dark:root[data-portal-theme="launchpad"],
   .theme-preview.is-dark[data-portal-theme="launchpad"] {
     --nh-bg: #121813;
-    --nh-bg-image: radial-gradient(70% 45% at 50% 0%, rgb(80 140 100 / 0.16), transparent 70%);
+    --nh-bg-image:
+      radial-gradient(900px 520px at 16% -4%, rgb(80 140 100 / 0.24), transparent 65%),
+      radial-gradient(800px 480px at 88% 10%, rgb(120 160 90 / 0.14), transparent 62%),
+      radial-gradient(1000px 600px at 50% 112%, rgb(60 110 80 / 0.2), transparent 70%);
     --nh-surface: #18201a; --nh-surface-raised: #1e2720; --nh-surface-sunken: #151c16;
     --nh-card: #1c251e; --nh-card-hover: #233026;
     --nh-text: #e3ede5; --nh-text-secondary: #c0cfc3; --nh-text-muted: #98ab9c;

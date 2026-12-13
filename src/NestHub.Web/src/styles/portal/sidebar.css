@@ -361,27 +361,6 @@
     padding: 3px;
   }
 
-  /* ── Rail toggle (rendered only for the rail layout) ── */
-  .portal-rail-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 44px;
-    margin-bottom: 12px;
-    border: 1px solid var(--nh-sidebar-border);
-    border-radius: var(--nh-radius-md);
-    background: transparent;
-    color: var(--nh-sidebar-text);
-    font-size: 13px;
-    transition: background-color var(--nh-dur-fast) var(--nh-ease);
-  }
-
-  .portal-rail-toggle:hover {
-    background: var(--nh-sidebar-hover);
-  }
-
   /* ── Drawer footer actions (mobile/tablet only, revealed in responsive.css) ── */
   .portal-sidebar__footer {
     display: none;

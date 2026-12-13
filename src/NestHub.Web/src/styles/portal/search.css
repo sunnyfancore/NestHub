@@ -41,6 +41,142 @@
     margin: 4px auto 8px;
   }
 
+  /* Quiet caption above the Spotlight search (topbar). */
+  .portal-hero__eyebrow {
+    margin: 0;
+    color: var(--nh-text-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1.6;
+    text-align: center;
+  }
+
+  .portal-hero__eyebrow kbd {
+    display: inline-block;
+    min-width: 20px;
+    margin: 0 2px;
+    padding: 1px 6px;
+    border: 1px solid var(--nh-border-strong);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--nh-surface-raised);
+    color: var(--nh-text-secondary);
+    font-family: var(--nh-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    vertical-align: 1px;
+  }
+
+  /*
+   * Live clock & greeting (dock start page). The time is large tabular text with a soft
+   * text-to-accent gradient; every gradient stop stays >= 4.5:1 on the canvas, and the
+   * solid --nh-text fallback is used where background-clip: text is unsupported.
+   */
+  .portal-hero__clock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    text-align: center;
+    user-select: none;
+  }
+
+  .portal-clock-time {
+    display: block;
+    color: var(--nh-text);
+    font-family: var(--nh-font-clock, var(--nh-font-display));
+    font-size: clamp(52px, 7vw, 68px);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .portal-clock-time {
+      background: var(--nh-clock-gradient, linear-gradient(180deg, var(--nh-text) 30%, color-mix(in srgb, var(--nh-text) 62%, var(--nh-accent-ink))));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+  }
+
+  .portal-clock-date,
+  .portal-clock-greeting {
+    display: block;
+    color: var(--nh-text-muted);
+    font-size: 14px;
+    font-weight: 550;
+    letter-spacing: 0.04em;
+    line-height: 1.5;
+  }
+
+  .portal-clock-greeting {
+    color: var(--nh-text-secondary);
+    font-weight: 600;
+  }
+
+  /* ── Workspace view switch: 卡片 / 磁贴 / 列表 segmented control ── */
+  .portal-view-switch {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 2px;
+    height: var(--nh-view-switch-height, 40px);
+    padding: 3px;
+    border: 1px solid var(--nh-border);
+    border-radius: calc(var(--nh-radius-control) - 1px);
+    background: var(--nh-surface-sunken);
+  }
+
+  .portal-view-switch__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 100%;
+    min-width: 52px;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: calc(var(--nh-radius-control) - 4px);
+    background: transparent;
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      box-shadow var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-view-switch__btn :is(.el-icon, .ui-icon, svg) {
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+
+  .portal-view-switch__btn:hover {
+    color: var(--nh-text);
+  }
+
+  .portal-view-switch__btn.is-active {
+    background: var(--nh-surface-raised);
+    color: var(--nh-text);
+    box-shadow: var(--nh-shadow-1), 0 0 0 1px color-mix(in srgb, var(--nh-border) 80%, transparent);
+  }
+
+  .portal-view-switch__btn:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+
   /* ── Quick engine tabs ── */
   .portal-engine-tabs {
     position: relative;

@@ -1,18 +1,85 @@
-/* sakura · 樱糖: candy-soft capsules, sparkle accents and a falling-star sky. */
+/*
+ * sakura · 樱糖 · 星光桌面 (dock): dreamy blush-and-lavender start page under a falling-star
+ * sky. Frosted petal glass search & dock, playful squircle bounce and sparkle accents.
+ */
 @layer nh.theme {
   :root[data-portal-theme="sakura"] {
-    --nh-icon-box: 40px;
-    --nh-icon-img: 24px;
-    --nh-icon-radius: 14px;
-    --nh-search-radius: 28px;
-    --nh-shadow-1: 0 1px 2px rgb(181 48 111 / 0.05), 0 2px 6px rgb(181 48 111 / 0.04);
     --nh-particle-color: #d0609a;
+    --nh-clock-gradient: linear-gradient(180deg, #4a2840 22%, #a82c67 100%);
+    --nh-glass-bg: rgb(255 252 254 / 0.72);
+    --nh-glass-border: rgb(232 185 207 / 0.56);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.75);
   }
 
   html.dark:root[data-portal-theme="sakura"] {
     --nh-particle-color: #f6acd5;
+    --nh-clock-gradient: linear-gradient(180deg, #fff1f8 24%, #f5a3cd 100%);
+    --nh-glass-bg: rgb(46 33 49 / 0.68);
+    --nh-glass-border: rgb(245 163 205 / 0.22);
+    --nh-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
   }
 
+  :root[data-portal-theme="sakura"] :is(.portal-topbar__brand-letter, .portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
+    border-radius: 12px;
+    background: linear-gradient(135deg, #f8c4df, #dcb0ec);
+    color: #5e2149;
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__title::after {
+    content: "✧";
+    color: var(--nh-accent-ink);
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  :root[data-portal-theme="sakura"] .portal-section__icon {
+    border-radius: 9px;
+    background: linear-gradient(135deg, #fde3ef, #efe0fb);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] .portal-section__icon {
+    background: var(--nh-accent-soft);
+  }
+
+  :root[data-portal-theme="sakura"] .portal-engine-tab.is-active {
+    border-color: transparent;
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+  }
+
+  :root[data-portal-theme="sakura"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.75),
+      0 10px 22px -12px rgb(181 48 111 / 0.28),
+      0 2px 5px rgb(181 48 111 / 0.06);
+  }
+
+  html.dark:root[data-portal-theme="sakura"] :is(.portal-card__icon, .portal-pin-tile__icon) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.07),
+      0 12px 24px -12px rgb(0 0 0 / 0.6);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-portal-theme="sakura"] :is(.portal-card, .portal-pin-tile):hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 36%, var(--nh-glass-border));
+      box-shadow:
+        var(--nh-glass-highlight),
+        0 12px 26px -14px color-mix(in srgb, var(--nh-accent) 30%, transparent);
+    }
+
+    :root[data-portal-theme="sakura"] :is(.portal-card, .portal-pin-tile):hover :is(.portal-card__icon, .portal-pin-tile__icon) {
+      transform: translateY(-2px) rotate(-4deg) scale(1.06);
+    }
+  }
+
+  :root[data-portal-theme="sakura"] .portal-view-toggle span.is-active {
+    background: var(--nh-accent);
+    color: var(--nh-text-on-accent);
+    box-shadow: none;
+  }
+
+  /* Drawer (<= 1160px) */
   :root[data-portal-theme="sakura"] .portal-sidebar__logo::after {
     content: "✦ · ✧";
     position: absolute;
@@ -24,12 +91,6 @@
     pointer-events: none;
   }
 
-  :root[data-portal-theme="sakura"] :is(.portal-sidebar__logo-letter, .portal-sidebar__logo-letter-full) {
-    border-radius: 15px;
-    background: linear-gradient(135deg, #f8c4df, #dcb0ec);
-    color: #5e2149;
-  }
-
   :root[data-portal-theme="sakura"] .portal-sidebar__link {
     border-radius: 16px;
   }
@@ -38,7 +99,6 @@
     border-color: color-mix(in srgb, var(--nh-sidebar-active-text) 16%, transparent);
   }
 
-  /* Sparkle on the active pill itself: icons may be <svg>, which cannot render ::after. */
   :root[data-portal-theme="sakura"] .portal-sidebar__link.is-active::after {
     content: "✦";
     position: absolute;
@@ -48,53 +108,5 @@
     font-size: 9px;
     line-height: 1;
     pointer-events: none;
-  }
-
-  :root[data-portal-theme="sakura"] .portal-section__title::after {
-    content: "✧";
-    color: var(--nh-accent-ink);
-    font-size: 18px;
-    line-height: 1;
-  }
-
-  :root[data-portal-theme="sakura"] .portal-section__icon {
-    border-radius: 10px;
-    background: linear-gradient(135deg, #fde3ef, #efe0fb);
-  }
-
-  html.dark:root[data-portal-theme="sakura"] .portal-section__icon {
-    background: var(--nh-accent-soft);
-  }
-
-  :root[data-portal-theme="sakura"] :is(.portal-child-tabs, .portal-child-tab, .portal-tool-btn, .portal-search-submit) {
-    border-radius: var(--nh-radius-pill);
-  }
-
-  :root[data-portal-theme="sakura"] .portal-engine-tab.is-active {
-    border-color: transparent;
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
-  }
-
-  html.dark:root[data-portal-theme="sakura"] .portal-card {
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-portal-theme="sakura"] .portal-card:hover {
-      border-color: var(--nh-accent-ink);
-      box-shadow: 0 10px 22px color-mix(in srgb, var(--nh-accent) 16%, transparent);
-      transform: translateY(-3px);
-    }
-
-    :root[data-portal-theme="sakura"] .portal-card:hover .portal-card__icon {
-      transform: rotate(-6deg) scale(1.06);
-    }
-  }
-
-  :root[data-portal-theme="sakura"] .portal-view-toggle span.is-active {
-    background: var(--nh-accent);
-    color: var(--nh-text-on-accent);
-    box-shadow: none;
   }
 }

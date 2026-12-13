@@ -1,0 +1,377 @@
+/*
+ * Archetype 1 · 现代顶栏 (topbar): no desktop sidebar. A full-width translucent sticky bar
+ * carries the brand, a centred category pill bar and the utility actions; below it sit a
+ * Spotlight hero, pinned quick-launch tiles and borderless, airy category sections with
+ * floating cards. The sidebar remains the slide-out drawer at <= 1160px (responsive.css).
+ * Skins: default2, ocean, liquid, paper.
+ */
+@layer nh.nav {
+  .portal-page.navigation-topbar {
+    --nh-content-max: 1320px;
+    --nh-hero-max: 720px;
+    --nh-search-height: 56px;
+    --nh-search-radius: 999px;
+    --nh-card-radius-topbar: 14px;
+    --nh-grid-template: repeat(5, minmax(0, 1fr));
+    --nh-pin-cols: 6;
+    --nh-pin-gap: 12px;
+    /* Anchors clear the sticky bar at every width. */
+    --nh-scroll-offset: calc(var(--nh-header-height) + 16px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (max-width: 1439px) {
+    .portal-page.navigation-topbar {
+      --nh-grid-template: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1099px) {
+    .portal-page.navigation-topbar {
+      --nh-grid-template: repeat(3, minmax(0, 1fr));
+      --nh-pin-cols: 4;
+    }
+  }
+
+  @media (max-width: 959px) {
+    .portal-page.navigation-topbar {
+      --nh-grid-template: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-page.navigation-topbar {
+      --nh-search-height: 50px;
+      --nh-pin-cols: 3;
+      --nh-pin-gap: 10px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .portal-page.navigation-topbar {
+      --nh-grid-template: minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 1161px) {
+    .navigation-topbar .portal-sidebar {
+      display: none;
+    }
+  }
+
+  .navigation-topbar .portal-main {
+    grid-column: 1;
+    width: 100%;
+  }
+
+  /* ── Full-width translucent sticky bar: [brand] [category pills] [actions] ── */
+  .navigation-topbar .portal-topbar {
+    position: sticky;
+    top: 0;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    align-items: center;
+    gap: 16px;
+    max-width: none;
+    min-height: var(--nh-header-height);
+    padding: 0 max(var(--nh-content-pad), calc((100% - var(--nh-content-max)) / 2));
+    border-bottom: 1px solid var(--nh-header-border);
+    background: color-mix(in srgb, var(--nh-bg) 74%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(16px) saturate(1.6);
+  }
+
+  .navigation-topbar .portal-topbar__left {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .navigation-topbar .portal-topbar__brand {
+    display: inline-flex;
+    font-size: 16px;
+  }
+
+  .navigation-topbar .portal-topbar__actions {
+    grid-column: 3;
+    justify-self: end;
+    flex-wrap: nowrap;
+    margin-left: 0;
+  }
+
+  .navigation-topbar .portal-topbar__center {
+    grid-column: 2;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .navigation-topbar .portal-top-pills {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    max-width: min(100%, 760px);
+    min-width: 0;
+    padding: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    border-radius: var(--nh-radius-pill);
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-text) 4%, transparent);
+    scrollbar-width: none;
+    scroll-behavior: smooth;
+  }
+
+  .navigation-topbar .portal-top-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navigation-topbar .portal-top-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    max-width: 180px;
+    height: 32px;
+    margin: 0;
+    padding: 0 14px;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--nh-radius-pill);
+    background: transparent;
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .navigation-topbar .portal-top-pill :is(svg, i, .ui-icon) {
+    flex-shrink: 0;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+
+  .navigation-topbar .portal-top-pill:hover {
+    color: var(--nh-text);
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+  }
+
+  .navigation-topbar .portal-top-pill.is-active {
+    background: var(--nh-surface-raised);
+    color: var(--nh-text);
+    box-shadow:
+      0 1px 2px rgb(16 24 40 / 0.08),
+      0 2px 8px -2px rgb(16 24 40 / 0.1),
+      0 0 0 1px color-mix(in srgb, var(--nh-border) 60%, transparent);
+  }
+
+  .navigation-topbar .portal-top-pill.is-active :is(svg, i, .ui-icon) {
+    color: var(--nh-accent-ink);
+    opacity: 1;
+  }
+
+  .navigation-topbar .portal-top-pill:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: -2px;
+  }
+
+  @media (max-width: 1160px) {
+    .navigation-topbar .portal-topbar {
+      padding-inline: var(--nh-content-pad);
+    }
+  }
+
+  /* The drawer takes over category navigation on narrow screens. */
+  @media (max-width: 960px) {
+    .navigation-topbar .portal-topbar {
+      display: flex;
+    }
+
+    .navigation-topbar .portal-topbar__center {
+      display: none;
+    }
+
+    .navigation-topbar .portal-topbar__actions {
+      margin-left: auto;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .navigation-topbar .portal-topbar {
+      padding-inline: 12px;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .navigation-topbar .portal-topbar__brand-title {
+      display: none;
+    }
+  }
+
+  /* ── Spotlight hero ── */
+  .navigation-topbar .portal-content {
+    gap: 30px;
+    padding-top: 36px;
+  }
+
+  .navigation-topbar .portal-hero {
+    gap: 12px;
+    margin: 0 auto 4px;
+  }
+
+  .navigation-topbar .portal-search-shell {
+    border-color: color-mix(in srgb, var(--nh-border) 85%, transparent);
+    background: var(--nh-surface-raised);
+    box-shadow:
+      0 1px 2px rgb(16 24 40 / 0.04),
+      0 12px 32px -14px color-mix(in srgb, var(--nh-accent) 28%, rgb(16 24 40 / 0.22)),
+      0 24px 56px -32px rgb(16 24 40 / 0.2);
+  }
+
+  .navigation-topbar .portal-search-submit {
+    border-radius: calc(var(--nh-search-radius) - 6px);
+  }
+
+  @media (max-width: 1160px) {
+    .navigation-topbar .portal-content {
+      padding-top: 24px;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .navigation-topbar .portal-content {
+      gap: 24px;
+      padding-top: 16px;
+    }
+  }
+
+  /* ── Pinned quick-launch tiles ── */
+  .navigation-topbar .portal-pinned--tiles .portal-pinned__head {
+    padding-inline: 2px;
+  }
+
+  .navigation-topbar .portal-pin-tile {
+    border-radius: 18px;
+  }
+
+  /*
+   * ── Borderless airy sections: no panel, no rule. The 12px padding + equal negative margin
+   * keeps a paint gutter for card hover lift/shadows under content-visibility containment
+   * while the visual box stays flush (effective padding 0).
+   */
+  .navigation-topbar .portal-section {
+    margin: -12px;
+    padding: 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .navigation-topbar .portal-section__head {
+    margin-bottom: 14px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .navigation-topbar .portal-section__title::before {
+    display: none;
+  }
+
+  .navigation-topbar .portal-section__title h2 {
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .navigation-topbar .portal-section__icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .navigation-topbar i.portal-section__icon {
+    padding: 6.5px 0;
+  }
+
+  .navigation-topbar svg.portal-section__icon {
+    padding: 5.5px;
+  }
+
+  .navigation-topbar .portal-section__count {
+    background: color-mix(in srgb, var(--nh-text) 6%, transparent);
+  }
+
+  .navigation-topbar .portal-child-tabs {
+    border-color: transparent;
+    border-radius: var(--nh-radius-pill);
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+  }
+
+  .navigation-topbar .portal-child-tab {
+    border-radius: var(--nh-radius-pill);
+    color: var(--nh-text-secondary);
+  }
+
+  .navigation-topbar .portal-child-tab:hover {
+    background: color-mix(in srgb, var(--nh-text) 5%, transparent);
+  }
+
+  .navigation-topbar .portal-child-tab.is-active {
+    background: var(--nh-surface-raised);
+    color: var(--nh-text);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.08), 0 0 0 1px color-mix(in srgb, var(--nh-border) 60%, transparent);
+  }
+
+  /* ── Floating cards: translucent sheet, hairline edge, crisp hover lift ── */
+  .navigation-topbar .portal-card {
+    border-color: color-mix(in srgb, var(--nh-border) 70%, transparent);
+    border-radius: var(--nh-card-radius-topbar);
+    background: color-mix(in srgb, var(--nh-card) 84%, transparent);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 14px -10px rgb(16 24 40 / 0.18);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .navigation-topbar .portal-card:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 28%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow:
+        0 14px 30px -14px color-mix(in srgb, var(--nh-accent) 30%, rgb(16 24 40 / 0.3)),
+        0 2px 6px rgb(16 24 40 / 0.05);
+      transform: translateY(-3px);
+    }
+  }
+
+  /* Dark canvases: deeper ambient shadows instead of tinted blooms. */
+  :root.dark .navigation-topbar .portal-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px -12px rgb(0 0 0 / 0.6);
+  }
+
+  :root.dark .navigation-topbar .portal-top-pill.is-active,
+  :root.dark .navigation-topbar .portal-child-tab.is-active {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px color-mix(in srgb, var(--nh-border-strong) 70%, transparent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root.dark .navigation-topbar .portal-card:hover {
+      box-shadow:
+        0 16px 32px -14px rgb(0 0 0 / 0.7),
+        0 0 0 1px color-mix(in srgb, var(--nh-accent) 16%, transparent);
+    }
+  }
+
+  /* The footer floats on the canvas too. */
+  .navigation-topbar .portal-footer {
+    max-width: calc(var(--nh-content-max) + var(--nh-content-pad) * 2);
+  }
+}

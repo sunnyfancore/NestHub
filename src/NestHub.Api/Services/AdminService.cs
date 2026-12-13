@@ -125,89 +125,89 @@ public sealed class AdminService
             new AdminThemeOptionDto
             {
                 Name = "default2",
-                Title = "经典 · 简洁导航",
-                Version = "1.4.0",
-                Description = "雾白背景与珊瑚点缀，紧凑清晰的书签卡片，适合日常导航。",
+                Title = "经典 · 现代顶栏",
+                Version = "1.5.0",
+                Description = "无侧栏现代顶栏布局，靛蓝极光画布、Spotlight 居中搜索、置顶直达与轻盈悬浮卡片。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
             {
                 Name = "ocean",
-                Title = "海洋 · 蔚蓝清爽",
-                Version = "1.4.0",
-                Description = "海洋蔚蓝主题，深蓝侧边栏搭配清爽白色内容区，专业大气。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "neon",
-                Title = "霓虹 · 未来科技",
-                Version = "1.4.0",
-                Description = "赛博朋克主题，霓虹灯光效果搭配暗色基底，科技潮流感。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "paper",
-                Title = "纸笺 · 温润书卷",
-                Version = "1.4.0",
-                Description = "暖色纸张主题，温润书卷气息搭配棕金色调，文艺雅致。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "sakura",
-                Title = "樱糖 · 二次元粉色",
-                Version = "1.4.0",
-                Description = "樱花粉与奶油白，糖果渐变、星光点缀与轻盈悬浮反馈，支持夜樱深色模式与手机布局。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "lime",
-                Title = "青柠 · 清新自然",
-                Version = "1.4.0",
-                Description = "石墨黑与青柠绿的现代卡片主题，柔光流动、卡片高光与渐入动效，支持深色模式与手机。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "blackgold",
-                Title = "曜金 · 高级黑金",
-                Version = "1.4.0",
-                Description = "曜石黑与香槟金，精致细线与柔和光泽，适合沉稳高级的导航空间。",
+                Title = "海洋 · 蔚蓝顶栏",
+                Version = "1.5.0",
+                Description = "蔚蓝透感粘性顶栏与胶囊分类筛选，海潮下划线标题与轻盈悬浮卡片，清爽开阔。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
             {
                 Name = "liquid",
                 Title = "流光 · 液态玻璃",
-                Version = "1.4.0",
-                Description = "冰透渐变与磨砂玻璃卡片，柔和高光与悬浮反馈，清透灵动。",
+                Version = "1.5.0",
+                Description = "液态毛玻璃粘性顶栏与冰透悬浮卡片，柔和高光描边与极光流动氛围，清透灵动。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
             {
-                Name = "directory",
-                Title = "网址簿 · 经典目录",
-                Version = "1.4.0",
-                Description = "白底蓝绿链接、紧凑网址网格与分类分隔，适合大量网址快速查找。",
-                ScreenshotUrl = ""
-            },
-            new AdminThemeOptionDto
-            {
-                Name = "workspace",
-                Title = "效率台 · 侧栏工作台",
-                Version = "1.4.0",
-                Description = "深色分类侧栏与整齐工具卡片，适合工作资源和团队常用工具。",
+                Name = "paper",
+                Title = "纸笺 · 温润书卷",
+                Version = "1.5.0",
+                Description = "暖色宣纸顶栏流，衬线排版、双线书卷章节标题与棕金纸面卡片，温润雅致。",
                 ScreenshotUrl = ""
             },
             new AdminThemeOptionDto
             {
                 Name = "launchpad",
-                Title = "起始页 · 极简导航",
-                Version = "1.4.0",
-                Description = "居中大搜索、宽松留白与图标卡片，适合个人浏览器起始页。",
+                Title = "起始页 · 沉浸桌面",
+                Version = "1.5.0",
+                Description = "沉浸式桌面起始页：大时钟问候、磨砂搜索栏、居中应用图标墙与底部悬浮毛玻璃 Dock。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "neon",
+                Title = "霓虹 · 未来暗夜",
+                Version = "1.5.0",
+                Description = "暗夜赛博桌面起始页：荧光大时钟、霓虹描边应用图标与悬浮能量 Dock，未来感十足。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "blackgold",
+                Title = "曜金 · 黑金桌面",
+                Version = "1.5.0",
+                Description = "曜石黑与香槟金桌面起始页：衬线金辉时钟、精致细线图标墙与天鹅绒质感悬浮 Dock。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "sakura",
+                Title = "樱糖 · 星光桌面",
+                Version = "1.5.0",
+                Description = "星光樱粉桌面起始页：柔粉时钟、星雨夜空与轻盈灵动应用图标，支持日夜双模式。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "workspace",
+                Title = "效率台 · 无框工作台",
+                Version = "1.5.0",
+                Description = "无框一体侧栏工作台，集成 Spotlight 搜索、卡片/磁贴/列表三视图切换与置顶快捷条。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "directory",
+                Title = "网址簿 · 极简目录",
+                Version = "1.5.0",
+                Description = "清爽蓝调无框目录工作台，锐利双色标题线与三视图切换，适合海量网址高效检索。",
+                ScreenshotUrl = ""
+            },
+            new AdminThemeOptionDto
+            {
+                Name = "lime",
+                Title = "青柠 · 清新效率台",
+                Version = "1.5.0",
+                Description = "同色系无框效率台搭配高对比青柠亮色激活态，支持卡片/磁贴/列表切换与暗色模式。",
                 ScreenshotUrl = ""
             }
         ];

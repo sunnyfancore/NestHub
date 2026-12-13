@@ -139,6 +139,8 @@
 
   /* Monogram fallback fills the whole tile with a per-site gradient (--mono-bg inline). */
   .portal-card__fallback {
+    position: absolute;
+    inset: 0;
     display: grid;
     place-items: center;
     width: 100%;
@@ -318,5 +320,241 @@
 
   .portal-card--chosen {
     box-shadow: var(--nh-shadow-3);
+  }
+
+  /*
+   * ── Pinned quick access: squircle launch tiles (topbar / dock) and pill chips (workspace).
+   * Shared look lives here; column counts and placement live in nav-*.css.
+   */
+  .portal-pinned {
+    position: relative;
+    min-width: 0;
+  }
+
+  .portal-pinned__head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    margin-bottom: 12px;
+  }
+
+  .portal-pinned__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    color: var(--nh-text);
+    font-family: var(--nh-font-display);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.4;
+  }
+
+  .portal-pinned__meta {
+    flex-shrink: 0;
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .portal-pinned__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--nh-pin-cols, 6), minmax(0, 1fr));
+    gap: var(--nh-pin-gap, 12px);
+  }
+
+  .portal-pin-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-width: 0;
+    margin: 0;
+    padding: 14px 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--nh-border) 72%, transparent);
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--nh-card) 82%, transparent);
+    color: var(--nh-text);
+    font: inherit;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform var(--nh-dur-base) var(--nh-ease),
+      box-shadow var(--nh-dur-base) var(--nh-ease),
+      border-color var(--nh-dur-base) var(--nh-ease),
+      background-color var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-pin-tile__icon,
+  .portal-pin-chip__icon {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    align-content: center;
+    flex: 0 0 auto;
+    overflow: hidden;
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    text-align: center;
+    transition:
+      transform var(--nh-dur-base) var(--nh-ease-out),
+      background-color var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-pin-tile__icon {
+    width: var(--nh-pin-icon, 48px);
+    height: var(--nh-pin-icon, 48px);
+    border-radius: var(--nh-pin-radius, 14px);
+    font-size: 20px;
+    box-shadow: 0 6px 14px -8px rgb(16 24 40 / 0.35);
+  }
+
+  .portal-pin-chip__icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon) img {
+    position: absolute;
+    inset: 0;
+    width: 62%;
+    height: 62%;
+    margin: auto;
+    border-radius: 3px;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.14s var(--nh-ease);
+  }
+
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon) img.is-loaded {
+    opacity: 1;
+  }
+
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon):has(> img.is-loaded) {
+    background: var(--nh-icon-tile);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 70%, transparent);
+  }
+
+  .portal-pin-tile__icon:has(> img.is-loaded) {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 70%, transparent),
+      0 6px 14px -8px rgb(16 24 40 / 0.35);
+  }
+
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon):has(> img.is-loaded) > .portal-card__fallback {
+    opacity: 0;
+  }
+
+  .portal-pin-tile__icon .portal-card__fallback {
+    font-size: 19px;
+  }
+
+  .portal-pin-chip__icon .portal-card__fallback {
+    font-size: 10px;
+    text-shadow: none;
+  }
+
+  .portal-pin-tile__label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--nh-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-pinned__chips {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .portal-pinned__chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-pin-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    max-width: 220px;
+    height: 34px;
+    margin: 0;
+    padding: 0 13px 0 6px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-pill);
+    background: var(--nh-surface);
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: var(--nh-shadow-1);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-pin-chip__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .portal-pin-tile:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 30%, var(--nh-border));
+      background: var(--nh-card-hover);
+      box-shadow: var(--nh-shadow-2);
+      transform: translateY(-2px);
+    }
+
+    .portal-pin-tile:hover .portal-pin-tile__icon {
+      transform: scale(1.05);
+    }
+
+    .portal-pin-chip:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 38%, var(--nh-border));
+      background: var(--nh-surface-raised);
+      color: var(--nh-text);
+    }
+  }
+
+  .portal-pin-tile:active {
+    transform: scale(0.97);
+  }
+
+  .portal-pin-chip:active {
+    transform: scale(0.97);
+  }
+
+  :is(.portal-pin-tile, .portal-pin-chip):focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
   }
 }
