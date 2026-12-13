@@ -324,6 +324,15 @@ test('openOnNewTab alone saves without requesting tabs permission and stores onl
   assert.equal(store.get('nesthub.newtab'), undefined, 'URL is never mirrored into localStorage');
 });
 
+test('manual openNavigation strips path, query and hash to the root origin', async () => {
+  const app = await setup(false, false, { connection: undefined });
+  const created = [];
+  app.context.chrome.tabs.create = async options => created.push({ url: options.url, active: options.active });
+  app.element('site').value = 'https://nest.example/admin?token=leak#section';
+  await app.element('openNavigation').handlers.click();
+  assert.deepEqual(created, [{ url: 'https://nest.example/', active: true }]);
+});
+
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
 const autoConnection = { site: 'https://nest.example', token: 'auto-token', authMode: 'session', source: 'website', expiresAtUtc: '2030-01-01T00:00:00Z', tenantId: 'tenant-id', sessionVersion: 1 };
 

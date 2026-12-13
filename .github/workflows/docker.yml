@@ -72,7 +72,7 @@ jobs:
           grep -qi '^server-timing:' /tmp/portal-headers
           curl --fail http://localhost:5186/downloads/nesthub-extension.zip -o /tmp/extension.zip
           unzip -t /tmp/extension.zip
-          python3 -c 'import json, zipfile; z = zipfile.ZipFile("/tmp/extension.zip"); names = set(z.namelist()); required = {"manifest.json", "background.js", "site-sync.js", "popup.html", "popup.js", "floating.js", "newtab.html", "newtab.js", "newtab.css"}; missing = required - names; assert not missing, f"missing: {missing}"; m = json.loads(z.read("manifest.json")); assert m.get("version") == "1.5.0" and m.get("chrome_url_overrides", {}).get("newtab") == "newtab.html", m'
+          python3 -c 'import json, zipfile; z = zipfile.ZipFile("/tmp/extension.zip"); names = set(z.namelist()); required = {"manifest.json", "background.js", "site-sync.js", "popup.html", "popup.js", "floating.js", "newtab.html", "newtab.js", "newtab.css"}; missing = required - names; assert not missing, f"missing: {missing}"; m = json.loads(z.read("manifest.json")); assert m.get("version") == "1.6.0" and m.get("chrome_url_overrides", {}).get("newtab") == "newtab.html", m'
           docker compose exec -T nesthub sh -c 'echo persistent > /app/AppData/ci-persistence'
           docker compose up -d --force-recreate nesthub --wait --wait-timeout 300
           docker compose exec -T nesthub sh -c 'test "$(cat /app/AppData/ci-persistence)" = persistent'

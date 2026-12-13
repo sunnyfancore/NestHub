@@ -350,7 +350,7 @@ chrome.runtime.onInstalled.addListener(() => {
 // New-tab navigation is handled directly by chrome_url_overrides (newtab.html + newtab.js), so background.js
 // never listens to tabs.onCreated / tabs.onUpdated and can never hijack window.open(), OAuth or site redirects.
 // Only optional browser-startup navigation (for session-restore users) runs here on runtime.onStartup.
-const navSettingKeys = ['connection', 'site', 'startupUrl', 'openOnStartup', 'openOnNewTab'];
+const navSettingKeys = ['connection', 'site', 'startupUrl', 'openOnStartup', 'openOnNewTab', 'autoConnectPaused'];
 const startupWaitTtl = 8000;
 let startupPending = null; // { expires }: one-shot wait when onStartup fired before the first normal window opened
 let startupFlight = null;
@@ -384,6 +384,7 @@ function loadNavConfig() {
     navCache = {
       openOnStartup: settings.openOnStartup === true,
       openOnNewTab: settings.openOnNewTab !== false,
+      disconnected: settings.autoConnectPaused === true && !settings.connection,
       url: navigationUrl(settings),
       hasTabs: hasTabs === true
     };
@@ -423,7 +424,7 @@ async function runStartupPage(retried = false) {
     loadNavConfig(),
     chrome.windows.getAll({ windowTypes: ['normal'], populate: true })
   ]);
-  if (!config.openOnStartup || !config.url || !config.hasTabs) {
+  if (!config.openOnStartup || config.disconnected || !config.url || !config.hasTabs) {
     startupPending = null;
     return;
   }

@@ -498,7 +498,7 @@ $('saveStartup').addEventListener('click', async () => {
 $('openNavigation').addEventListener('click', async () => {
   try {
     const site = normalizeSite(connection?.site || $('site').value);
-    await chrome.tabs.create({ url: site.href, active: true });
+    await chrome.tabs.create({ url: `${site.origin}/`, active: true });
   } catch (error) { fail(error); }
 });
 for (const id of ['openOnStartup', 'openOnNewTab', 'floating']) {

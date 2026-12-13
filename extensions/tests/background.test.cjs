@@ -377,6 +377,16 @@ test('startup rejects remote plaintext http URLs and allows loopback http', asyn
   assert.equal(localHttp.openedTabs[0].url, 'http://localhost:5173/');
 });
 
+test('startup does not auto-open a disconnected site while autoConnectPaused is active', async () => {
+  const app = setup([{ id: 168, windowId: 1, url: 'https://a.example/' }], false, {
+    settings: { connection: null, site: 'https://nav.example', startupUrl: 'https://nav.example/', autoConnectPaused: true, openOnStartup: true }
+  });
+  app.startup();
+  await settle();
+  assert.equal(app.openedTabs.length, 0);
+  assert.equal(app.updatedTabs.length, 0);
+});
+
 test('startup config cache is invalidated by relevant storage and permission changes only', async () => {
   const app = setup([{ id: 170, windowId: 1, url: 'https://a.example/' }], false, { settings: { connection: { site: 'https://nav.example' }, openOnStartup: true } });
   app.startup();

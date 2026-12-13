@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-REQUIRED_EXTENSION_FILES = {"manifest.json", "background.js", "site-sync.js", "popup.html", "popup.js", "floating.js"}
+REQUIRED_EXTENSION_FILES = {"manifest.json", "background.js", "site-sync.js", "popup.html", "popup.js", "floating.js", "newtab.html", "newtab.js", "newtab.css"}
 
 revision = sys.argv[1]
 if not re.fullmatch(r"[a-f0-9]{40}", revision):
