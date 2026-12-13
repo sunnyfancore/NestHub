@@ -402,18 +402,34 @@ chrome.storage.onChanged?.addListener((changes, area) => {
 });
 chrome.permissions.onAdded?.addListener(invalidateNavCache);
 chrome.permissions.onAdded?.addListener(() => { syncSiteScript().catch(console.error); });
-function isExtensionNewTab(url) {
+// Chrome reports overridden new-tab pages as `chrome://newtab/` (or `edge://newtab/`) in the tabs API
+// even while rendering chrome_url_overrides (`newtab.html`), so startup deduplication must recognize both.
+const startupNewTabUrls = new Set([
+  'chrome://newtab/',
+  'chrome://newtab',
+  'chrome://new-tab-page/',
+  'chrome://new-tab-page',
+  'chrome://new-tab-page-third-party/',
+  'chrome://new-tab-page-third-party',
+  'edge://newtab/',
+  'edge://newtab',
+  'edge://new-tab-page-third-party/',
+  'edge://new-tab-page-third-party',
+  'about:newtab'
+]);
+function isStartupNewTabUrl(url) {
   if (typeof url !== 'string' || !url) return false;
   const newTabUrl = chrome.runtime.getURL('newtab.html');
-  return url === newTabUrl || url.startsWith(`${newTabUrl}?`) || url.startsWith(`${newTabUrl}#`);
+  if (url === newTabUrl || url.startsWith(`${newTabUrl}?`) || url.startsWith(`${newTabUrl}#`)) return true;
+  return startupNewTabUrls.has(url.split(/[?#]/)[0].toLowerCase());
 }
-/** Strict check: the tab is exclusively the extension's newtab page (not navigating away to a real site). */
-function isPureExtensionNewTab(tab) {
+/** Strict check: the tab is exclusively a new-tab page (not navigating away to a real site). */
+function isPureStartupNewTab(tab) {
   if (!tab || tab.id == null || tab.incognito) return false;
   const url = tab.url || '';
   const pending = tab.pendingUrl || '';
-  if (pending) return isExtensionNewTab(pending) && (!url || url === 'about:blank' || isExtensionNewTab(url));
-  return isExtensionNewTab(url);
+  if (pending) return isStartupNewTabUrl(pending) && (!url || url === 'about:blank' || isStartupNewTabUrl(url));
+  return isStartupNewTabUrl(url);
 }
 function openStartupPage(retried = false) {
   if (!startupFlight) startupFlight = runStartupPage(retried).finally(() => { startupFlight = null; });
@@ -428,11 +444,13 @@ async function runStartupPage(retried = false) {
     startupPending = null;
     return;
   }
+  const targetOrigin = siteOrigin(config.url);
   const candidates = windows.filter(window => window.type === 'normal' && !window.incognito);
   const tabsOf = window => window.tabs || [];
   const hasNavOrNewTab = tab => {
     const urls = [tab.url, tab.pendingUrl].filter(Boolean);
-    return urls.some(url => url === config.url) || (config.openOnNewTab && isPureExtensionNewTab(tab));
+    return urls.some(url => url === config.url || (targetOrigin && siteOrigin(url) === targetOrigin))
+      || (config.openOnNewTab && isPureStartupNewTab(tab));
   };
   if (candidates.some(window => tabsOf(window).some(hasNavOrNewTab))) {
     startupPending = null;
@@ -450,10 +468,10 @@ async function runStartupPage(retried = false) {
     return runStartupPage(true);
   }
   startupPending = null;
-  const blank = targetTabs.find(isPureExtensionNewTab);
+  const blank = targetTabs.find(isPureStartupNewTab);
   if (blank?.id != null) {
     const current = chrome.tabs.get ? await chrome.tabs.get(blank.id).catch(() => null) : blank;
-    if (isPureExtensionNewTab(current) && current.windowId === target.id) {
+    if (isPureStartupNewTab(current) && current.windowId === target.id) {
       await chrome.tabs.update(blank.id, { url: config.url });
       return;
     }

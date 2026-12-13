@@ -182,24 +182,32 @@ test('opt-in registers floating button, opens original tab collection window and
   assert.equal((await app.send({ type: 'floating-open' }, webpage)).ok, false);
 });
 
-test('startup avoids duplicating an already-open extension newtab page or target URL', async () => {
-  const app = setup([{ id: 1, windowId: 1, url: 'chrome-extension://test/newtab.html' }]);
-  app.storage.connection.site = 'https://nav.example';
-  app.storage.startupUrl = 'https://obsolete.example/';
-  app.storage.openOnStartup = true;
-  app.startup(); app.startup();
+test('startup avoids duplicating an already-open chrome://newtab, extension newtab, or same-origin navigation tab', async () => {
+  for (const existingUrl of ['chrome://newtab/', 'edge://newtab/', 'chrome-extension://test/newtab.html']) {
+    const app = setup([{ id: 1, windowId: 1, url: existingUrl }]);
+    app.storage.connection.site = 'https://nav.example';
+    app.storage.startupUrl = 'https://obsolete.example/';
+    app.storage.openOnStartup = true;
+    app.startup(); app.startup();
+    await settle();
+    // When openOnNewTab is enabled (default), chrome_url_overrides already redirects the startup newtab — zero duplicate tabs.
+    assert.equal(app.openedTabs.length, 0, `must not open duplicate tab for ${existingUrl}`);
+    assert.equal(app.updatedTabs.length, 0, `must not double-update ${existingUrl}`);
+    // When openOnNewTab is paused, openOnStartup reuses that startup newtab cleanly.
+    app.storage.openOnNewTab = false;
+    app.startup();
+    await settle();
+    assert.equal(app.openedTabs.length, 0);
+    assert.equal(app.updatedTabs.length, 1);
+    assert.equal(app.updatedTabs[0].url, nav);
+    assert.equal('active' in app.updatedTabs[0], false);
+  }
+  const sameOrigin = setup([{ id: 2, windowId: 1, url: 'https://nav.example/admin' }]);
+  sameOrigin.storage.connection.site = 'https://nav.example';
+  sameOrigin.storage.openOnStartup = true;
+  sameOrigin.startup();
   await settle();
-  // When openOnNewTab is enabled (default), newtab.html already redirects itself — no duplicate tab or extra update.
-  assert.equal(app.openedTabs.length, 0);
-  assert.equal(app.updatedTabs.length, 0);
-  // When openOnNewTab is paused, openOnStartup reuses the open newtab.html tab cleanly.
-  app.storage.openOnNewTab = false;
-  app.startup();
-  await settle();
-  assert.equal(app.openedTabs.length, 0);
-  assert.equal(app.updatedTabs.length, 1);
-  assert.equal(app.updatedTabs[0].url, nav);
-  assert.equal('active' in app.updatedTabs[0], false);
+  assert.equal(sameOrigin.openedTabs.length, 0);
 });
 
 test('background never registers tabs.onCreated or tabs.onUpdated so webpage redirects and OAuth popups are never touched', async () => {
