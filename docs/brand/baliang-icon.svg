@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bl-bg" x1="10" y1="8" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c3bc2"/>
+      <stop offset="55%" stop-color="#4353e8"/>
+      <stop offset="100%" stop-color="#6175ff"/>
+    </linearGradient>
+    <linearGradient id="bl-sheen" x1="64" y1="4" x2="64" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.26"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="bl-left" x1="34" y1="30" x2="58" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+    <linearGradient id="bl-right" x1="70" y1="30" x2="94" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#c7d2fe"/>
+    </linearGradient>
+  </defs>
+  <!-- Squircle body -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bl-bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bl-sheen)"/>
+  <rect x="5.5" y="5.5" width="117" height="117" rx="26.5" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.5"/>
+  <!-- Architectural "捌兩" Emblem: twin poised wings ("八" / balanced scale) framing a crisp 4-point compass star -->
+  <path d="M55 34L31 92H46.5L59.5 58L55 34Z" fill="url(#bl-left)"/>
+  <path d="M73 34L97 92H81.5L68.5 58L73 34Z" fill="url(#bl-right)"/>
+  <!-- Poised horizon balance bar -->
+  <rect x="47" y="84" width="34" height="8" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <!-- Luminous 4-point compass star fulcrum -->
+  <path d="M64 46L67.6 56.4L78 60L67.6 63.6L64 74L60.4 63.6L50 60L60.4 56.4L64 46Z" fill="#ffffff"/>
+</svg>
