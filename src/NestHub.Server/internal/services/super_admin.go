@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -52,7 +53,7 @@ func NewSuperAdminService(store *db.Store, portalCache *cache.PortalCache, sessi
 
 func (s *SuperAdminService) GetTenants(ctx context.Context) ([]AdminTenantDTO, error) {
 	// DB-grouped bookmark counts per tenant (must complete & close cursor before opening next query on SQLite)
-	countRows, err := s.store.DB.QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks GROUP BY tenant_id`)
+	countRows, err := s.store.Read().QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks GROUP BY tenant_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +73,7 @@ func (s *SuperAdminService) GetTenants(ctx context.Context) ([]AdminTenantDTO, e
 	}
 	_ = countRows.Close()
 
-	rows, err := s.store.DB.QueryContext(ctx,
+	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT id, name, display_name, email, is_active, is_super_admin, created_at
 		 FROM tenants WHERE id <> ? ORDER BY created_at ASC`,
 		models.PublicTenantID,
@@ -129,7 +130,7 @@ func (s *SuperAdminService) CreateTenant(ctx context.Context, req CreateTenantRe
 	}
 
 	var dup int
-	if err := s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tenants WHERE LOWER(email) = ?`, email).Scan(&dup); err != nil {
+	if err := s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM tenants WHERE LOWER(email) = ?`, email).Scan(&dup); err != nil {
 		return nil, err
 	}
 	if dup > 0 {
@@ -188,7 +189,7 @@ func (s *SuperAdminService) CreateTenant(ctx context.Context, req CreateTenantRe
 
 func (s *SuperAdminService) ToggleTenantActive(ctx context.Context, tenantID string) error {
 	var isActiveRaw, isSuperRaw any
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT is_active, is_super_admin FROM tenants WHERE id = ? LIMIT 1`,
 		tenantID,
 	).Scan(&isActiveRaw, &isSuperRaw)
@@ -227,6 +228,7 @@ func (s *SuperAdminService) ToggleTenantActive(ctx context.Context, tenantID str
 		return BadRequest("租户状态已变更，请刷新。")
 	}
 
+	security.Audit(ctx, "tenant_active_changed", slog.String("tenant_id", tenantID), slog.Bool("active", !currentlyActive))
 	s.sessions.Invalidate(tenantID)
 	s.cache.InvalidateTenant(tenantID)
 	return nil
@@ -257,6 +259,7 @@ func (s *SuperAdminService) ResetPassword(ctx context.Context, tenantID, newPass
 		return BadRequest("租户不存在。")
 	}
 
+	security.Audit(ctx, "tenant_password_reset", slog.String("tenant_id", tenantID))
 	s.sessions.Invalidate(tenantID)
 	return nil
 }
@@ -267,7 +270,7 @@ func (s *SuperAdminService) UpdateTenant(ctx context.Context, tenantID, name str
 		return BadRequest("租户名称不能为空。")
 	}
 	var exists int
-	if err := s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tenants WHERE id = ?`, tenantID).Scan(&exists); err != nil {
+	if err := s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM tenants WHERE id = ?`, tenantID).Scan(&exists); err != nil {
 		return err
 	}
 	if exists == 0 {

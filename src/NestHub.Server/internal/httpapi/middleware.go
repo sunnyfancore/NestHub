@@ -4,9 +4,13 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -202,8 +206,12 @@ func (l *FixedWindowLimiter) Allow(key string) bool {
 
 func (l *FixedWindowLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
+		ip := security.ClientIP(r.Context())
+		if ip == "" {
+			ip = clientIP(r, nil)
+		}
 		if !l.Allow(ip) {
+			security.Audit(r.Context(), "rate_limited", slog.Int("limit", l.limit))
 			w.Header().Set("Retry-After", "60")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -215,21 +223,74 @@ func (l *FixedWindowLimiter) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first := strings.TrimSpace(strings.Split(xff, ",")[0])
-		if first != "" {
-			return first
+// requestLog resolves the peer once and logs route templates without parameters.
+func requestLog(proxies []string) func(http.Handler) http.Handler {
+	var trusted []netip.Prefix
+	for _, raw := range proxies {
+		v := strings.TrimSpace(raw)
+		if prefix, err := netip.ParsePrefix(v); err == nil {
+			trusted = append(trusted, prefix)
+		} else if ip, err := netip.ParseAddr(v); err == nil {
+			ip = ip.Unmap()
+			trusted = append(trusted, netip.PrefixFrom(ip, ip.BitLen()))
 		}
 	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return xri
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			ctx := security.WithClientIP(r.Context(), clientIP(r, trusted))
+			rw := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(rw, r.WithContext(ctx))
+			status := rw.Status()
+			if status == 0 {
+				status = http.StatusOK
+			}
+			security.Audit(ctx, "http_request", slog.String("method", r.Method), slog.String("route", chi.RouteContext(ctx).RoutePattern()), slog.Int("status", status), slog.Int64("duration_us", time.Since(start).Microseconds()))
+		})
 	}
+}
+
+// clientIP walks from the direct peer and stops at the first untrusted hop.
+func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	isTrusted := func(ip netip.Addr) bool {
+		for _, p := range trusted {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	if !isTrusted(peer) {
+		return peer.String()
+	}
+	chain := r.Header.Values("X-Forwarded-For")
+	if len(chain) == 0 {
+		if ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil && ip.Zone() == "" {
+			return ip.Unmap().String()
+		}
+		return peer.String()
+	}
+	hops := strings.Split(strings.Join(chain, ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil || ip.Zone() != "" {
+			return peer.String()
+		}
+		peer = ip.Unmap()
+		if !isTrusted(peer) {
+			break
+		}
+	}
+	return peer.String()
 }
 
 // CompressionMiddleware applies Brotli (preferred) or Gzip compression to static assets
@@ -274,11 +335,11 @@ func CompressionMiddleware(next http.Handler) http.Handler {
 
 type compressResponseWriter struct {
 	http.ResponseWriter
-	encoding    string
-	writer      io.WriteCloser
-	decided     bool
+	encoding     string
+	writer       io.WriteCloser
+	decided      bool
 	compressible bool
-	statusCode  int
+	statusCode   int
 }
 
 func (w *compressResponseWriter) decide(status int) {

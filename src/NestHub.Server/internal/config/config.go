@@ -30,7 +30,8 @@ type JwtConfig struct {
 }
 
 type AppConfig struct {
-	PublicBaseUrl string `json:"PublicBaseUrl"`
+	TrustedProxies []string `json:"TrustedProxies"`
+	PublicBaseUrl  string   `json:"PublicBaseUrl"`
 }
 
 type CorsConfig struct {
@@ -162,8 +163,11 @@ func Load() *Config {
 	cfg.BuildRevision = strings.TrimSpace(os.Getenv("NESTHUB_BUILD_REVISION"))
 	cfg.AppLauncher = parseBool(os.Getenv("NESTHUB_APP_LAUNCHER"))
 
+	if proxies := loadListEnv("App__TrustedProxies"); len(proxies) > 0 {
+		cfg.App.TrustedProxies = proxies
+	}
 	// CORS origins from Cors__AllowedOrigins__0, __1... or comma-separated Cors__AllowedOrigins
-	if origins := loadCorsEnv(); len(origins) > 0 {
+	if origins := loadListEnv("Cors__AllowedOrigins"); len(origins) > 0 {
 		cfg.Cors.AllowedOrigins = origins
 	}
 
@@ -240,13 +244,13 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func loadCorsEnv() []string {
+func loadListEnv(key string) []string {
 	type indexed struct {
 		idx int
 		val string
 	}
 	var items []indexed
-	prefix := "Cors__AllowedOrigins__"
+	prefix := key + "__"
 	for _, kv := range os.Environ() {
 		parts := strings.SplitN(kv, "=", 2)
 		if len(parts) != 2 {
@@ -271,7 +275,7 @@ func loadCorsEnv() []string {
 		}
 		return out
 	}
-	if raw := strings.TrimSpace(os.Getenv("Cors__AllowedOrigins")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
 		parts := strings.Split(raw, ",")
 		out := make([]string, 0, len(parts))
 		for _, p := range parts {

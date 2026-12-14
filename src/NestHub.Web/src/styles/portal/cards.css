@@ -394,7 +394,8 @@
   }
 
   .portal-pin-tile__icon,
-  .portal-pin-chip__icon {
+  .portal-pin-chip__icon,
+  .portal-frequent__icon {
     position: relative;
     display: inline-grid;
     place-items: center;
@@ -417,14 +418,15 @@
     box-shadow: 0 6px 14px -8px rgb(16 24 40 / 0.35);
   }
 
-  .portal-pin-chip__icon {
+  .portal-pin-chip__icon,
+  .portal-frequent__icon {
     width: 20px;
     height: 20px;
     border-radius: 6px;
     font-size: 11px;
   }
 
-  :is(.portal-pin-tile__icon, .portal-pin-chip__icon) img {
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon, .portal-frequent__icon) img {
     position: absolute;
     inset: 0;
     width: 62%;
@@ -436,11 +438,11 @@
     transition: opacity 0.14s var(--nh-ease);
   }
 
-  :is(.portal-pin-tile__icon, .portal-pin-chip__icon) img.is-loaded {
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon, .portal-frequent__icon) img.is-loaded {
     opacity: 1;
   }
 
-  :is(.portal-pin-tile__icon, .portal-pin-chip__icon):has(> img.is-loaded) {
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon, .portal-frequent__icon):has(> img.is-loaded) {
     background: var(--nh-icon-tile);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-border) 70%, transparent);
   }
@@ -451,7 +453,7 @@
       0 6px 14px -8px rgb(16 24 40 / 0.35);
   }
 
-  :is(.portal-pin-tile__icon, .portal-pin-chip__icon):has(> img.is-loaded) > .portal-card__fallback {
+  :is(.portal-pin-tile__icon, .portal-pin-chip__icon, .portal-frequent__icon):has(> img.is-loaded) > .portal-card__fallback {
     opacity: 0;
   }
 
@@ -459,7 +461,7 @@
     font-size: 19px;
   }
 
-  .portal-pin-chip__icon .portal-card__fallback {
+  :is(.portal-pin-chip__icon, .portal-frequent__icon) .portal-card__fallback {
     font-size: 10px;
     text-shadow: none;
   }
@@ -556,5 +558,167 @@
   :is(.portal-pin-tile, .portal-pin-chip):focus-visible {
     outline: 2px solid var(--nh-focus);
     outline-offset: 2px;
+  }
+
+  /*
+   * ── Channel badge (#3): corner tag inside the icon tile for links with a standby URL.
+   * The tile's own radius clips the outer corner so it reads as a folded tab in every skin.
+   */
+  .portal-card__channel {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    min-width: 14px;
+    padding: 0 3px;
+    border-top-left-radius: 6px;
+    background: color-mix(in srgb, var(--nh-accent) 88%, var(--nh-card));
+    color: var(--nh-text-on-accent);
+    font-size: 9.5px;
+    font-weight: 700;
+    font-style: normal;
+    line-height: 14px;
+    text-align: center;
+    text-shadow: none;
+    pointer-events: none;
+  }
+
+  .portal-card__channel.is-standby {
+    background: var(--nh-warning, #d97706);
+    color: #fff;
+  }
+
+  /*
+   * ── Frequent quick bar (#7a): compact, collapsible strip of the hottest links.
+   * Shares the pin-chip icon treatment; stays visually quieter than the pinned area.
+   */
+  .portal-frequent {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .portal-frequent__head {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 28px;
+    margin: 0;
+    padding: 0 6px 0 2px;
+    border: 0;
+    border-radius: var(--nh-radius-sm);
+    background: transparent;
+    color: var(--nh-text);
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .portal-frequent__head:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  .portal-frequent__title {
+    font-family: var(--nh-font-display);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.005em;
+  }
+
+  .portal-frequent__meta {
+    overflow: hidden;
+    color: var(--nh-text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .portal-frequent__arrow {
+    flex-shrink: 0;
+    color: var(--nh-text-muted);
+  }
+
+  .portal-frequent__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .portal-frequent__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 200px;
+    height: 32px;
+    margin: 0;
+    padding: 0 12px 0 6px;
+    border: 1px solid color-mix(in srgb, var(--nh-border) 80%, transparent);
+    border-radius: var(--nh-radius-pill);
+    background: color-mix(in srgb, var(--nh-card) 78%, transparent);
+    color: var(--nh-text-secondary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      transform var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-frequent__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .portal-frequent__chip:hover {
+      border-color: color-mix(in srgb, var(--nh-accent-ink) 38%, var(--nh-border));
+      background: var(--nh-surface-raised);
+      color: var(--nh-text);
+    }
+
+    .portal-frequent__head:hover .portal-frequent__title {
+      color: var(--nh-accent-ink);
+    }
+  }
+
+  .portal-frequent__chip:active {
+    transform: scale(0.97);
+  }
+
+  .portal-frequent__chip:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
+
+  .navigation-dock .portal-frequent {
+    justify-items: center;
+  }
+
+  .navigation-dock .portal-frequent__head {
+    justify-self: center;
+  }
+
+  .navigation-dock .portal-frequent__list {
+    justify-content: center;
+  }
+
+  .navigation-dock .portal-frequent__chip {
+    border-color: var(--nh-glass-border, var(--nh-border));
+    background: var(--nh-glass-bg, var(--nh-card));
   }
 }

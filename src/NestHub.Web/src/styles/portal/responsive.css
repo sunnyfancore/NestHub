@@ -475,4 +475,41 @@
   @keyframes nh-fade-in {
     from { opacity: 0; }
   }
+
+  /* Dual-link toggle, frequent bar and sort switch: compact forms on narrow screens. */
+  @media (max-width: 1279px) {
+    .portal-zone-btn__text {
+      display: none;
+    }
+  }
+
+  @media (max-width: 599px) {
+    .portal-frequent__list {
+      flex-wrap: nowrap;
+      margin-inline: -2px;
+      padding: 2px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+
+    .portal-frequent__list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .portal-frequent__chip {
+      flex: 0 0 auto;
+      max-width: 160px;
+      height: 34px;
+    }
+
+    .navigation-dock .portal-frequent__list {
+      justify-content: flex-start;
+    }
+
+    .portal-section__sort {
+      height: 30px;
+      padding-inline: 9px;
+    }
+  }
 }

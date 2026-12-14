@@ -8,17 +8,21 @@ import { clickPortalLink, searchPortal } from '@/api/portal'
 import { updateSearchEngine } from '@/api/site'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import UiIcon from '@/components/icons/UiIcon.vue'
+import CommandPalette, { type PaletteCommand, type PaletteLinkEntry } from '@/components/portal/CommandPalette.vue'
 import PortalSiteIcon from '@/components/portal/PortalSiteIcon.vue'
 import PortalSkeleton from '@/components/portal/PortalSkeleton.vue'
 import { safeIconSource } from '@/components/portal/siteIcons'
 import { useClock } from '@/composables/useClock'
+import { networkModes, useNetworkZone } from '@/composables/useNetworkZone'
 import { ensureFontAwesome, portalHasConfiguredFaIcons } from '@/composables/useFontAwesome'
 import { usePortalFeedback } from '@/composables/usePortalFeedback'
 import { usePortalResource } from '@/composables/usePortalResource'
 import { usePortalTheme } from '@/composables/usePortalTheme'
 import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
+import { heatScore, indexLink, rankIndexedLinks, type IndexedLink } from '@/lib/pinyin'
 import { sanitizeHtml } from '@/lib/sanitizeHtml'
 import { useAuthStore } from '@/stores/auth'
+import { themeOptions } from '@/themes/registry'
 import type {
   PortalCategory,
   PortalLink,
@@ -45,6 +49,26 @@ const workspaceViews = [
 ] as const
 type WorkspaceViewMode = typeof workspaceViews[number]['mode']
 
+const LINK_SORT_KEY = 'nesthub.link-sort'
+const FREQUENT_COLLAPSED_KEY = 'nesthub.frequent-collapsed'
+type LinkSortMode = 'default' | 'hot'
+
+function readStorage(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // 存储不可用时仅在当前页面生效。
+  }
+}
+
 function readWorkspaceView(): WorkspaceViewMode {
   try {
     const saved = localStorage.getItem(WORKSPACE_VIEW_KEY)
@@ -57,7 +81,8 @@ function readWorkspaceView(): WorkspaceViewMode {
 const router = useRouter()
 const authStore = useAuthStore()
 const { timeText, dateText, greeting } = useClock()
-const { notifySuccess, notifyError, notifyWarning, confirmDanger } = usePortalFeedback()
+const { notifySuccess, notifyError, notifyWarning, notifyInfo, confirmDanger } = usePortalFeedback()
+const network = useNetworkZone()
 
 const saving = ref(false)
 const refreshing = ref(false)
@@ -79,6 +104,19 @@ const selectedTopCategoryId = ref('')
 const dockCategoryId = ref('')
 const workspaceViewMode = ref<WorkspaceViewMode>(readWorkspaceView())
 const activeSectionId = ref('')
+const paletteVisible = ref(false)
+const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
+const linkSortMode = ref<LinkSortMode>(readStorage(LINK_SORT_KEY) === 'hot' ? 'hot' : 'default')
+const frequentCollapsed = ref(readStorage(FREQUENT_COLLAPSED_KEY) === '1')
+
+watch(linkSortMode, (mode) => {
+  writeStorage(LINK_SORT_KEY, mode)
+  // 热度排序时链接顺序不代表手动排序，需重建拖拽实例以禁用链接拖拽。
+  void nextTick(() => {
+    if (!portalDisposed && portal.value?.canEdit) void initializeSortables()
+  })
+})
+watch(frequentCollapsed, (collapsed) => writeStorage(FREQUENT_COLLAPSED_KEY, collapsed ? '1' : '0'))
 
 watch(workspaceViewMode, (mode) => {
   try {
@@ -241,6 +279,7 @@ watch(
     destroySortables()
     searchKeyword.value = ''
     searchSuggestions.value = []
+    paletteVisible.value = false
   },
 )
 
@@ -376,28 +415,105 @@ function compareLinks(left: PortalLink, right: PortalLink) {
   return Number(right.isPinned) - Number(left.isPinned) || right.sortOrder - left.sortOrder
 }
 
+/** 按热度排序：置顶优先，其次为时间衰减后的点击热度，最后回落到手动排序。 */
+function createHotComparator(now = Date.now()) {
+  const heat = new Map<string, number>()
+  const heatOf = (link: PortalLink) => {
+    let value = heat.get(link.id)
+    if (value === undefined) {
+      value = heatScore(link.clickCount, link.lastVisitedAt, now)
+      heat.set(link.id, value)
+    }
+    return value
+  }
+  return (left: PortalLink, right: PortalLink) =>
+    Number(right.isPinned) - Number(left.isPinned) || heatOf(right) - heatOf(left) || right.sortOrder - left.sortOrder
+}
+
 const sortedLinksMap = computed(() => {
   const map = new Map<string, PortalLink[]>()
   const categories = portal.value?.categories
   if (!categories) return map
+  const compare = linkSortMode.value === 'hot' ? createHotComparator() : compareLinks
   for (const category of categories) {
     if (category.links.length) {
       map.set(
         category.id,
-        [...category.links].sort(compareLinks),
+        [...category.links].sort(compare),
       )
     }
     for (const child of category.children) {
       if (child.links.length) {
         map.set(
           child.id,
-          [...child.links].sort(compareLinks),
+          [...child.links].sort(compare),
         )
       }
     }
   }
   return map
 })
+
+// 全部书签按 ID 去重并附带分类路径，供命令面板、主搜索框联想与快捷键共用。
+const linkEntries = computed<PaletteLinkEntry[]>(() => {
+  const seen = new Set<string>()
+  const entries: PaletteLinkEntry[] = []
+  for (const category of categories.value) {
+    for (const link of category.links) {
+      if (seen.has(link.id)) continue
+      seen.add(link.id)
+      entries.push({ link, categoryId: category.id, categoryPath: category.name })
+    }
+    for (const child of category.children) {
+      for (const link of child.links) {
+        if (seen.has(link.id)) continue
+        seen.add(link.id)
+        entries.push({ link, categoryId: child.id, categoryPath: `${category.name} / ${child.name}` })
+      }
+    }
+  }
+  return entries
+})
+
+const linkIndex = computed<IndexedLink<PaletteLinkEntry>[]>(() => {
+  const now = Date.now()
+  return linkEntries.value.map((entry) => indexLink(entry, entry.link, entry.categoryPath, now))
+})
+
+const hasStandbyLinks = computed(() => linkEntries.value.some(({ link }) => Boolean(link.standbyUrl)))
+
+// 常用速达：仅在已登录的个人视图展示，按「点击数 × 时间衰减」取前 8 个。
+const frequentLinks = computed(() => {
+  if (!authStore.isAuthenticated || isPublicView.value) return []
+  return linkIndex.value
+    .filter((item) => item.heat > 0)
+    .sort((left, right) => right.heat - left.heat)
+    .slice(0, 8)
+    .map((item) => item.value.link)
+})
+
+// Alt+1..9 依次对应置顶书签与常用书签（去重）。
+const hotkeyLinks = computed(() => {
+  const seen = new Set<string>()
+  const result: PortalLink[] = []
+  for (const link of [...pinnedLinks.value, ...frequentLinks.value]) {
+    if (seen.has(link.id)) continue
+    seen.add(link.id)
+    result.push(link)
+    if (result.length === 9) break
+  }
+  return result
+})
+const hotkeyIds = computed(() => hotkeyLinks.value.map((link) => link.id))
+
+function hotkeyHint(link: PortalLink) {
+  const position = hotkeyIds.value.indexOf(link.id)
+  return position >= 0 ? ` (Alt+${position + 1})` : ''
+}
+
+watch(hasStandbyLinks, (has) => {
+  if (has) void network.prefetch(linkEntries.value.map(({ link }) => link))
+}, { immediate: true })
 
 const domainCache = new Map<string, string>()
 function extractDomain(url: string): string {
@@ -528,6 +644,22 @@ async function onSearchInput(event?: Event) {
   searchSuggestionsVisible.value = false
   if (!keyword || (event instanceof InputEvent && event.isComposing)) return
 
+  // 本地零延迟模糊 + 拼音匹配优先；本地无结果时再回落到服务端检索。
+  const local = rankIndexedLinks(keyword, linkIndex.value, 8)
+  if (local.length) {
+    searchSuggestions.value = local.map(({ value }) => ({
+      id: value.link.id,
+      title: value.link.title,
+      url: value.link.url,
+      standbyUrl: value.link.standbyUrl,
+      description: value.link.description,
+      iconUrl: value.link.iconUrl,
+      categoryName: value.categoryPath,
+    }))
+    searchSuggestionsVisible.value = true
+    return
+  }
+
   searchDebounceTimer = setTimeout(async () => {
     searchDebounceTimer = null
     try {
@@ -564,9 +696,7 @@ function handleSearchKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     if (searchSuggestionIndex.value >= 0 && searchSuggestionIndex.value < searchSuggestions.value.length) {
-      const item = searchSuggestions.value[searchSuggestionIndex.value]
-      window.open(item.url, '_blank', 'noopener,noreferrer')
-      closeSearchSuggestions()
+      selectSuggestion(searchSuggestions.value[searchSuggestionIndex.value])
     } else {
       void runSearch()
     }
@@ -580,7 +710,9 @@ function handleSearchFocusOut(event: FocusEvent) {
 }
 
 function selectSuggestion(item: PortalSearchResult) {
-  window.open(item.url, '_blank', 'noopener,noreferrer')
+  const link = linkEntries.value.find((entry) => entry.link.id === item.id)?.link
+  if (link) void openLink(link)
+  else window.open(item.url, '_blank', 'noopener,noreferrer')
   closeSearchSuggestions()
 }
 
@@ -617,9 +749,32 @@ async function runSearch() {
   openSearchEngine(keyword)
 }
 
+/**
+ * 打开链接并记录访问。auto 模式下主链需探测时先同步打开空白页保留用户激活，
+ * 探测完成后再跳转，避免被浏览器弹窗拦截。
+ * @param useStandby 强制使用备用地址（若存在）
+ */
 async function openLink(link: PortalLink, useStandby = false) {
-  const target = useStandby && link.standbyUrl ? link.standbyUrl : link.url
-  window.open(target, '_blank', 'noopener,noreferrer')
+  let pending: Window | null = null
+  if (!useStandby && network.needsProbe(link)) {
+    pending = window.open('', '_blank')
+    if (pending) {
+      try {
+        pending.opener = null
+        pending.document.title = link.title
+        const meta = pending.document.createElement('meta')
+        meta.name = 'referrer'
+        meta.content = 'no-referrer'
+        pending.document.head?.appendChild(meta)
+      } catch {
+        // 空白页不可访问时直接跳转即可。
+      }
+    }
+  }
+  const resolved = await network.resolve(link, useStandby)
+  if (pending && !pending.closed) pending.location.replace(resolved.url)
+  else if (!pending) window.open(resolved.url, '_blank', 'noopener,noreferrer')
+  if (resolved.switched) void notifyInfo('已自动切换至备用地址')
 
   try {
     await clickPortalLink(link.id)
@@ -643,6 +798,124 @@ function updateLocalLink(id: string, patch: (link: PortalLink) => void) {
         if (link.id === id) patch(link)
       }
     }
+  }
+}
+
+function setNetworkMode(mode: typeof network.mode.value) {
+  network.setMode(mode)
+  void notifySuccess(`双链模式：${network.modeMeta.value.label}`)
+  if (mode === 'auto') void network.prefetch(linkEntries.value.map(({ link }) => link))
+}
+
+function cycleNetworkMode() {
+  const index = networkModes.findIndex((item) => item.mode === network.mode.value)
+  setNetworkMode(networkModes[(index + 1) % networkModes.length].mode)
+}
+
+function channelOf(link: PortalLink) {
+  return network.channelOf(link)
+}
+
+function toggleLinkSortMode() {
+  linkSortMode.value = linkSortMode.value === 'hot' ? 'default' : 'hot'
+}
+
+function openPalette(initialQuery = '') {
+  closeAllPopovers()
+  paletteVisible.value = true
+  if (initialQuery) void nextTick(() => paletteRef.value?.setQuery(initialQuery))
+}
+
+/** 临时预览主题：写入 ?preview 查询参数，不修改站点配置。 */
+function previewTheme(name: string | null) {
+  const query = { ...router.currentRoute.value.query }
+  if (name) query.preview = name
+  else delete query.preview
+  void router.replace({ query })
+}
+
+const paletteCommands = computed<PaletteCommand[]>(() => {
+  const commands: PaletteCommand[] = []
+  if (!isDarkLocked.value) {
+    commands.push({
+      id: 'dark',
+      label: isDark.value ? '切换亮色模式' : '切换暗色模式',
+      icon: isDark.value ? 'sun' : 'moon',
+      keywords: 'theme dark light 明暗 夜间 深色 浅色',
+      quick: true,
+      run: toggleDarkMode,
+    })
+  }
+  commands.push({ id: 'refresh', label: '强制刷新数据', icon: 'refresh', keywords: 'reload refresh 刷新', quick: true, run: () => void refreshPortal() })
+  if (portal.value?.canEdit) {
+    commands.push(
+      { id: 'new-link', label: '新建链接', icon: 'plus', keywords: 'add link 添加 书签', quick: true, run: () => openCreateLink() },
+      { id: 'new-category', label: '新建分类', icon: 'folder-add', keywords: 'add category 添加 目录', run: () => openCreateCategory() },
+    )
+  }
+  if (authStore.isAuthenticated) {
+    commands.push({
+      id: 'view',
+      label: isPublicView.value ? '切换到我的视图' : '切换到公共视图',
+      icon: isPublicView.value ? 'user' : 'globe',
+      keywords: 'view public mine 我的 公共',
+      run: () => void setPublicView(!isPublicView.value),
+    })
+  }
+  if (hasStandbyLinks.value) {
+    for (const item of networkModes) {
+      commands.push({
+        id: 'network-' + item.mode,
+        label: `双链模式：${item.label}`,
+        hint: network.mode.value === item.mode ? '当前' : undefined,
+        icon: 'link',
+        keywords: 'network standby 内网 外网 备用 主链 备链',
+        run: () => setNetworkMode(item.mode),
+      })
+    }
+  }
+  commands.push({
+    id: 'sort',
+    label: linkSortMode.value === 'hot' ? '链接按默认顺序排列' : '链接按热度排序',
+    icon: 'collection',
+    keywords: 'sort hot 排序 热度 常用',
+    run: toggleLinkSortMode,
+  })
+  if (portal.value?.canEdit) {
+    commands.push({ id: 'admin', label: '进入后台管理', icon: 'setting', keywords: 'admin settings 设置 管理', run: openAdmin })
+  }
+  for (const theme of themeOptions) {
+    commands.push({
+      id: 'theme-' + theme.name,
+      label: `预览主题：${theme.title}`,
+      hint: activeTheme.value === theme.name ? '当前' : undefined,
+      icon: 'collection',
+      keywords: `theme skin 主题 皮肤 ${theme.name}`,
+      run: () => previewTheme(theme.name),
+    })
+  }
+  if (typeof router.currentRoute.value.query.preview === 'string') {
+    commands.push({ id: 'theme-reset', label: '退出主题预览', icon: 'times', keywords: 'theme reset 恢复 主题', run: () => previewTheme(null) })
+  }
+  commands.push({ id: 'top', label: '返回顶部', icon: 'top', keywords: 'top 顶部', run: scrollToTop })
+  if (authStore.isAuthenticated) {
+    commands.push({ id: 'logout', label: '退出登录', icon: 'logout', keywords: 'logout 注销', run: () => void logout() })
+  } else {
+    commands.push({ id: 'login', label: '登录管理', icon: 'login', keywords: 'login 登录', quick: true, run: openLoginDialog })
+  }
+  return commands
+})
+
+function searchFromPalette(keyword: string) {
+  openSearchEngine(keyword)
+}
+
+async function copyLinkUrl(link: PortalLink) {
+  try {
+    await navigator.clipboard.writeText(link.url)
+    void notifySuccess('链接已复制。')
+  } catch {
+    void notifyError('无法访问剪贴板，请手动复制。')
   }
 }
 
@@ -847,13 +1120,8 @@ function closeCategoryContextMenu() {
 }
 
 async function copyLink(link: PortalLink) {
-  try {
-    await navigator.clipboard.writeText(link.url)
-    void notifySuccess('链接已复制。')
-  } catch {
-    void notifyError('无法访问剪贴板，请手动复制。')
-  }
   closeContextMenu()
+  await copyLinkUrl(link)
 }
 
 function showQrCode(link: PortalLink) {
@@ -1100,7 +1368,7 @@ async function initializeSortables() {
     const activeContainerId = activeLinkContainerId(root)
     const activeLinksContainer = activeContainerId ? linkContainerRefs.value[activeContainerId] : null
     const activeLinksCount = activeContainerId ? (sortedLinksMap.value.get(activeContainerId)?.length ?? 0) : 0
-    if (activeLinksContainer && activeLinksCount > 1) {
+    if (activeLinksContainer && activeLinksCount > 1 && linkSortMode.value !== 'hot') {
       const isChildContainer = activeContainerId !== root.id
       sortables.push(
         Sortable.create(activeLinksContainer, {
@@ -1210,15 +1478,24 @@ function handlePortalKeydown(event: KeyboardEvent) {
   )
   if (hasDialog) return
 
-  // `/` or `Ctrl/Cmd + K` focuses the search bar cleanly when drawer is closed
-  if (!mobileSidebarOpen.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  // Ctrl/Cmd + K 唤起命令面板；`/` 仍聚焦主搜索框。
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    searchInputRef.value?.focus()
-    searchInputRef.value?.select()
+    mobileSidebarOpen.value = false
+    openPalette()
     return
   }
   const tag = (event.target as HTMLElement | null)?.tagName
-  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || (event.target as HTMLElement | null)?.isContentEditable
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target as HTMLElement | null)?.isContentEditable
+  // Alt+1..9 直接打开前 9 个置顶/常用书签，输入时不触发。
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !isTyping && /^Digit[1-9]$/.test(event.code)) {
+    const link = hotkeyLinks.value[Number(event.code.slice(5)) - 1]
+    if (link) {
+      event.preventDefault()
+      void openLink(link)
+    }
+    return
+  }
   if (!mobileSidebarOpen.value && event.key === '/' && !isTyping && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
     searchInputRef.value?.focus()
@@ -1737,6 +2014,19 @@ onBeforeUnmount(() => {
           </div>
 
           <button
+            v-if="hasStandbyLinks"
+            type="button"
+            class="portal-tool-btn portal-zone-btn"
+            :data-mode="network.mode.value"
+            :title="`双链模式：${network.modeMeta.value.label}（点击切换）`"
+            :aria-label="`双链模式：${network.modeMeta.value.label}，点击切换`"
+            @click="cycleNetworkMode"
+          >
+            <UiIcon name="link" :size="15" />
+            <span class="portal-zone-btn__text">{{ network.modeMeta.value.short }}</span>
+          </button>
+
+          <button
             type="button"
             class="portal-tool-btn"
             :disabled="isDarkLocked"
@@ -1995,6 +2285,42 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <section
+          v-if="frequentLinks.length && categories.length"
+          class="portal-frequent"
+          :class="{ 'is-collapsed': frequentCollapsed }"
+          aria-label="常用速达"
+        >
+          <button
+            type="button"
+            class="portal-frequent__head"
+            :aria-expanded="!frequentCollapsed"
+            aria-controls="portal-frequent-list"
+            @click="frequentCollapsed = !frequentCollapsed"
+          >
+            <span class="portal-frequent__title">常用速达</span>
+            <span class="portal-frequent__meta">按访问热度 · {{ frequentLinks.length }}</span>
+            <UiIcon :name="frequentCollapsed ? 'angle-right' : 'angle-down'" :size="13" class="portal-frequent__arrow" />
+          </button>
+          <div v-show="!frequentCollapsed" id="portal-frequent-list" class="portal-frequent__list">
+            <button
+              v-for="link in frequentLinks"
+              :key="'freq-' + link.id"
+              type="button"
+              class="portal-frequent__chip"
+              :title="link.title + hotkeyHint(link)"
+              @click="openLink(link)"
+              @contextmenu.prevent="openContextMenu(link, $event)"
+            >
+              <span class="portal-frequent__icon">
+                <ConfiguredIcon v-if="link.fontIcon" :icon="link.fontIcon" fallback="link" />
+                <PortalSiteIcon v-else :url="link.url" :icon-url="link.iconUrl" :title="link.title" />
+              </span>
+              <span class="portal-frequent__label">{{ link.title }}</span>
+            </button>
+          </div>
+        </section>
+
         <div
           v-if="categories.length"
           ref="rootSectionContainerRef"
@@ -2073,16 +2399,29 @@ onBeforeUnmount(() => {
                   {{ child.name }}
                 </button>
               </div>
-              <button
-                v-if="portal?.canEdit"
-                type="button"
-                class="portal-section__more"
-                :aria-expanded="categoryContextMenu.category?.id === category.id"
-                :aria-label="category.name + '的更多操作'"
-                @click.stop="openCategoryContextMenu(category, $event)"
-              >
-                <UiIcon name="ellipsis-h" :size="16" />
-              </button>
+              <div class="portal-section__tools">
+                <button
+                  type="button"
+                  class="portal-section__sort"
+                  :class="{ 'is-active': linkSortMode === 'hot' }"
+                  :aria-pressed="linkSortMode === 'hot'"
+                  :title="linkSortMode === 'hot' ? '当前按热度排序，点击恢复默认排序' : '当前为默认排序，点击按热度排序'"
+                  @click.stop="toggleLinkSortMode"
+                >
+                  <span class="portal-section__sort-dot" aria-hidden="true"></span>
+                  <span>{{ linkSortMode === 'hot' ? '按热度' : '默认排序' }}</span>
+                </button>
+                <button
+                  v-if="portal?.canEdit"
+                  type="button"
+                  class="portal-section__more"
+                  :aria-expanded="categoryContextMenu.category?.id === category.id"
+                  :aria-label="category.name + '的更多操作'"
+                  @click.stop="openCategoryContextMenu(category, $event)"
+                >
+                  <UiIcon name="ellipsis-h" :size="16" />
+                </button>
+              </div>
             </div>
 
             <div
@@ -2102,6 +2441,12 @@ onBeforeUnmount(() => {
                   <span class="portal-card__icon">
                     <ConfiguredIcon v-if="link.fontIcon" :icon="link.fontIcon" fallback="link" />
                     <PortalSiteIcon v-else :url="link.url" :icon-url="link.iconUrl" :title="link.title" />
+                    <span
+                      v-if="link.standbyUrl"
+                      class="portal-card__channel"
+                      :class="{ 'is-standby': channelOf(link) === 'standby' }"
+                      :title="channelOf(link) === 'standby' ? '当前通道：备用地址' : '当前通道：主地址'"
+                    >{{ channelOf(link) === 'standby' ? '备' : '主' }}</span>
                   </span>
 
                   <div class="portal-card__copy">
@@ -2265,7 +2610,7 @@ onBeforeUnmount(() => {
         class="portal-context-menu__item"
         @click="openLink(contextMenu.link, true); closeContextMenu()"
       >
-        打开备用链接
+        用备用链接打开
       </button>
       <template v-if="portal?.canEdit">
         <div class="portal-context-menu__divider" />
@@ -2324,6 +2669,19 @@ onBeforeUnmount(() => {
         删除
       </button>
     </div>
+
+    <CommandPalette
+      ref="paletteRef"
+      v-model="paletteVisible"
+      :index="linkIndex"
+      :commands="paletteCommands"
+      :search-engine-label="currentSearchEngineLabel"
+      :channel-of="hasStandbyLinks ? channelOf : undefined"
+      :hotkey-ids="hotkeyIds"
+      @open="(link, standby) => openLink(link, standby)"
+      @copy="copyLinkUrl"
+      @search="searchFromPalette"
+    />
 
     <PortalQrDialog
       v-if="qrDialogVisible"

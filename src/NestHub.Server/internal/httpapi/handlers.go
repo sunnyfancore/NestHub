@@ -82,6 +82,7 @@ func (s *Server) ShareService() *services.ShareService {
 
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(requestLog(s.cfg.App.TrustedProxies))
 	r.Use(middleware.Recoverer)
 	r.Use(CORSMiddleware(s.cfg.Cors.AllowedOrigins))
 	r.Use(ShareHeadersMiddleware)

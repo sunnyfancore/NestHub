@@ -122,7 +122,7 @@ func (s *AdminService) GetCategories(ctx context.Context, tc *models.TenantConte
 		return nil, err
 	}
 
-	rows, err := s.store.DB.QueryContext(ctx,
+	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT folder_id, COUNT(*) FROM bookmarks WHERE tenant_id = ? AND folder_id IS NOT NULL GROUP BY folder_id`,
 		tc.TenantID,
 	)
@@ -314,10 +314,10 @@ func (s *AdminService) ExportBookmarkHTML(ctx context.Context, tc *models.Tenant
 }
 
 var (
-	reFolderH3  = regexp.MustCompile(`(?i)<DT><H3[^>]*>(.*?)</H3>`)
-	reLinkA     = regexp.MustCompile(`(?i)<A[^>]*HREF="([^"]+)"[^>]*>(.*?)</A>`)
-	reIconAttr  = regexp.MustCompile(`(?i)ICON="([^"]+)"`)
-	reHtmlTags  = regexp.MustCompile(`<.*?>`)
+	reFolderH3 = regexp.MustCompile(`(?i)<DT><H3[^>]*>(.*?)</H3>`)
+	reLinkA    = regexp.MustCompile(`(?i)<A[^>]*HREF="([^"]+)"[^>]*>(.*?)</A>`)
+	reIconAttr = regexp.MustCompile(`(?i)ICON="([^"]+)"`)
+	reHtmlTags = regexp.MustCompile(`<.*?>`)
 )
 
 func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *string, r io.Reader, tc *models.TenantContext) (*BookmarkImportResultDTO, error) {
@@ -328,7 +328,7 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 			return nil, BadRequest("导入目标分类不存在。")
 		}
 		var exists int
-		if err := s.store.DB.QueryRowContext(ctx,
+		if err := s.store.Read().QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM folders WHERE id = ? AND tenant_id = ?`,
 			cid, tc.TenantID,
 		).Scan(&exists); err != nil {
@@ -514,9 +514,9 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 
 func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.TenantContext) (*DashboardSummaryDTO, error) {
 	var bookmarkCount, folderCount, pinnedCount int
-	_ = s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&bookmarkCount)
-	_ = s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&folderCount)
-	_ = s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ? AND is_pinned = 1`, tc.TenantID).Scan(&pinnedCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&bookmarkCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&folderCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ? AND is_pinned = 1`, tc.TenantID).Scan(&pinnedCount)
 
 	folders, err := loadTenantFolders(ctx, s.store, tc.TenantID)
 	if err != nil {
@@ -527,7 +527,7 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 		folderNames[f.ID] = f.Name
 	}
 
-	rows, err := s.store.DB.QueryContext(ctx,
+	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT id, title, url, folder_id, updated_at FROM bookmarks WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 6`,
 		tc.TenantID,
 	)
@@ -572,7 +572,7 @@ func (s *AdminService) GetProfile(ctx context.Context, tc *models.TenantContext)
 	var name string
 	var email, displayName sql.NullString
 	var isSuperRaw any
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT name, email, display_name, is_super_admin FROM tenants WHERE id = ? LIMIT 1`,
 		tc.UserID,
 	).Scan(&name, &email, &displayName, &isSuperRaw)
@@ -602,7 +602,7 @@ func (s *AdminService) GetProfile(ctx context.Context, tc *models.TenantContext)
 
 func (s *AdminService) GetAppInfo(ctx context.Context, tc *models.TenantContext) (*AppInfoDTO, error) {
 	var tenantName string
-	err := s.store.DB.QueryRowContext(ctx, `SELECT name FROM tenants WHERE id = ? LIMIT 1`, tc.TenantID).Scan(&tenantName)
+	err := s.store.Read().QueryRowContext(ctx, `SELECT name FROM tenants WHERE id = ? LIMIT 1`, tc.TenantID).Scan(&tenantName)
 	if err == sql.ErrNoRows {
 		return nil, NotFound("租户不存在。")
 	}
@@ -610,8 +610,8 @@ func (s *AdminService) GetAppInfo(ctx context.Context, tc *models.TenantContext)
 		return nil, err
 	}
 	var catCount, linkCount int
-	_ = s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&catCount)
-	_ = s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&linkCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&catCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&linkCount)
 
 	return &AppInfoDTO{
 		RuntimeVersion: runtime.Version(),

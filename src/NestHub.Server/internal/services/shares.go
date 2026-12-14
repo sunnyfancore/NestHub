@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -365,6 +366,7 @@ func (s *ShareService) Read(ctx context.Context, code string, password *string) 
 		}
 		ok, _ := security.VerifyPassword(*res.share.PasswordHash, provided)
 		if !ok {
+			security.Audit(ctx, "share_password_failed", slog.String("share_id", res.share.ID))
 			return nil, Forbidden("访问密码不正确。")
 		}
 	}

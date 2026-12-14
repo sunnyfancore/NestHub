@@ -16,12 +16,14 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"nesthub/internal/models"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -738,5 +740,121 @@ func TestAllAdminGetEndpointsNoSQLiteDeadlock(t *testing.T) {
 		if rec.Code != 200 {
 			t.Fatalf("GET %s failed: status=%d body=%s", ep, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestSQLitePoolIsolation(t *testing.T) {
+	_, store, _, _, _ := setupTestServer(t)
+	if store.Read() == store.DB || store.Read().Stats().MaxOpenConnections != 4 || store.DB.Stats().MaxOpenConnections != 1 {
+		t.Fatal("unexpected pool limits")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE bookmarks SET click_count=click_count+1"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		conn, err := store.Read().Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		var n int
+		if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM bookmarks").Scan(&n); err != nil || n == 0 {
+			t.Fatalf("read during write: %v", err)
+		}
+		if _, err := conn.ExecContext(ctx, "UPDATE bookmarks SET click_count=0"); err == nil || !strings.Contains(err.Error(), "readonly") {
+			t.Fatalf("query_only: %v", err)
+		}
+	}
+	mem, err := db.OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
+	if mem.Read() != mem.DB {
+		t.Fatal("memory pools differ")
+	}
+}
+
+func TestPortalClickThrottleAndSearchGeneration(t *testing.T) {
+	_, store, _, _, _ := setupTestServer(t)
+	c := cache.NewPortalCache()
+	defer c.InvalidateAll()
+	svc := services.NewPortalService(store, c)
+	ctx := t.Context()
+	id := models.PublicTenantID
+	var link string
+	if err := store.DB.QueryRow("SELECT id FROM bookmarks WHERE tenant_id=? LIMIT 1", id).Scan(&link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE bookmarks SET tags=?, click_count=CASE WHEN id=? THEN 9999 ELSE 0 END WHERE tenant_id=?", "IndexProbe", link, id); err != nil {
+		t.Fatal(err)
+	}
+	search := func() []services.PortalSearchResultDTO {
+		hits, err := svc.Search(ctx, "DEXpro", nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hits
+	}
+	if hits := search(); len(hits) == 0 || hits[0].ID != link {
+		t.Fatal("expected popular tag match")
+	}
+	first, err := svc.GetPortal(ctx, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RecordClick(ctx, link, nil); err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.GetPortal(ctx, nil, true)
+	if err != nil || !next.CacheHit || next.Snapshot != first.Snapshot {
+		t.Fatalf("click evicted snapshot: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE bookmarks SET tags=NULL WHERE tenant_id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if len(search()) == 0 {
+		t.Fatal("index was not reused")
+	}
+	c.InvalidateTenant(id)
+	if len(search()) != 0 {
+		t.Fatal("index survived invalidation")
+	}
+}
+
+func TestTrustedProxyRateLimit(t *testing.T) {
+	srv, _, cfg, router, _ := setupTestServer(t)
+	request := func(h http.Handler, chain string) int {
+		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader("{}"))
+		r.RemoteAddr = "127.0.0.1:4000"
+		r.Header.Set("X-Forwarded-For", chain)
+		r.Header.Set("X-Real-IP", strings.Split(chain, ",")[0])
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := 1; i <= 11; i++ {
+		status := request(router, "192.0.2."+strconv.Itoa(i))
+		if (status == 429) != (i == 11) {
+			t.Fatalf("spoofed header attempt %d: %d", i, status)
+		}
+	}
+	cfg.App.TrustedProxies = []string{"127.0.0.1", "10.0.0.0/8"}
+	trusted := srv.Router()
+	for i := 1; i <= 11; i++ {
+		status := request(trusted, "192.0.2."+strconv.Itoa(i)+", 203.0.113.1, 10.1.1.1")
+		if (status == 429) != (i == 11) {
+			t.Fatalf("proxy attempt %d: %d", i, status)
+		}
+	}
+	if request(trusted, "203.0.113.2, 10.1.1.1") == 429 {
+		t.Fatal("distinct clients shared a limit")
 	}
 }

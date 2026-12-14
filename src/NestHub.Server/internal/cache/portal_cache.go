@@ -23,128 +23,170 @@ type PortalLoadResult struct {
 	DBMillis float64
 }
 
+const maxPortalEntries = 256
+
 type portalEntry struct {
-	snapshot  *PortalSnapshot
+	tenant    string
+	value     any
 	expiresAt time.Time
 }
 
 type PortalCache struct {
-	mu           sync.RWMutex
-	entries      map[string]portalEntry
-	tenantGen    map[string]int64
-	globalGen    atomic.Int64
-	flight       singleflight.Group
-	ttl          time.Duration
+	mu        sync.RWMutex
+	entries   map[string]portalEntry
+	tenantGen map[string]uint64
+	nextGen   uint64
+	pending   map[string]*time.Timer
+	flight    singleflight.Group
+	ttl       time.Duration
 }
 
 func NewPortalCache() *PortalCache {
-	return &PortalCache{
-		entries:   make(map[string]portalEntry),
-		tenantGen: make(map[string]int64),
-		ttl:       5 * time.Minute,
-	}
+	return &PortalCache{entries: make(map[string]portalEntry), tenantGen: make(map[string]uint64), pending: make(map[string]*time.Timer), ttl: 5 * time.Minute}
 }
 
-func (c *PortalCache) InvalidateTenant(tenantID string) {
+// ScheduleTenantRefresh coalesces clicks without extending the first click's deadline.
+func (c *PortalCache) ScheduleTenantRefresh(id string, delay time.Duration) {
 	c.mu.Lock()
-	c.tenantGen[tenantID]++
-	// Prune old entries for this tenant opportunistically
-	for k := range c.entries {
-		if len(k) > len(tenantID) && k[:len(tenantID)] == tenantID {
-			delete(c.entries, k)
+	defer c.mu.Unlock()
+	// A cold tenant has no cached or in-flight data to refresh.
+	if c.tenantGen[id] == 0 || c.pending[id] != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.pending[id] == timer {
+			c.invalidateLocked(id)
+		}
+	})
+	c.pending[id] = timer
+}
+
+// InvalidateTenant discards all views and the search index immediately.
+func (c *PortalCache) InvalidateTenant(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.invalidateLocked(id)
+}
+
+func (c *PortalCache) invalidateLocked(id string) {
+	if timer := c.pending[id]; timer != nil {
+		timer.Stop()
+		delete(c.pending, id)
+	}
+	delete(c.tenantGen, id)
+	for key, e := range c.entries {
+		if e.tenant == id {
+			delete(c.entries, key)
 		}
 	}
-	c.mu.Unlock()
 }
 
+// InvalidateAll also prevents in-flight loaders from repopulating old data.
 func (c *PortalCache) InvalidateAll() {
-	c.globalGen.Add(1)
 	c.mu.Lock()
-	c.entries = make(map[string]portalEntry)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	for _, timer := range c.pending {
+		timer.Stop()
+	}
+	clear(c.pending)
+	clear(c.entries)
+	clear(c.tenantGen)
 }
 
-func (c *PortalCache) cacheKey(tenantID string, publicView, isAuth, canEdit bool) string {
-	g := c.globalGen.Load()
-	c.mu.RLock()
-	tg := c.tenantGen[tenantID]
-	c.mu.RUnlock()
-	return fmt.Sprintf("%s|%d|%d|%t|%t|%t", tenantID, g, tg, publicView, isAuth, canEdit)
-}
-
-// GetOrBuild returns a cached portal JSON snapshot or coalesces concurrent cold reads via singleflight.
-func (c *PortalCache) GetOrBuild(
-	tenantID string,
-	publicView, isAuth, canEdit bool,
-	loader func() (any, error),
-) (*PortalLoadResult, error) {
-	key := c.cacheKey(tenantID, publicView, isAuth, canEdit)
-
-	now := time.Now()
-	c.mu.RLock()
-	if ent, ok := c.entries[key]; ok && now.Before(ent.expiresAt) {
-		c.mu.RUnlock()
-		return &PortalLoadResult{
-			Snapshot: ent.snapshot,
-			CacheHit: true,
-			DBMillis: 0,
-		}, nil
-	}
-	c.mu.RUnlock()
-
-	type sfOutcome struct {
-		snapshot *PortalSnapshot
-		dbMillis float64
-		ownerCh  chan struct{}
-	}
-
-	var isLeader atomic.Bool
-	v, err, shared := c.flight.Do(key, func() (any, error) {
-		isLeader.Store(true)
-		start := time.Now()
-		data, loadErr := loader()
-		dbMs := float64(time.Since(start).Microseconds()) / 1000.0
-		if loadErr != nil {
-			return nil, loadErr
+// load shares versioning, coalescing and eviction between snapshots and search.
+func (c *PortalCache) load(id, view string, loader func() (any, error)) (any, bool, error) {
+	c.mu.Lock()
+	gen := c.tenantGen[id]
+	if gen == 0 {
+		if len(c.tenantGen) >= maxPortalEntries {
+			for old := range c.tenantGen {
+				c.invalidateLocked(old)
+				break
+			}
 		}
-		payload, marshalErr := json.Marshal(data)
-		if marshalErr != nil {
-			return nil, marshalErr
+		c.nextGen++
+		gen = c.nextGen
+		c.tenantGen[id] = gen
+	}
+	key := fmt.Sprintf("%d|%s", gen, view)
+	ent, ok := c.entries[key]
+	c.mu.Unlock()
+	if ok && time.Now().Before(ent.expiresAt) {
+		return ent.value, true, nil
+	}
+	var leader atomic.Bool
+	v, err, _ := c.flight.Do(key, func() (any, error) {
+		c.mu.RLock()
+		ent, ok := c.entries[key]
+		c.mu.RUnlock()
+		if ok && time.Now().Before(ent.expiresAt) {
+			return ent.value, nil
+		}
+		leader.Store(true)
+
+		value, err := loader()
+		if err != nil {
+			return nil, err
+		}
+
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.tenantGen[id] == gen {
+			now := time.Now()
+			var oldest string
+			for k, e := range c.entries {
+				if !now.Before(e.expiresAt) {
+					delete(c.entries, k)
+					continue
+				}
+				if oldest == "" || e.expiresAt.Before(c.entries[oldest].expiresAt) {
+					oldest = k
+				}
+			}
+			if len(c.entries) >= maxPortalEntries {
+				delete(c.entries, oldest)
+			}
+			c.entries[key] = portalEntry{tenant: id, value: value, expiresAt: now.Add(c.ttl)}
+		}
+		return value, nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return v, !leader.Load(), nil
+}
+
+// GetSearchIndex caches an immutable tenant index under the portal generation.
+func (c *PortalCache) GetSearchIndex(id string, loader func() (any, error)) (any, error) {
+	result, _, err := c.load(id, "search", loader)
+	return result, err
+}
+
+// GetOrBuild caches serialized portal views with their weak ETags.
+func (c *PortalCache) GetOrBuild(tenantID string, publicView, isAuth, canEdit bool, loader func() (any, error)) (*PortalLoadResult, error) {
+	view := fmt.Sprintf("%t|%t|%t", publicView, isAuth, canEdit)
+	var dbMillis float64
+	result, hit, err := c.load(tenantID, view, func() (any, error) {
+		start := time.Now()
+		data, err := loader()
+		dbMillis = float64(time.Since(start).Microseconds()) / 1000
+		if err != nil {
+			return nil, err
+		}
+		payload, err := json.Marshal(data)
+		if err != nil {
+			return nil, err
 		}
 		sum := sha256.Sum256(payload)
-		etag := `W/"` + stringsToUpperHex(sum[:]) + `"`
-		snap := &PortalSnapshot{
-			Payload: payload,
-			ETag:    etag,
-		}
-
-		// Store only if cache key is still valid (no invalidation happened mid-flight)
-		if c.cacheKey(tenantID, publicView, isAuth, canEdit) == key {
-			c.mu.Lock()
-			c.entries[key] = portalEntry{
-				snapshot:  snap,
-				expiresAt: time.Now().Add(c.ttl),
-			}
-			c.mu.Unlock()
-		}
-		return &sfOutcome{snapshot: snap, dbMillis: dbMs}, nil
+		return &PortalSnapshot{Payload: payload, ETag: `W/"` + stringsToUpperHex(sum[:]) + `"`}, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	out := v.(*sfOutcome)
-	// The singleflight leader experiences a cache miss; coalesced followers experience a hit.
-	hit := !isLeader.Load() && shared
-	dbMs := out.dbMillis
-	if hit {
-		dbMs = 0
-	}
-	return &PortalLoadResult{
-		Snapshot: out.snapshot,
-		CacheHit: hit,
-		DBMillis: dbMs,
-	}, nil
+	return &PortalLoadResult{Snapshot: result.(*PortalSnapshot), CacheHit: hit, DBMillis: dbMillis}, nil
 }
 
 func stringsToUpperHex(b []byte) string {

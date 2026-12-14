@@ -637,4 +637,119 @@
   @keyframes nh-spin {
     to { transform: rotate(360deg); }
   }
+
+  /* ── Dual-link (intranet / internet) mode toggle (#3): only rendered when standby URLs exist. */
+  .portal-zone-btn {
+    position: relative;
+  }
+
+  .portal-zone-btn::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--nh-accent);
+    box-shadow: 0 0 0 2px var(--nh-surface);
+  }
+
+  .portal-zone-btn[data-mode="primary"]::after {
+    background: var(--nh-text-muted);
+  }
+
+  .portal-zone-btn[data-mode="standby"]::after {
+    background: var(--nh-warning, #d97706);
+  }
+
+  .portal-zone-btn__text {
+    font-size: 12.5px;
+  }
+
+  /*
+   * ── Section sort switch (#7a): "default / by heat". Quiet pill that reveals with the header
+   * on fine pointers, but stays visible while the heat order is active so the state is obvious.
+   */
+  .portal-section__sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 26px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-pill);
+    background: transparent;
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-section__tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .portal-section__sort-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.55;
+  }
+
+  .portal-section__sort:hover {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 35%, var(--nh-border));
+    color: var(--nh-text);
+  }
+
+  .portal-section__sort.is-active {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 30%, transparent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+  }
+
+  .portal-section__sort.is-active .portal-section__sort-dot {
+    background: var(--nh-accent);
+    opacity: 1;
+  }
+
+  .portal-section__sort:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
+    .portal-section__sort:not(.is-active) {
+      opacity: 0;
+    }
+
+    .portal-section__head:hover .portal-section__sort,
+    .portal-section__head:focus-within .portal-section__sort {
+      opacity: 1;
+    }
+  }
+
+  .navigation-dock .portal-section__tools {
+    margin-inline: auto;
+  }
+
+  .navigation-dock .portal-section__sort {
+    border-color: var(--nh-glass-border, var(--nh-border));
+  }
 }

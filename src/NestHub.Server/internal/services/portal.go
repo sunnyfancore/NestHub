@@ -126,7 +126,7 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 	// Query 1: Tenant
 	var tenantName string
 	var isActiveRaw any
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT name, is_active FROM tenants WHERE id = ? LIMIT 1`,
 		tenantID,
 	).Scan(&tenantName, &isActiveRaw)
@@ -288,6 +288,12 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 	}, nil
 }
 
+type searchEntry struct {
+	fields [5]string
+	result PortalSearchResultDTO
+}
+
+// Search scans pre-normalized fields in descending popularity order.
 func (s *PortalService) Search(ctx context.Context, keyword string, viewer *models.TenantContext, publicView bool) ([]PortalSearchResultDTO, error) {
 	trimmed := strings.TrimSpace(keyword)
 	if trimmed == "" {
@@ -295,6 +301,27 @@ func (s *PortalService) Search(ctx context.Context, keyword string, viewer *mode
 	}
 	tenantID, _, _ := resolvePortalView(viewer, publicView)
 
+	index, err := s.cache.GetSearchIndex(tenantID, func() (any, error) { return s.buildSearchIndex(ctx, tenantID) })
+	if err != nil {
+		return nil, err
+	}
+	needle := strings.ToLower(trimmed)
+	results := make([]PortalSearchResultDTO, 0, 18)
+	for _, entry := range index.([]searchEntry) {
+		for _, field := range entry.fields {
+			if strings.Contains(field, needle) {
+				results = append(results, entry.result)
+				break
+			}
+		}
+		if len(results) == 18 {
+			break
+		}
+	}
+	return results, nil
+}
+
+func (s *PortalService) buildSearchIndex(ctx context.Context, tenantID string) ([]searchEntry, error) {
 	folders, err := loadTenantFolders(ctx, s.store, tenantID)
 	if err != nil {
 		return nil, err
@@ -309,35 +336,26 @@ func (s *PortalService) Search(ctx context.Context, keyword string, viewer *mode
 		return nil, err
 	}
 
-	lowerKw := strings.ToLower(trimmed)
-	results := make([]PortalSearchResultDTO, 0, 18)
+	sort.SliceStable(bookmarks, func(i, j int) bool { return bookmarks[i].ClickCount > bookmarks[j].ClickCount })
+	entries := make([]searchEntry, 0, len(bookmarks))
 	for _, b := range bookmarks {
 		catName := ""
 		if b.FolderID != nil {
 			catName = folderNames[*b.FolderID]
 		}
-		if containsCI(b.Title, lowerKw) ||
-			containsCI(b.Url, lowerKw) ||
-			(b.Description != nil && containsCI(*b.Description, lowerKw)) ||
-			(b.Tags != nil && containsCI(*b.Tags, lowerKw)) ||
-			containsCI(catName, lowerKw) {
-			results = append(results, PortalSearchResultDTO{
-				ID:           b.ID,
-				Title:        b.Title,
-				Url:          b.Url,
-				StandbyUrl:   b.StandbyUrl,
-				Description:  b.Description,
-				IconUrl:      b.IconUrl,
-				CategoryName: catName,
-			})
-			if len(results) >= 18 {
-				break
-			}
+		fields := [5]string{strings.ToLower(b.Title), strings.ToLower(b.Url), strings.ToLower(catName)}
+		if b.Description != nil {
+			fields[3] = strings.ToLower(*b.Description)
 		}
+		if b.Tags != nil {
+			fields[4] = strings.ToLower(*b.Tags)
+		}
+		entries = append(entries, searchEntry{fields: fields, result: PortalSearchResultDTO{ID: b.ID, Title: b.Title, Url: b.Url, StandbyUrl: b.StandbyUrl, Description: b.Description, IconUrl: b.IconUrl, CategoryName: catName}})
 	}
-	return results, nil
+	return entries, nil
 }
 
+// RecordClick persists each click but batches popularity refreshes.
 func (s *PortalService) RecordClick(ctx context.Context, linkID string, viewer *models.TenantContext) error {
 	now := time.Now().UTC()
 	var tenantID string
@@ -354,7 +372,7 @@ func (s *PortalService) RecordClick(ctx context.Context, linkID string, viewer *
 	} else {
 		// Allow recording clicks on either the viewer's own tenant OR the public tenant
 		var ownerTenant string
-		qErr := s.store.DB.QueryRowContext(ctx,
+		qErr := s.store.Read().QueryRowContext(ctx,
 			`SELECT tenant_id FROM bookmarks WHERE id = ? AND (tenant_id = ? OR tenant_id = ?) LIMIT 1`,
 			linkID, viewer.TenantID, models.PublicTenantID,
 		).Scan(&ownerTenant)
@@ -378,7 +396,7 @@ func (s *PortalService) RecordClick(ctx context.Context, linkID string, viewer *
 	if aff == 0 {
 		return NotFound("链接不存在。")
 	}
-	s.cache.InvalidateTenant(tenantID)
+	s.cache.ScheduleTenantRefresh(tenantID, 30*time.Second)
 	return nil
 }
 
@@ -390,7 +408,7 @@ func containsCI(haystack, lowerNeedle string) bool {
 }
 
 func loadTenantFolders(ctx context.Context, store *db.Store, tenantID string) ([]models.Folder, error) {
-	rows, err := store.DB.QueryContext(ctx,
+	rows, err := store.Read().QueryContext(ctx,
 		`SELECT id, tenant_id, parent_id, name, description, icon, sort_order, created_at, updated_at
 		 FROM folders WHERE tenant_id = ? ORDER BY sort_order DESC, name ASC`,
 		tenantID,
@@ -422,7 +440,7 @@ func loadTenantFolders(ctx context.Context, store *db.Store, tenantID string) ([
 }
 
 func loadTenantBookmarks(ctx context.Context, store *db.Store, tenantID string) ([]models.Bookmark, error) {
-	rows, err := store.DB.QueryContext(ctx,
+	rows, err := store.Read().QueryContext(ctx,
 		`SELECT id, tenant_id, folder_id, title, url, standby_url, description, tags, icon_url, font_icon,
 		        is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_at, created_at, updated_at
 		 FROM bookmarks WHERE tenant_id = ? ORDER BY is_pinned DESC, sort_order DESC, title ASC`,
@@ -467,7 +485,7 @@ func loadLatestSiteSetting(ctx context.Context, store *db.Store, tenantID string
 	var st models.SiteSetting
 	var subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, searchEng, logoMode sql.NullString
 	var showDockRaw, createdRaw, updatedRaw any
-	err := store.DB.QueryRowContext(ctx,
+	err := store.Read().QueryRowContext(ctx,
 		`SELECT id, tenant_id, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text,
 		        theme_name, mobile_theme_name, default_search_engine, logo_mode, show_bottom_dock, created_at, updated_at
 		 FROM site_settings WHERE tenant_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`,

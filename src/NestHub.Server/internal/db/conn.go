@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,6 +26,7 @@ const (
 
 type Store struct {
 	DB      *sql.DB
+	ReadDB  *sql.DB
 	Dialect Dialect
 }
 
@@ -75,7 +78,25 @@ func OpenSQLite(connStr string) (*Store, error) {
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
 
-	return &Store{DB: sqlDB, Dialect: DialectSQLite}, nil
+	store := &Store{DB: sqlDB, ReadDB: sqlDB, Dialect: DialectSQLite}
+	base, query, _ := strings.Cut(path, "?")
+	params, _ := url.ParseQuery(query)
+	if base == ":memory:" || base == "file::memory:" || params.Get("mode") == "memory" {
+		return store, nil
+	}
+	reader, err := sql.Open("sqlite", dsn+"&_pragma=query_only(true)")
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("open sqlite reader: %w", err)
+	}
+	reader.SetMaxOpenConns(4)
+	reader.SetMaxIdleConns(4)
+	store.ReadDB = reader
+	if err := reader.Ping(); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("ping sqlite reader: %w", err)
+	}
+	return store, nil
 }
 
 func OpenMySQL(connStr string) (*Store, error) {
@@ -98,12 +119,24 @@ func OpenMySQL(connStr string) (*Store, error) {
 		return nil, fmt.Errorf("ping mysql: %w", err)
 	}
 
-	return &Store{DB: sqlDB, Dialect: DialectMySQL}, nil
+	return &Store{DB: sqlDB, ReadDB: sqlDB, Dialect: DialectMySQL}, nil
 }
 
+// Read returns the query pool, falling back to the primary for single-pool stores.
+func (s *Store) Read() *sql.DB {
+	if s.ReadDB != nil {
+		return s.ReadDB
+	}
+	return s.DB
+}
+
+// Close releases both pools exactly once.
 func (s *Store) Close() error {
 	if s == nil || s.DB == nil {
 		return nil
+	}
+	if s.Read() != s.DB {
+		return errors.Join(s.ReadDB.Close(), s.DB.Close())
 	}
 	return s.DB.Close()
 }

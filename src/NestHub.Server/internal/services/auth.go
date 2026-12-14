@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -76,7 +77,14 @@ func NewAuthService(store *db.Store, jwtSvc *security.JWTService, emailSvc *Emai
 	}
 }
 
-func (s *AuthService) Login(ctx context.Context, req LoginRequest) (*AuthResponse, error) {
+func (s *AuthService) Login(ctx context.Context, req LoginRequest) (response *AuthResponse, err error) {
+	defer func() {
+		if response == nil {
+			security.Audit(ctx, "login_failed")
+			return
+		}
+		security.Audit(ctx, "login_success", slog.String("tenant_id", response.Tenant.ID))
+	}()
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if !IsValidEmail(email) {
 		return nil, BadRequest("邮箱格式不正确。")
@@ -170,6 +178,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 		return BadRequest("账号状态已变更，请重试。")
 	}
 	s.sessions.Invalidate(tenant.ID)
+	security.Audit(ctx, "password_changed", slog.String("tenant_id", tenant.ID))
 	return nil
 }
 
@@ -307,6 +316,7 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, newPasswo
 		return err
 	}
 	s.sessions.Invalidate(userID)
+	security.Audit(ctx, "password_reset", slog.String("tenant_id", userID))
 	return nil
 }
 
