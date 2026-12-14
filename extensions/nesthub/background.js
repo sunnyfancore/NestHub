@@ -304,6 +304,71 @@ async function handleSiteAuthChanged(message, sender) {
   broadcastSession();
   return { ok: true, status: 'updated' };
 }
+let lastPortalIndexSyncAt = 0;
+let portalIndexSyncFlight = null;
+
+/** Extracts a compact, token-free bookmark index from a portal payload for omnibox and saved-badge lookup. */
+function linkIndexFor(connection, portal) {
+  const links = {};
+  const entries = [];
+  const seen = new Set();
+  const addLink = (item, fallbackCategory) => {
+    const url = normalizeLinkUrl(item?.url);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const category = typeof item?.categoryName === 'string' && item.categoryName
+      ? item.categoryName
+      : (typeof fallbackCategory === 'string' ? fallbackCategory : '');
+    const title = typeof item?.title === 'string' ? item.title.trim() : '';
+    links[url] = category;
+    entries.push({ t: title, u: url, c: category });
+  };
+  const walk = (category, parentName) => {
+    if (!category || typeof category !== 'object') return;
+    const label = parentName ? `${parentName} / ${category.name || ''}` : (category.name || '');
+    if (Array.isArray(category.links)) for (const item of category.links) addLink(item, label);
+    if (Array.isArray(category.children)) for (const child of category.children) walk(child, label);
+  };
+  if (Array.isArray(portal?.featuredLinks)) for (const item of portal.featuredLinks) addLink(item, '');
+  if (Array.isArray(portal?.categories)) for (const category of portal.categories) walk(category, '');
+  return {
+    site: connection.site,
+    tenantId: connection.tenantId,
+    sessionVersion: connection.sessionVersion,
+    links,
+    entries
+  };
+}
+
+/** Handles a token-free hint from the bound NestHub page that bookmarks or categories changed. */
+async function handleSitePortalChanged(sender) {
+  if (!sender?.tab?.id || sender.frameId !== 0) return { ok: false };
+  const settings = await chrome.storage.local.get(['connection', 'site']);
+  const current = normalizeConnection(settings.connection);
+  const site = siteOrigin(current?.site || settings.site);
+  if (!current || !site || siteOrigin(sender.tab.url) !== site || (sender.origin && sender.origin !== site)) return { ok: false };
+  if (!await hasSitePermission(site)) return { ok: false };
+  if (portalIndexSyncFlight) return portalIndexSyncFlight;
+  const elapsed = now() - lastPortalIndexSyncAt;
+  if (elapsed >= 0 && elapsed < 3000) return { ok: true, status: 'throttled' };
+  const task = (async () => {
+    const checked = await validateSession(site, current.token);
+    if (checked.state !== 'ok' || !checked.portal) return { ok: false };
+    const latest = normalizeConnection((await chrome.storage.local.get(['connection'])).connection);
+    if (!latest || !sameIdentity(latest, current)) return { ok: false };
+    const patch = { linkIndex: linkIndexFor(latest, checked.portal) };
+    if (validCategories(checked.portal.editor?.categoryOptions)) {
+      patch.categoryCache = categoryCacheFor(latest, checked.portal);
+    }
+    await chrome.storage.local.set(patch);
+    lastPortalIndexSyncAt = now();
+    invalidateBookmarkIndex();
+    return { ok: true, status: 'refreshed' };
+  })().finally(() => { if (portalIndexSyncFlight === task) portalIndexSyncFlight = null; });
+  portalIndexSyncFlight = task;
+  return task;
+}
+
 /** Registers site-sync.js only for the bound NestHub origin while its host permission is granted. */
 function syncSiteScript() {
   const task = siteScriptSync.catch(() => {}).then(syncSiteScriptNow);
@@ -503,7 +568,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const fromPopup = sender.url?.split('?')[0] === chrome.runtime.getURL('popup.html');
   const fromWebpage = Boolean(sender.tab) && !fromPopup;
   const accepted = fromWebpage
-    ? ['floating-state', 'floating-position', 'floating-open', 'site-auth-changed'].includes(message?.type)
+    ? ['floating-state', 'floating-position', 'floating-open', 'site-auth-changed', 'site-portal-changed'].includes(message?.type)
     : fromPopup && ['floating-toggle', 'theme-sync', 'settings-save', 'floating-close', 'bookmark-saved',
       'floating-claim', 'session-sync', 'session-recover'].includes(message?.type);
   if (!accepted) return false;
@@ -514,6 +579,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'site-auth-changed') {
       // Webpages only learn whether the hint was accepted; connection details never leave trusted contexts.
       const result = await withSessionLock(() => handleSiteAuthChanged(message, sender));
+      return { ok: result.ok === true };
+    }
+    if (message.type === 'site-portal-changed') {
+      const result = await handleSitePortalChanged(sender);
       return { ok: result.ok === true };
     }
     if (message.type === 'bookmark-saved') {

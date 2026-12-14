@@ -63,10 +63,11 @@ type ConfirmResetPasswordRequest struct {
 }
 
 type AuthService struct {
-	store    *db.Store
-	jwt      *security.JWTService
-	email    *EmailService
-	sessions *cache.SessionCache
+	challenges security.Challenges
+	store      *db.Store
+	jwt        *security.JWTService
+	email      *EmailService
+	sessions   *cache.SessionCache
 }
 
 func NewAuthService(store *db.Store, jwtSvc *security.JWTService, emailSvc *EmailService, sessions *cache.SessionCache) *AuthService {

@@ -16,6 +16,13 @@ const auditTable = `CREATE TABLE IF NOT EXISTS audit_logs (
  id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NULL, actor_email VARCHAR(180) NULL,
  action VARCHAR(64) NOT NULL, detail VARCHAR(255) NULL, ip VARCHAR(64) NULL, created_at DATETIME NOT NULL)`
 
+const widgetsTable = `CREATE TABLE IF NOT EXISTS tenant_widgets (
+tenant_id CHAR(36) NOT NULL PRIMARY KEY, note_content TEXT NULL, todos_json TEXT NULL, updated_at DATETIME NOT NULL)`
+const passkeysTable = `CREATE TABLE IF NOT EXISTS passkeys (
+id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL, name VARCHAR(80) NOT NULL,
+credential_id VARCHAR(512) NOT NULL UNIQUE, public_key_cbor TEXT NOT NULL,
+sign_count INTEGER NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, last_used_at DATETIME NULL)`
+
 const apiKeysTable = `CREATE TABLE IF NOT EXISTS api_keys (
  id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL, name VARCHAR(80) NOT NULL,
  key_prefix VARCHAR(16) NOT NULL, key_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(64) NOT NULL,
@@ -45,6 +52,9 @@ func (s *Store) AutoSync(ctx context.Context) error {
 func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	tableStmts := []string{
 		apiKeysTable,
+		widgetsTable,
+		passkeysTable,
+		`CREATE INDEX IF NOT EXISTS idx_passkeys_tenant ON passkeys(tenant_id)`,
 		backupTable,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
@@ -103,6 +113,7 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 			footer_text VARCHAR(255) NULL,
 			theme_name VARCHAR(40) NULL,
 			mobile_theme_name VARCHAR(40) NULL,
+			custom_search_engines TEXT NULL,
 			default_search_engine VARCHAR(20) NULL,
 			logo_mode VARCHAR(20) NULL,
 			show_bottom_dock INTEGER NULL,
@@ -170,6 +181,7 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
 		{"bookmarks", "check_status", "INTEGER NOT NULL DEFAULT 0"},
 		{"bookmarks", "last_checked_at", "DATETIME NULL"},
+		{"site_settings", "custom_search_engines", "TEXT NULL"},
 		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
 		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},
@@ -239,6 +251,15 @@ func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (b
 func (s *Store) autoSyncMySQL(ctx context.Context) error {
 	stmts := []string{
 		apiKeysTable,
+		widgetsTable + " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		`CREATE TABLE IF NOT EXISTS passkeys (
+			id CHAR(36) NOT NULL PRIMARY KEY, tenant_id CHAR(36) NOT NULL,
+			name VARCHAR(80) NOT NULL,
+			credential_id VARCHAR(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+			public_key_cbor TEXT NOT NULL, sign_count INTEGER UNSIGNED NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL, last_used_at DATETIME NULL,
+			INDEX idx_passkeys_tenant (tenant_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		backupTable,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
@@ -299,6 +320,7 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 			footer_text VARCHAR(255) NULL,
 			theme_name VARCHAR(40) NULL,
 			mobile_theme_name VARCHAR(40) NULL,
+			custom_search_engines TEXT NULL,
 			default_search_engine VARCHAR(20) NULL,
 			logo_mode VARCHAR(20) NULL,
 			show_bottom_dock TINYINT(1) NULL,
@@ -371,6 +393,7 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
 		{"bookmarks", "check_status", "INT NOT NULL DEFAULT 0"},
 		{"bookmarks", "last_checked_at", "DATETIME(6) NULL"},
+		{"site_settings", "custom_search_engines", "TEXT NULL"},
 		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
 		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},

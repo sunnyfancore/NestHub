@@ -120,6 +120,11 @@ func (s *AdminService) HealthCheck(ctx context.Context, tenant string, ids []str
 	if len(selected) > 0 {
 		return nil, BadRequest("链接不存在。")
 	}
+	return s.checkJobs(ctx, jobs)
+}
+
+// checkJobs probes outside the transaction and ignores concurrently edited URLs.
+func (s *AdminService) checkJobs(ctx context.Context, jobs []models.Bookmark) (map[string]int, error) {
 	var wg sync.WaitGroup
 	queue := make(chan int, len(jobs))
 	for i := range jobs {
@@ -149,7 +154,7 @@ func (s *AdminService) HealthCheck(ctx context.Context, tenant string, ids []str
 	out := map[string]int{"checked": 0, "ok": 0, "redirect": 0, "broken": 0, "intranet": 0}
 	now := s.store.TimeArg(time.Now().UTC())
 	for _, b := range jobs {
-		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET check_status=?,last_checked_at=? WHERE tenant_id=? AND id=? AND url=? AND COALESCE(standby_url,'')=COALESCE(?,'')", b.CheckStatus, now, tenant, b.ID, b.Url, b.StandbyUrl)
+		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET check_status=?,last_checked_at=? WHERE tenant_id=? AND id=? AND url=? AND COALESCE(standby_url,'')=COALESCE(?,'')", b.CheckStatus, now, b.TenantID, b.ID, b.Url, b.StandbyUrl)
 		if err != nil {
 			return nil, err
 		}
@@ -161,6 +166,40 @@ func (s *AdminService) HealthCheck(ctx context.Context, tenant string, ids []str
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.cache.InvalidateTenant(tenant)
+	seen := map[string]bool{}
+	for _, b := range jobs {
+		if seen[b.TenantID] {
+			continue
+		}
+		seen[b.TenantID] = true
+		s.cache.InvalidateTenant(b.TenantID)
+	}
 	return out, nil
+}
+
+// CheckDue processes a single global batch, oldest first.
+func (s *AdminService) CheckDue(ctx context.Context, hours int) error {
+	if hours <= 0 {
+		return nil
+	}
+	rows, err := s.store.Read().QueryContext(ctx, `SELECT b.id,b.tenant_id,b.url,b.standby_url FROM bookmarks b JOIN tenants t ON b.tenant_id=t.id
+WHERE t.is_active=1 AND (b.last_checked_at IS NULL OR b.last_checked_at<?) ORDER BY b.last_checked_at,b.id LIMIT 50`, s.store.TimeArg(time.Now().Add(-time.Duration(hours)*time.Hour)))
+	if err != nil {
+		return err
+	}
+	var jobs []models.Bookmark
+	for rows.Next() {
+		var b models.Bookmark
+		if err = rows.Scan(&b.ID, &b.TenantID, &b.Url, &b.StandbyUrl); err != nil {
+			rows.Close()
+			return err
+		}
+		jobs = append(jobs, b)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(jobs) == 0 {
+		return err
+	}
+	_, err = s.checkJobs(ctx, jobs)
+	return err
 }

@@ -997,3 +997,45 @@ test('saving showSavedBadge requires the tabs permission and switching it off cl
   assert.equal(app.storage.showSavedBadge, false);
   assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' }, 'turning the badge off clears it from open tabs');
 });
+
+test('site-portal-changed silently refreshes linkIndex and categoryCache for bound origin and rejects other origins', async () => {
+  const app = quickApp({
+    fetch: async url => {
+      assert.match(String(url), /\/api\/portal\?publicView=false$/);
+      return {
+        status: 200,
+        body: {
+          isAuthenticated: true,
+          canEdit: true,
+          tenant: { id: 't1', name: 'Workspace' },
+          editor: { categoryOptions: [{ id: 'c1', name: '开发', level: 0 }, { id: 'c2', name: '工具', level: 0 }] },
+          featuredLinks: [],
+          categories: [
+            {
+              id: 'c1',
+              name: '开发',
+              links: [{ id: 'l1', title: 'Go 官网', url: 'https://go.dev/', categoryName: '开发' }],
+              children: []
+            }
+          ]
+        }
+      };
+    }
+  });
+  const foreign = await app.send({ type: 'site-portal-changed' }, { tab: { id: 9, url: 'https://evil.example/' }, frameId: 0, origin: 'https://evil.example' });
+  assert.equal(foreign.ok, false);
+  const subframe = await app.send({ type: 'site-portal-changed' }, { tab: { id: 8, url: 'https://nav.example/' }, frameId: 2, origin: 'https://nav.example' });
+  assert.equal(subframe.ok, false);
+
+  const ok = await app.send({ type: 'site-portal-changed' }, { tab: { id: 8, url: 'https://nav.example/' }, frameId: 0, origin: 'https://nav.example' });
+  assert.equal(ok.ok, true);
+  assert.equal(app.storage.linkIndex.entries.length, 1);
+  assert.equal(app.storage.linkIndex.entries[0].t, 'Go 官网');
+  assert.equal('token' in app.storage.linkIndex, false, 'linkIndex never stores token');
+  assert.equal(app.storage.categoryCache.editor.categoryOptions.length, 2);
+
+  // Immediately searchable in omnibox without opening popup!
+  const suggestions = await new Promise(resolve => app.emit('omnibox.onInputChanged', 'go', resolve));
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].content, 'https://go.dev/');
+});

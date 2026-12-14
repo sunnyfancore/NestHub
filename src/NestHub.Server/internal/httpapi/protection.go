@@ -46,14 +46,15 @@ func (s *Server) restore(preview bool) http.HandlerFunc {
 				return
 			}
 		}
-		var req services.RestoreRequest
-		var target any = &req
-		if preview {
-			target = &req.Backup
-		}
+		var raw json.RawMessage
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20))
-		if dec.Decode(target) != nil || dec.Decode(new(any)) != io.EOF {
+		if dec.Decode(&raw) != nil || dec.Decode(new(any)) != io.EOF {
 			writeError(w, services.BadRequest("备份 JSON 无效或超过 10 MB。"))
+			return
+		}
+		req, err := services.DecodeRestore(raw, tc.TenantID, r.URL.Query().Get("sourceTenantId"), preview)
+		if err != nil {
+			writeError(w, err)
 			return
 		}
 		v, err := s.adminSvc.Restore(r.Context(), tc, req, preview)

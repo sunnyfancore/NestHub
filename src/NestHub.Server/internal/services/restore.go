@@ -1,8 +1,10 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"github.com/google/uuid"
 	"nesthub/internal/models"
 	"strings"
@@ -10,9 +12,11 @@ import (
 )
 
 type RestoreRequest struct {
-	Mode        string          `json:"mode"`
-	RestoreSite bool            `json:"restoreSite"`
-	Backup      BackupExportDTO `json:"backup"`
+	SourceTenantID string `json:"sourceTenantId"`
+	available      []map[string]any
+	Mode           string          `json:"mode"`
+	RestoreSite    bool            `json:"restoreSite"`
+	Backup         BackupExportDTO `json:"backup"`
 }
 
 const unfiled = "00000000-0000-0000-0000-000000000000"
@@ -149,7 +153,13 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		if duplicates > 0 {
 			warnings = append(warnings, "合并时将跳过重复链接。")
 		}
-		return map[string]any{"categoriesCount": len(cats), "linksCount": len(b.Links), "hasSite": b.Site != nil, "existingCategories": inv.categories, "existingLinks": inv.links, "duplicateLinks": duplicates, "warnings": warnings}, nil
+		result := map[string]any{"categoriesCount": len(cats), "linksCount": len(b.Links), "hasSite": b.Site != nil, "existingCategories": inv.categories, "existingLinks": inv.links, "duplicateLinks": duplicates, "warnings": warnings}
+		if req.available != nil {
+			result["isMultiTenant"] = true
+			result["selectedTenantId"] = req.SourceTenantID
+			result["availableTenants"] = req.available
+		}
+		return result, nil
 	}
 	now := s.store.TimeArg(time.Now().UTC())
 	ids := map[string]string{}
@@ -213,4 +223,91 @@ func restoreSite(ctx context.Context, tx *sql.Tx, id string, v *BackupSiteDTO, n
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
 	return err
+}
+
+// DecodeRestore accepts direct preview data or a request envelope. Stream object
+// keys in export order so a fallback selection matches the first entry.
+func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (RestoreRequest, error) {
+	var req RestoreRequest
+	bad := BadRequest("备份或来源租户无效。")
+	var envelope struct {
+		Mode, SourceTenantID string
+		RestoreSite          bool
+		Backup               json.RawMessage
+	}
+	if json.Unmarshal(raw, &envelope) != nil {
+		return req, bad
+	}
+	if envelope.Backup != nil {
+		raw = envelope.Backup
+	} else if !preview {
+		return req, bad
+	}
+	req.Mode = envelope.Mode
+	req.RestoreSite = envelope.RestoreSite
+	if source == "" {
+		source = envelope.SourceTenantID
+	}
+	var pack struct{ Tenants json.RawMessage }
+	if json.Unmarshal(raw, &pack) != nil {
+		return req, bad
+	}
+	if pack.Tenants == nil {
+		if json.Unmarshal(raw, &req.Backup) != nil {
+			return req, bad
+		}
+		return req, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(pack.Tenants))
+	start, err := dec.Token()
+	if err != nil || (start != json.Delim('{') && start != json.Delim('[')) {
+		return req, bad
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		var item struct {
+			TenantID, TenantName string
+			Backup               *BackupExportDTO
+			BackupExportDTO
+		}
+		var key string
+		if start == json.Delim('{') {
+			k, e := dec.Token()
+			if e != nil {
+				return req, bad
+			}
+			key, _ = k.(string)
+		}
+		if dec.Decode(&item) != nil {
+			return req, bad
+		}
+		id := item.TenantID
+		if start == json.Delim('{') {
+			id = key
+		}
+		if id == "" || seen[id] {
+			return req, bad
+		}
+		seen[id] = true
+		b := item.BackupExportDTO
+		if item.Backup != nil {
+			b = *item.Backup
+		}
+		name := item.TenantName
+		if name == "" && b.Site != nil && b.Site.Title != nil {
+			name = *b.Site.Title
+		}
+		if name == "" {
+			name = id
+		}
+		req.available = append(req.available, map[string]any{"tenantId": id, "tenantName": name, "categoriesCount": len(b.Categories), "linksCount": len(b.Links)})
+		if id == source || source == "" && (req.SourceTenantID == "" || id == current) {
+			req.SourceTenantID = id
+			req.Backup = b
+		}
+	}
+	if req.SourceTenantID == "" {
+		return req, bad
+	}
+	return req, nil
 }

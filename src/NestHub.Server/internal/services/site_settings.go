@@ -65,17 +65,18 @@ var unsafeSvgPatterns = []*regexp.Regexp{
 }
 
 type SaveSiteSettingsRequest struct {
-	Title             string  `json:"title"`
-	Subtitle          *string `json:"subtitle"`
-	Description       *string `json:"description"`
-	LogoText          *string `json:"logoText"`
-	LogoUrl           *string `json:"logoUrl"`
-	SearchPlaceholder *string `json:"searchPlaceholder"`
-	FooterText        *string `json:"footerText"`
-	ThemeName         *string `json:"themeName"`
-	MobileThemeName   *string `json:"mobileThemeName"`
-	LogoMode          *string `json:"logoMode"`
-	ShowBottomDock    *bool   `json:"showBottomDock"`
+	CustomSearchEngines []CustomSearchEngineDTO `json:"customSearchEngines"`
+	Title               string                  `json:"title"`
+	Subtitle            *string                 `json:"subtitle"`
+	Description         *string                 `json:"description"`
+	LogoText            *string                 `json:"logoText"`
+	LogoUrl             *string                 `json:"logoUrl"`
+	SearchPlaceholder   *string                 `json:"searchPlaceholder"`
+	FooterText          *string                 `json:"footerText"`
+	ThemeName           *string                 `json:"themeName"`
+	MobileThemeName     *string                 `json:"mobileThemeName"`
+	LogoMode            *string                 `json:"logoMode"`
+	ShowBottomDock      *bool                   `json:"showBottomDock"`
 }
 
 type SiteSettingService struct {
@@ -161,6 +162,10 @@ func (s *SiteSettingService) Update(ctx context.Context, req SaveSiteSettingsReq
 		showDock = *req.ShowBottomDock
 	}
 
+	engines, err := encodeEngines(req.CustomSearchEngines)
+	if err != nil {
+		return nil, err
+	}
 	subtitle := trimOpt(req.Subtitle)
 	desc := trimOpt(req.Description)
 	logoText := trimOpt(req.LogoText)
@@ -174,18 +179,18 @@ func (s *SiteSettingService) Update(ctx context.Context, req SaveSiteSettingsReq
 	if existing == nil {
 		id := uuid.NewString()
 		if _, err := s.store.DB.ExecContext(ctx,
-			`INSERT INTO site_settings (id, tenant_id, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text, theme_name, mobile_theme_name, logo_mode, show_bottom_dock, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, tc.TenantID, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), s.store.TimeArg(now),
+			`INSERT INTO site_settings (id, tenant_id, custom_search_engines, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text, theme_name, mobile_theme_name, logo_mode, show_bottom_dock, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, tc.TenantID, engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), s.store.TimeArg(now),
 		); err != nil {
 			return nil, err
 		}
 	} else {
 		if _, err := s.store.DB.ExecContext(ctx,
 			`UPDATE site_settings
-			 SET title = ?, subtitle = ?, description = ?, logo_text = ?, logo_url = ?, search_placeholder = ?, footer_text = ?, theme_name = ?, mobile_theme_name = ?, logo_mode = ?, show_bottom_dock = ?, updated_at = ?
+			 SET custom_search_engines=COALESCE(?,custom_search_engines), title = ?, subtitle = ?, description = ?, logo_text = ?, logo_url = ?, search_placeholder = ?, footer_text = ?, theme_name = ?, mobile_theme_name = ?, logo_mode = ?, show_bottom_dock = ?, updated_at = ?
 			 WHERE id = ?`,
-			title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), existing.ID,
+			engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), existing.ID,
 		); err != nil {
 			return nil, err
 		}

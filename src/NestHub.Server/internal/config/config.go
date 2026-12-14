@@ -30,8 +30,9 @@ type JwtConfig struct {
 }
 
 type AppConfig struct {
-	TrustedProxies []string `json:"TrustedProxies"`
-	PublicBaseUrl  string   `json:"PublicBaseUrl"`
+	HealthCheckIntervalHours int      `json:"HealthCheckIntervalHours"`
+	TrustedProxies           []string `json:"TrustedProxies"`
+	PublicBaseUrl            string   `json:"PublicBaseUrl"`
 }
 
 type CorsConfig struct {
@@ -86,6 +87,7 @@ func Default() *Config {
 			SecretKey:   "ReplaceThisWithYourOwnSecretKeyAtLeast32Chars!!",
 			ExpireHours: 720,
 		},
+		App: AppConfig{HealthCheckIntervalHours: 24},
 		Cors: CorsConfig{
 			AllowedOrigins: []string{"http://localhost:5173"},
 		},
@@ -150,6 +152,7 @@ func Load() *Config {
 	applyEnvString("Jwt__SecretKey", &cfg.Jwt.SecretKey)
 	applyEnvInt("Jwt__ExpireHours", &cfg.Jwt.ExpireHours)
 
+	applyEnvInt("App__HealthCheckIntervalHours", &cfg.App.HealthCheckIntervalHours)
 	applyEnvString("App__PublicBaseUrl", &cfg.App.PublicBaseUrl)
 
 	applyEnvBool("Updates__Enabled", &cfg.Updates.Enabled)

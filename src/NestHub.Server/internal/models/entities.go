@@ -63,6 +63,7 @@ type SiteSetting struct {
 	FooterText          *string
 	ThemeName           *string
 	MobileThemeName     *string
+	CustomSearchEngines *string
 	DefaultSearchEngine *string
 	LogoMode            *string
 	ShowBottomDock      *bool

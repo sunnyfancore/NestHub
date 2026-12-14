@@ -1,0 +1,64 @@
+package httpapi
+
+import (
+	"context"
+	"log"
+	"nesthub/internal/services"
+	"net/http"
+	"time"
+)
+
+// ScheduleHealth runs at startup and hourly until shutdown.
+func (s *Server) ScheduleHealth(ctx context.Context) {
+	hours := s.cfg.App.HealthCheckIntervalHours
+	if hours <= 0 {
+		return
+	}
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if err := s.adminSvc.CheckDue(ctx, hours); err != nil && ctx.Err() == nil {
+			log.Print("书签巡检失败")
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+func (s *Server) widgets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var in *services.Widgets
+	if r.Method == "PUT" {
+		in = new(services.Widgets)
+		if err := decodeJSON(r, in); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	v, err := s.portalSvc.Widgets(r.Context(), GetTenantContext(r.Context()).TenantID, in)
+	respond(w, v, err)
+}
+func (s *Server) saveEngines(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Engines []services.CustomSearchEngineDTO `json:"engines"`
+	}
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	respond(w, in, s.siteSvc.SaveEngines(r.Context(), resolveTargetTenant(r).TenantID, in.Engines))
+}
+func (s *Server) linkIcons(w http.ResponseWriter, r *http.Request) {
+	var in struct{ LinkIDs []string }
+	refresh := r.Method == "POST"
+	if refresh && r.ContentLength != 0 {
+		if err := decodeJSON(r, &in); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	v, err := s.adminSvc.LinkIcons(r.Context(), resolveTargetTenant(r), s.iconSvc, in.LinkIDs, refresh)
+	respond(w, v, err)
+}

@@ -1,0 +1,75 @@
+package httpapi
+
+import (
+	"github.com/go-chi/chi/v5"
+	"nesthub/internal/security"
+	"nesthub/internal/services"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// Prefer configured origin behind TLS proxies. Never trust forwarded host headers.
+func (s *Server) passkey(op string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		ctx := r.Context()
+		tc := GetTenantContext(ctx)
+		if strings.HasPrefix(op, "login") {
+			tc = nil
+		} else if tc == nil || tc.IsAPIKey {
+			writeError(w, services.Forbidden("需要登录会话。"))
+			return
+		}
+		switch op {
+		case "list":
+			v, e := s.authSvc.Passkeys(ctx, tc.TenantID)
+			respond(w, v, e)
+			return
+		case "delete":
+			if err := s.authSvc.DeletePasskey(ctx, tc, chi.URLParam(r, "id")); err != nil {
+				writeError(w, err)
+				return
+			}
+			w.WriteHeader(204)
+			return
+		}
+		base := strings.TrimSpace(s.cfg.App.PublicBaseUrl)
+		if base == "" {
+			base = "https://" + r.Host
+			if r.TLS == nil {
+				base = "http://" + r.Host
+			}
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
+			writeError(w, services.BadRequest("请配置 HTTPS 站点地址。"))
+			return
+		}
+		rp, origin := strings.ToLower(u.Hostname()), u.Scheme+"://"+strings.ToLower(u.Host)
+		if strings.HasSuffix(op, "-options") {
+			var body struct{ Email string }
+			if tc == nil && r.ContentLength != 0 {
+				if err = decodeJSON(r, &body); err != nil {
+					writeError(w, err)
+					return
+				}
+			}
+			v, e := s.authSvc.PasskeyOptions(ctx, tc, body.Email, rp, origin)
+			respond(w, v, e)
+			return
+		}
+		var in security.Credential
+		if err = decodeJSON(r, &in); err != nil {
+			writeError(w, err)
+			return
+		}
+		if tc == nil {
+			v, e := s.authSvc.PasskeyLogin(ctx, in, rp, origin)
+			respond(w, v, e)
+			return
+		}
+		v, e := s.authSvc.RegisterPasskey(ctx, tc, in, rp, origin)
+		respond(w, v, e)
+	}
+}

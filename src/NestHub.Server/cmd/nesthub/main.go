@@ -86,7 +86,10 @@ func main() {
 	backupDone := make(chan struct{})
 	go func() {
 		defer close(backupDone)
+		healthDone := make(chan struct{})
+		go func() { defer close(healthDone); apiServer.ScheduleHealth(backupCtx) }()
 		apiServer.ScheduleBackups(backupCtx)
+		<-healthDone
 	}()
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,

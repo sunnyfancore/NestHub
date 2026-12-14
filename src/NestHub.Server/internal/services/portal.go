@@ -13,18 +13,19 @@ import (
 )
 
 type PortalSiteDTO struct {
-	Title               string  `json:"title"`
-	Subtitle            string  `json:"subtitle"`
-	Description         string  `json:"description"`
-	LogoText            string  `json:"logoText"`
-	LogoUrl             *string `json:"logoUrl"`
-	SearchPlaceholder   string  `json:"searchPlaceholder"`
-	FooterText          string  `json:"footerText"`
-	ThemeName           string  `json:"themeName"`
-	MobileThemeName     string  `json:"mobileThemeName"`
-	DefaultSearchEngine *string `json:"defaultSearchEngine"`
-	LogoMode            string  `json:"logoMode"`
-	ShowBottomDock      bool    `json:"showBottomDock"`
+	Title               string                  `json:"title"`
+	Subtitle            string                  `json:"subtitle"`
+	Description         string                  `json:"description"`
+	LogoText            string                  `json:"logoText"`
+	LogoUrl             *string                 `json:"logoUrl"`
+	SearchPlaceholder   string                  `json:"searchPlaceholder"`
+	FooterText          string                  `json:"footerText"`
+	ThemeName           string                  `json:"themeName"`
+	MobileThemeName     string                  `json:"mobileThemeName"`
+	CustomSearchEngines []CustomSearchEngineDTO `json:"customSearchEngines"`
+	DefaultSearchEngine *string                 `json:"defaultSearchEngine"`
+	LogoMode            string                  `json:"logoMode"`
+	ShowBottomDock      bool                    `json:"showBottomDock"`
 }
 
 type PortalTenantDTO struct {
@@ -487,12 +488,12 @@ func loadLatestSiteSetting(ctx context.Context, store *db.Store, tenantID string
 	var showDockRaw, createdRaw, updatedRaw any
 	err := store.Read().QueryRowContext(ctx,
 		`SELECT id, tenant_id, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text,
-		        theme_name, mobile_theme_name, default_search_engine, logo_mode, show_bottom_dock, created_at, updated_at
+		        theme_name, mobile_theme_name, default_search_engine, custom_search_engines, logo_mode, show_bottom_dock, created_at, updated_at
 		 FROM site_settings WHERE tenant_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`,
 		tenantID,
 	).Scan(
 		&st.ID, &st.TenantID, &st.Title, &subtitle, &desc, &logoText, &logoURL, &searchPh, &footer,
-		&theme, &mobTheme, &searchEng, &logoMode, &showDockRaw, &createdRaw, &updatedRaw,
+		&theme, &mobTheme, &searchEng, &st.CustomSearchEngines, &logoMode, &showDockRaw, &createdRaw, &updatedRaw,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -579,8 +580,8 @@ func mapSiteSetting(st *models.SiteSetting, tenantName string) PortalSiteDTO {
 		FooterText:          footer,
 		ThemeName:           theme,
 		MobileThemeName:     mobTheme,
-		DefaultSearchEngine: defEngine,
-		LogoMode:            logoMode,
-		ShowBottomDock:      showDock,
+		CustomSearchEngines: readEngines(st), DefaultSearchEngine: defEngine,
+		LogoMode:       logoMode,
+		ShowBottomDock: showDock,
 	}
 }

@@ -116,6 +116,8 @@ func (s *Server) Router() http.Handler {
 
 	// Auth
 	r.Route("/api/auth", func(r chi.Router) {
+		r.With(authLoginLimiter.Middleware).Post("/passkeys/login/options", s.passkey("login-options"))
+		r.With(authLoginLimiter.Middleware).Post("/passkeys/login/verify", s.passkey("login"))
 		r.With(authLoginLimiter.Middleware).Post("/login", s.handleAuthLogin)
 		r.With(authResetLimiter.Middleware).Post("/forgot-password", s.handleAuthForgotPassword)
 		r.With(authResetLimiter.Middleware).Post("/request-reset", s.handleAuthForgotPassword)
@@ -124,6 +126,10 @@ func (s *Server) Router() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth)
+			r.Get("/passkeys", s.passkey("list"))
+			r.Delete("/passkeys/{id}", s.passkey("delete"))
+			r.Post("/passkeys/register/options", s.passkey("register-options"))
+			r.Post("/passkeys/register/verify", s.passkey("register"))
 			r.Get("/2fa/status", s.factorHandler("status"))
 			r.Post("/2fa/setup", s.factorHandler("setup"))
 			r.With(authLoginLimiter.Middleware).Post("/2fa/enable", s.factorHandler("enable"))
@@ -150,6 +156,11 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(RequireAuth)
 
+		r.Get("/api/portal/widgets", s.widgets)
+		r.Put("/api/portal/widgets", s.widgets)
+		r.Put("/api/site/search-engines", s.saveEngines)
+		r.Get("/api/admin/links/broken-icons", s.linkIcons)
+		r.Post("/api/admin/links/refresh-icons", s.linkIcons)
 		r.Get("/api/api-keys", s.handleKeys)
 		r.Post("/api/api-keys", s.handleKeys)
 		r.Delete("/api/api-keys/{id}", s.handleKeys)
