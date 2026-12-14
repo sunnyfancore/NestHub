@@ -20,16 +20,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-go@v5
         with:
-          dotnet-version: 10.0.x
+          go-version: '1.26'
+          cache-dependency-path: src/NestHub.Server/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Chrome extension unit tests
         run: node --test extensions/tests/background.test.cjs extensions/tests/popup.test.cjs extensions/tests/newtab.test.cjs
-      - name: Icon and database copy checks
-        run: dotnet run --project tests/NestHub.SmokeTests -c Release -p:SkipFrontendBuild=true
+      - name: Go backend unit and integration tests
+        working-directory: src/NestHub.Server
+        run: go vet ./... && go test -v ./...
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -128,7 +130,8 @@ jobs:
             rev=cccccccccccccccccccccccccccccccccccccccc
             mkdir -p "$root/releases/$rev"
             cp -a /app/base/. "$root/releases/$rev/"
-            echo invalid > "$root/releases/$rev/NestHub.Api.dll"
+            echo invalid > "$root/releases/$rev/nesthub-server"
+            chmod 755 "$root/releases/$rev/nesthub-server"
             jq -n --arg revision "$rev" --arg startedAt "$(date -u +%FT%TZ)" "{revision:\$revision,startedAt:\$startedAt}" > "$root/pending.json"
             kill -TERM $(cat "$root/app.pid")
           '
@@ -200,9 +203,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-go@v5
         with:
-          dotnet-version: 10.0.x
+          go-version: '1.26'
+          cache-dependency-path: src/NestHub.Server/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -210,11 +214,16 @@ jobs:
         run: |
           npm ci --prefix src/NestHub.Web
           npm run build --prefix src/NestHub.Web
-          rm -rf src/NestHub.Api/wwwroot publish/application
-          mkdir -p src/NestHub.Api/wwwroot
-          cp -a src/NestHub.Web/dist/. src/NestHub.Api/wwwroot/
-          for rid in linux-x64 linux-arm64; do
-            dotnet publish src/NestHub.Api -c Release -r "$rid" --self-contained false -p:SkipFrontendBuild=true -o "publish/application/$rid"
+          rm -rf publish/application
+          for pair in "linux-x64:amd64" "linux-arm64:arm64"; do
+            rid="${pair%%:*}"
+            arch="${pair##*:}"
+            out="publish/application/$rid"
+            mkdir -p "$out/wwwroot/downloads"
+            cp -a src/NestHub.Web/dist/. "$out/wwwroot/"
+            (cd extensions/nesthub && zip -qr "../../$out/wwwroot/downloads/nesthub-extension.zip" .)
+            (cd src/NestHub.Server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "../../$out/nesthub-server" ./cmd/nesthub)
+            chmod 755 "$out/nesthub-server"
           done
           python3 scripts/package-application.py "$GITHUB_SHA"
       - name: Publish complete application release
@@ -225,7 +234,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" publish/application/assets/* --clobber
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Application ${GITHUB_SHA:0:8}" --notes "应用更新包（.NET 10，Linux x64 / ARM64）。基础运行环境变更请更新 Docker 镜像。"
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Application ${GITHUB_SHA:0:8}" --notes "应用更新包（Go 静态二进制，Linux x64 / ARM64）。基础运行环境变更请更新 Docker 镜像。"
             gh release upload "$tag" publish/application/assets/*
           fi
           gh release edit "$tag" --draft=false

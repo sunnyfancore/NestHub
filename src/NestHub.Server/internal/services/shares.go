@@ -1,0 +1,454 @@
+package services
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"nesthub/internal/db"
+	"nesthub/internal/models"
+	"nesthub/internal/security"
+)
+
+type ShareLinkItemDTO struct {
+	ID           string     `json:"id"`
+	ShareCode    string     `json:"shareCode"`
+	CategoryID   string     `json:"categoryId"`
+	CategoryName string     `json:"categoryName"`
+	HasPassword  bool       `json:"hasPassword"`
+	Note         *string    `json:"note"`
+	ExpireAt     *time.Time `json:"expireAt"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+type SaveShareLinkRequest struct {
+	CategoryID   string     `json:"categoryId"`
+	Password     *string    `json:"password"`
+	Note         *string    `json:"note"`
+	ExpireAt     *time.Time `json:"expireAt"`
+	NeverExpires bool       `json:"neverExpires"`
+}
+
+type ReadShareRequest struct {
+	Password *string `json:"password"`
+}
+
+type PublicShareInfoDTO struct {
+	CategoryName     string     `json:"categoryName"`
+	RequiresPassword bool       `json:"requiresPassword"`
+	ExpireAt         *time.Time `json:"expireAt"`
+}
+
+type SharedBookmarkDTO struct {
+	Title       string  `json:"title"`
+	Url         string  `json:"url"`
+	Description *string `json:"description"`
+}
+
+type SharedCategoryDTO struct {
+	Name  string              `json:"name"`
+	Links []SharedBookmarkDTO `json:"links"`
+}
+
+type PublicShareContentDTO struct {
+	CategoryName string              `json:"categoryName"`
+	ExpireAt     *time.Time          `json:"expireAt"`
+	Categories   []SharedCategoryDTO `json:"categories"`
+}
+
+type ShareService struct {
+	store *db.Store
+}
+
+func NewShareService(store *db.Store) *ShareService {
+	return &ShareService{store: store}
+}
+
+func newShareToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func isValidShareToken(code string) bool {
+	if len(code) != 64 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *ShareService) UpgradeLegacy(ctx context.Context) error {
+	rows, err := s.store.DB.QueryContext(ctx,
+		`SELECT id, access_token, password_hash, password FROM share_links WHERE access_token IS NULL OR password IS NOT NULL`,
+	)
+	if err != nil {
+		return err
+	}
+	type legacyRow struct {
+		id           string
+		accessToken  sql.NullString
+		passwordHash sql.NullString
+		password     sql.NullString
+	}
+	var items []legacyRow
+	for rows.Next() {
+		var r legacyRow
+		if err := rows.Scan(&r.id, &r.accessToken, &r.passwordHash, &r.password); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	nowArg := s.store.TimeArg(time.Now().UTC())
+	for _, r := range items {
+		token := r.accessToken.String
+		if !r.accessToken.Valid || strings.TrimSpace(token) == "" {
+			var err error
+			token, err = newShareToken()
+			if err != nil {
+				return err
+			}
+		}
+		pwdHash := db.NullStringPtr(r.passwordHash)
+		if r.password.Valid && r.password.String != "" && (pwdHash == nil || *pwdHash == "") {
+			h, err := security.HashPassword(r.password.String)
+			if err != nil {
+				return err
+			}
+			pwdHash = &h
+		}
+		if _, err := s.store.DB.ExecContext(ctx,
+			`UPDATE share_links SET access_token = ?, password_hash = ?, password = NULL, updated_at = ? WHERE id = ?`,
+			token, pwdHash, nowArg, r.id,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ShareService) GetList(ctx context.Context, tc *models.TenantContext) ([]ShareLinkItemDTO, error) {
+	folders, err := loadTenantFolders(ctx, s.store, tc.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	catNames := make(map[string]string, len(folders))
+	for _, f := range folders {
+		catNames[f.ID] = f.Name
+	}
+
+	rows, err := s.store.DB.QueryContext(ctx,
+		`SELECT id, category_id, access_token, password_hash, note, expire_at, created_at
+		 FROM share_links WHERE tenant_id = ? ORDER BY created_at DESC`,
+		tc.TenantID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ShareLinkItemDTO, 0)
+	for rows.Next() {
+		var dto ShareLinkItemDTO
+		var token, pwdHash, note sql.NullString
+		var expireRaw, createdRaw any
+		if err := rows.Scan(&dto.ID, &dto.CategoryID, &token, &pwdHash, &note, &expireRaw, &createdRaw); err != nil {
+			return nil, err
+		}
+		dto.ShareCode = token.String
+		dto.CategoryName = catNames[dto.CategoryID]
+		dto.HasPassword = pwdHash.Valid && pwdHash.String != ""
+		dto.Note = db.NullStringPtr(note)
+		dto.ExpireAt = db.NullTimePtr(expireRaw)
+		if c, ok := db.ParseTime(createdRaw); ok {
+			dto.CreatedAt = c
+		}
+		out = append(out, dto)
+	}
+	return out, rows.Err()
+}
+
+func (s *ShareService) Create(ctx context.Context, req SaveShareLinkRequest, tc *models.TenantContext) (*ShareLinkItemDTO, error) {
+	catID, ok := NormalizeUUID(req.CategoryID)
+	if !ok {
+		return nil, BadRequest("分享分类不存在。")
+	}
+	if req.Password != nil && RuneLen(*req.Password) > 32 {
+		return nil, BadRequest("访问密码不能超过 32 位。")
+	}
+	if req.Note != nil && RuneLen(*req.Note) > 255 {
+		return nil, BadRequest("备注不能超过 255 个字符。")
+	}
+
+	var catName string
+	err := s.store.DB.QueryRowContext(ctx,
+		`SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
+		catID, tc.TenantID,
+	).Scan(&catName)
+	if err == sql.ErrNoRows {
+		return nil, BadRequest("分享分类不存在。")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var pwdHash *string
+	if req.Password != nil && *req.Password != "" {
+		if strings.TrimSpace(*req.Password) == "" {
+			return nil, BadRequest("访问密码不能只包含空格。")
+		}
+		trimmedPwd := strings.TrimSpace(*req.Password)
+		if RuneLen(trimmedPwd) < 6 {
+			return nil, BadRequest("访问密码至少 6 位。")
+		}
+		h, err := security.HashPassword(trimmedPwd)
+		if err != nil {
+			return nil, err
+		}
+		pwdHash = &h
+	}
+
+	now := time.Now().UTC()
+	var expireAt *time.Time
+	if !req.NeverExpires {
+		if req.ExpireAt != nil {
+			t := req.ExpireAt.UTC()
+			if !t.After(now) {
+				return nil, BadRequest("过期时间必须晚于当前时间。")
+			}
+			expireAt = &t
+		} else {
+			t := now.Add(7 * 24 * time.Hour)
+			expireAt = &t
+		}
+	}
+
+	accessToken, err := newShareToken()
+	if err != nil {
+		return nil, err
+	}
+	shortCode := strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
+	id := uuid.NewString()
+	note := TrimToNil(req.Note)
+
+	if _, err := s.store.DB.ExecContext(ctx,
+		`INSERT INTO share_links (id, tenant_id, category_id, share_code, access_token, password_hash, password, note, expire_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+		id, tc.TenantID, catID, shortCode, accessToken, pwdHash, note, s.store.NullableTimeArg(expireAt), s.store.TimeArg(now), s.store.TimeArg(now),
+	); err != nil {
+		return nil, err
+	}
+
+	return &ShareLinkItemDTO{
+		ID:           id,
+		ShareCode:    accessToken,
+		CategoryID:   catID,
+		CategoryName: catName,
+		HasPassword:  pwdHash != nil,
+		Note:         note,
+		ExpireAt:     expireAt,
+		CreatedAt:    now,
+	}, nil
+}
+
+func (s *ShareService) Delete(ctx context.Context, id string, tc *models.TenantContext) error {
+	res, err := s.store.DB.ExecContext(ctx, `DELETE FROM share_links WHERE id = ? AND tenant_id = ?`, id, tc.TenantID)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return NotFound("分享记录不存在。")
+	}
+	return nil
+}
+
+type resolvedShare struct {
+	share        models.ShareLink
+	categoryName string
+}
+
+func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare, error) {
+	notFoundErr := NotFound("分享不存在、已过期或已撤销。")
+	if !isValidShareToken(code) {
+		return nil, notFoundErr
+	}
+
+	var sl models.ShareLink
+	var accessToken, pwdHash, note sql.NullString
+	var expireRaw, createdRaw, updatedRaw any
+	err := s.store.DB.QueryRowContext(ctx,
+		`SELECT id, tenant_id, category_id, share_code, access_token, password_hash, note, expire_at, created_at, updated_at
+		 FROM share_links WHERE access_token = ? LIMIT 1`,
+		code,
+	).Scan(&sl.ID, &sl.TenantID, &sl.CategoryID, &sl.ShareCode, &accessToken, &pwdHash, &note, &expireRaw, &createdRaw, &updatedRaw)
+	if err == sql.ErrNoRows {
+		return nil, notFoundErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	sl.AccessToken = db.NullStringPtr(accessToken)
+	sl.PasswordHash = db.NullStringPtr(pwdHash)
+	sl.Note = db.NullStringPtr(note)
+	sl.ExpireAt = db.NullTimePtr(expireRaw)
+
+	if sl.ExpireAt != nil && !sl.ExpireAt.After(time.Now().UTC()) {
+		return nil, notFoundErr
+	}
+
+	var isActiveRaw any
+	err = s.store.DB.QueryRowContext(ctx, `SELECT is_active FROM tenants WHERE id = ? LIMIT 1`, sl.TenantID).Scan(&isActiveRaw)
+	if err == sql.ErrNoRows || !db.ScanBool(isActiveRaw) {
+		return nil, notFoundErr
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var catName string
+	err = s.store.DB.QueryRowContext(ctx, `SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`, sl.CategoryID, sl.TenantID).Scan(&catName)
+	if err == sql.ErrNoRows {
+		return nil, notFoundErr
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &resolvedShare{share: sl, categoryName: catName}, nil
+}
+
+func (s *ShareService) GetPublicInfo(ctx context.Context, code string) (*PublicShareInfoDTO, error) {
+	res, err := s.resolve(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return &PublicShareInfoDTO{
+		CategoryName:     res.categoryName,
+		RequiresPassword: res.share.PasswordHash != nil && *res.share.PasswordHash != "",
+		ExpireAt:         res.share.ExpireAt,
+	}, nil
+}
+
+func (s *ShareService) Read(ctx context.Context, code string, password *string) (*PublicShareContentDTO, error) {
+	if password != nil && RuneLen(*password) > 32 {
+		return nil, BadRequest("访问密码不能超过 32 位。")
+	}
+
+	res, err := s.resolve(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+
+	if res.share.PasswordHash != nil && *res.share.PasswordHash != "" {
+		provided := ""
+		if password != nil {
+			provided = strings.TrimSpace(*password)
+		}
+		ok, _ := security.VerifyPassword(*res.share.PasswordHash, provided)
+		if !ok {
+			return nil, Forbidden("访问密码不正确。")
+		}
+	}
+
+	folders, err := loadTenantFolders(ctx, s.store, res.share.TenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	// BFS to collect root category and all descendants strictly within this tenant
+	childrenByParent := make(map[string][]string)
+	for _, f := range folders {
+		if f.ParentID != nil && *f.ParentID != "" {
+			childrenByParent[*f.ParentID] = append(childrenByParent[*f.ParentID], f.ID)
+		}
+	}
+
+	selected := map[string]struct{}{res.share.CategoryID: {}}
+	queue := []string{res.share.CategoryID}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, ch := range childrenByParent[cur] {
+			if _, seen := selected[ch]; !seen {
+				selected[ch] = struct{}{}
+				queue = append(queue, ch)
+			}
+		}
+	}
+
+	bookmarks, err := loadTenantBookmarks(ctx, s.store, res.share.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	// Bookmarks ordered IsPinned DESC, SortOrder DESC
+	sort.SliceStable(bookmarks, func(i, j int) bool {
+		if bookmarks[i].IsPinned != bookmarks[j].IsPinned {
+			return bookmarks[i].IsPinned
+		}
+		return bookmarks[i].SortOrder > bookmarks[j].SortOrder
+	})
+
+	linksByFolder := make(map[string][]SharedBookmarkDTO)
+	for _, b := range bookmarks {
+		if b.FolderID == nil {
+			continue
+		}
+		if _, ok := selected[*b.FolderID]; !ok {
+			continue
+		}
+		if !IsSafeShareURL(b.Url) {
+			continue
+		}
+		linksByFolder[*b.FolderID] = append(linksByFolder[*b.FolderID], SharedBookmarkDTO{
+			Title:       b.Title,
+			Url:         b.Url,
+			Description: b.Description,
+		})
+	}
+
+	// Folders already ordered SortOrder DESC
+	categories := make([]SharedCategoryDTO, 0, len(selected))
+	for _, f := range folders {
+		if _, ok := selected[f.ID]; !ok {
+			continue
+		}
+		links := linksByFolder[f.ID]
+		if links == nil {
+			links = []SharedBookmarkDTO{}
+		}
+		categories = append(categories, SharedCategoryDTO{
+			Name:  f.Name,
+			Links: links,
+		})
+	}
+
+	// Re-verify share is still active/unexpired/unrevoked after loading
+	if _, err := s.resolve(ctx, code); err != nil {
+		return nil, err
+	}
+
+	return &PublicShareContentDTO{
+		CategoryName: res.categoryName,
+		ExpireAt:     res.share.ExpireAt,
+		Categories:   categories,
+	}, nil
+}

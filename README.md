@@ -218,9 +218,9 @@ docker compose start nesthub
 
 ## 源码开发
 
-仅源码开发需要安装 **.NET 10 SDK** 和 **Node.js 24**（Vite 最低支持 Node.js 22.12）。使用 SQLite 开发时无需 MySQL。
+仅源码开发需要安装 **Go 1.26+** 和 **Node.js 24**（Vite 最低支持 Node.js 22.12）。使用 SQLite 开发时无需 MySQL。
 
-复制 `src/NestHub.Api/appsettings.json` 为 `src/NestHub.Api/appsettings.Development.json`，修改以下配置，保留模板中其他字段：
+复制 `src/NestHub.Server/appsettings.json` 为 `src/NestHub.Server/appsettings.Development.json`，修改以下配置，保留模板中其他字段：
 
 ```json
 {
@@ -243,12 +243,13 @@ docker compose start nesthub
 }
 ```
 
-本地 SQLite 相对路径以 API 内容目录为准。开发配置不应提交到仓库。
+本地 SQLite 相对路径以服务工作目录为准。开发配置不应提交到仓库。
 
-在项目根目录启动后端（会构建前端）：
+在 `src/NestHub.Server` 目录启动后端：
 
 ```bash
-dotnet run --project src/NestHub.Api
+cd src/NestHub.Server
+go run ./cmd/nesthub
 ```
 
 访问 `http://localhost:5186`。需要前端热更新时，另开终端运行：
@@ -261,26 +262,26 @@ npm run dev
 
 前端开发地址为 `http://localhost:5173`，已配置后端代理。
 
-技术栈：ASP.NET Core 10、FreeSql、SQLite / MySQL、Vue 3、TypeScript、Vite、Pinia、Element Plus，使用 JWT 认证。
+技术栈：Go（`chi` + 纯 Go SQLite / MySQL 驱动）、Vue 3、TypeScript、Vite、Pinia、Tailwind CSS + Reka UI，使用 JWT 认证。
 
 常用验证（项目根目录执行）：
 
 ```bash
 npm run build --prefix src/NestHub.Web
-dotnet run --project tests/NestHub.SmokeTests -p:SkipFrontendBuild=true
+cd src/NestHub.Server && go vet ./... && go test ./...
 ```
 
 ## 构建与发布
 
-推送 `main` 后，GitHub Actions 自动构建网站、后端与插件，验证 SQLite、MySQL、迁移和数据持久化，再发布 AMD64 / ARM64 镜像到 GHCR。主分支发布 `latest` 与提交版本标签；`v*` 标签用于版本发布。构建记录见 [Docker 工作流](https://github.com/sunnyfancore/NestHub/actions/workflows/docker.yml)。
+推送 `main` 后，GitHub Actions 自动构建网站、Go 静态后端与插件，验证 SQLite、MySQL、迁移和数据持久化，再发布 AMD64 / ARM64 镜像到 GHCR。主分支发布 `latest` 与提交版本标签；`v*` 标签用于版本发布。构建记录见 [Docker 工作流](https://github.com/sunnyfancore/NestHub/actions/workflows/docker.yml)。
 
 主分支同时发布 GitHub Releases 应用包：`app-<完整提交号>`，包含 Linux x64 / ARM64 ZIP 与校验清单。全部附件上传后才公开为预发布版本，后台不使用未完成的草稿。流水线还验证应用包更新和失败回退；应用包发布仅在 `main` 运行，标签构建不覆盖 `latest`。插件商店提交审核是独立流程。
 
-前端采用按需组件与弹窗加载、自托管图标字体；服务端压缩前端资源、缓存静态文件，并优化点击统计与数据库查询。实现和测量范围见 [性能说明](docs/performance.md)。
+前端采用按需组件与弹窗加载、自托管图标字体；服务端支持 Brotli/Gzip 压缩、弱 ETag 条件请求、静态文件缓存与原子点击统计。实现和测量范围见 [性能说明](docs/performance.md)。
 
 | 目录 / 文件 | 内容 |
 | --- | --- |
-| `src/NestHub.Api` | 后端接口、数据库与业务服务 |
+| `src/NestHub.Server` | Go 后端服务（API、SQLite/MySQL、认证、缓存与热更新） |
 | `src/NestHub.Web` | 网站与管理后台 |
 | `extensions/nesthub` | 浏览器插件 |
 | `docker-compose.yml` | 默认 SQLite 部署 |

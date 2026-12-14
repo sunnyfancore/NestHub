@@ -1,4 +1,4 @@
-"""Create immutable application update assets from framework-dependent publishes."""
+"""Create immutable application update assets from Go static binaries + frontend bundles."""
 import hashlib
 import json
 import re
@@ -15,10 +15,10 @@ if not re.fullmatch(r"[a-f0-9]{40}", revision):
 root = Path("publish/application")
 assets = root / "assets"
 assets.mkdir(parents=True, exist_ok=True)
-manifest = {"revision": revision, "runtime": "net10.0", "publishedAt": datetime.now(timezone.utc).isoformat(), "packages": {}}
+manifest = {"revision": revision, "runtime": "go", "publishedAt": datetime.now(timezone.utc).isoformat(), "packages": {}}
 for rid in ("linux-x64", "linux-arm64"):
     source = root / rid
-    for required in ("NestHub.Api.dll", "NestHub.Api.runtimeconfig.json", "wwwroot/index.html", "wwwroot/downloads/nesthub-extension.zip"):
+    for required in ("nesthub-server", "wwwroot/index.html", "wwwroot/downloads/nesthub-extension.zip"):
         if not (source / required).is_file():
             raise SystemExit(f"Missing packaged file: {source / required}")
     index_html = (source / "wwwroot/index.html").read_text(encoding="utf-8")

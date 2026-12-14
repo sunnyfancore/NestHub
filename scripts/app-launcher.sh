@@ -9,13 +9,13 @@ child=""
 stop() { [ -z "$child" ] || kill -TERM "$child" 2>/dev/null; [ -z "$child" ] || wait "$child"; exit 0; }
 trap stop TERM INT
 # CLI commands (including database migration) run without the supervisor.
-if [ "$#" -gt 0 ]; then cd /app/base; exec dotnet NestHub.Api.dll "$@"; fi
+if [ "$#" -gt 0 ]; then cd /app/base; exec ./nesthub-server "$@"; fi
 report() {
   jq -n --arg state "$1" --arg message "$2" --arg started "$started" --arg now "$(date -u +%FT%TZ)" \
     '{state:$state,stage:$state,message:$message,startedAt:$started,updatedAt:$now}' > "$root/status.json.launcher"
   mv "$root/status.json.launcher" "$root/status.json"
 }
-valid() { [[ "$1" =~ ^[a-fA-F0-9]{40}$ ]] && [ -f "$root/releases/$1/NestHub.Api.dll" ] && [ -f "$root/releases/$1/wwwroot/index.html" ] && [ -f "$root/releases/$1/wwwroot/downloads/nesthub-extension.zip" ]; }
+valid() { [[ "$1" =~ ^[a-fA-F0-9]{40}$ ]] && [ -x "$root/releases/$1/nesthub-server" ] && [ -f "$root/releases/$1/wwwroot/index.html" ] && [ -f "$root/releases/$1/wwwroot/downloads/nesthub-extension.zip" ]; }
 # Interrupted downloads do not resume automatically after a process/container restart.
 started=$(jq -r '.startedAt // empty' "$root/status.json" 2>/dev/null || true)
 state=$(jq -r '.state // empty' "$root/status.json" 2>/dev/null || true)
@@ -36,7 +36,7 @@ while true; do
   if valid "$selected"; then location="$root/releases/$selected"; revision="$selected"; fi
   cd "$location"
   export NESTHUB_BUILD_REVISION="$revision"
-  dotnet NestHub.Api.dll & child=$!
+  ./nesthub-server & child=$!
   printf "%s" "$child" > "$root/app.pid"
   if [ -n "$candidate" ]; then
     report checking '正在启动新版本并检查健康状态。'

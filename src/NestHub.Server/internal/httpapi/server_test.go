@@ -1,0 +1,696 @@
+package httpapi_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/andybalholm/brotli"
+	"github.com/google/uuid"
+	"nesthub/internal/cache"
+	"nesthub/internal/config"
+	"nesthub/internal/db"
+	"nesthub/internal/httpapi"
+	"nesthub/internal/security"
+	"nesthub/internal/services"
+)
+
+func setupTestServer(t *testing.T) (*httpapi.Server, *db.Store, *config.Config, http.Handler, string) {
+	t.Helper()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	uploadDir := filepath.Join(dir, "uploads")
+	webRoot := filepath.Join(dir, "wwwroot")
+	_ = os.MkdirAll(filepath.Join(webRoot, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(webRoot, "index.html"), []byte("<!doctype html><html><body>NestHub SPA</body></html>"), 0o644)
+	_ = os.WriteFile(filepath.Join(webRoot, "assets", "app.js"), []byte("console.log('nesthub');"), 0o644)
+
+	cfg := config.Default()
+	cfg.WebRoot = webRoot
+	cfg.BuildRevision = strings.Repeat("a", 40)
+	cfg.Database = config.DatabaseConfig{
+		Provider:          "Sqlite",
+		ConnectionString:  "Data Source=" + dbPath,
+		AutoSyncStructure: true,
+	}
+	cfg.SuperAdmin = config.SuperAdminConfig{
+		Email:       "admin@test.local",
+		Password:    "AdminPass123!",
+		DisplayName: "超级管理员",
+	}
+	cfg.Jwt = config.JwtConfig{
+		Issuer:      "NestHub.Api",
+		Audience:    "NestHub.Web",
+		SecretKey:   "SuperSecretTestKeyAtLeast32BytesLong!!",
+		ExpireHours: 24,
+	}
+	cfg.Updates.DataPath = dir
+
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	ctx := context.Background()
+	if err := store.AutoSync(ctx); err != nil {
+		t.Fatalf("autosync: %v", err)
+	}
+	if err := store.Seed(ctx, cfg.SuperAdmin); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	portalCache := cache.NewPortalCache()
+	sessionCache := cache.NewSessionCache(store)
+	srv := httpapi.NewServer(cfg, store, portalCache, sessionCache, uploadDir, nil)
+	return srv, store, cfg, srv.Router(), dir
+}
+
+func doJSON(t *testing.T, h http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, r)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestPasswordHasherDotNetInterop(t *testing.T) {
+	// 1. Go-generated v3 hash verifies cleanly
+	hash, err := security.HashPassword("MySecret@2026")
+	if err != nil {
+		t.Fatalf("hash error: %v", err)
+	}
+	if ok, rehash := security.VerifyPassword(hash, "MySecret@2026"); !ok || rehash {
+		t.Fatalf("expected v3 verify ok=true rehash=false, got ok=%v rehash=%v", ok, rehash)
+	}
+	if ok, _ := security.VerifyPassword(hash, "WrongPass"); ok {
+		t.Fatalf("wrong password accepted")
+	}
+
+	// 2. Independently crafted ASP.NET Core Identity v3 hash (HMAC-SHA256, 10000 iterations)
+	salt := []byte("0123456789abcdef")
+	subkey256, _ := pbkdf2.Key(sha256.New, "legacy-pass", salt, 10000, 32)
+	buf := make([]byte, 13+16+32)
+	buf[0] = 0x01
+	binary.BigEndian.PutUint32(buf[1:5], 1) // HMACSHA256
+	binary.BigEndian.PutUint32(buf[5:9], 10000)
+	binary.BigEndian.PutUint32(buf[9:13], 16)
+	copy(buf[13:29], salt)
+	copy(buf[29:], subkey256)
+	v3Sha256 := base64.StdEncoding.EncodeToString(buf)
+	if ok, rehash := security.VerifyPassword(v3Sha256, "legacy-pass"); !ok || !rehash {
+		t.Fatalf("expected legacy v3 sha256 ok=true rehash=true, got ok=%v rehash=%v", ok, rehash)
+	}
+
+	// 3. Independently crafted ASP.NET Core Identity v3 hash (HMAC-SHA512, 100000 iterations - .NET 8/9/10 default)
+	subkey512, _ := pbkdf2.Key(sha512.New, "dotnet10-pass", salt, 100000, 32)
+	buf512 := make([]byte, 13+16+32)
+	buf512[0] = 0x01
+	binary.BigEndian.PutUint32(buf512[1:5], 2) // HMACSHA512
+	binary.BigEndian.PutUint32(buf512[5:9], 100000)
+	binary.BigEndian.PutUint32(buf512[9:13], 16)
+	copy(buf512[13:29], salt)
+	copy(buf512[29:], subkey512)
+	v3Sha512 := base64.StdEncoding.EncodeToString(buf512)
+	if ok, rehash := security.VerifyPassword(v3Sha512, "dotnet10-pass"); !ok || rehash {
+		t.Fatalf("expected .NET 10 v3 sha512 ok=true rehash=false, got ok=%v rehash=%v", ok, rehash)
+	}
+
+	// 4. ASP.NET Core Identity v2 hash (marker 0x00, PBKDF2-HMAC-SHA1, 1000 iters)
+	subkeyV2, _ := pbkdf2.Key(sha1.New, "v2-password", salt, 1000, 32)
+	bufV2 := make([]byte, 1+16+32)
+	bufV2[0] = 0x00
+	copy(bufV2[1:17], salt)
+	copy(bufV2[17:], subkeyV2)
+	v2Hash := base64.StdEncoding.EncodeToString(bufV2)
+	if ok, rehash := security.VerifyPassword(v2Hash, "v2-password"); !ok || !rehash {
+		t.Fatalf("expected v2 hash ok=true rehash=true, got ok=%v rehash=%v", ok, rehash)
+	}
+}
+
+func TestMySQLDSNParser(t *testing.T) {
+	dsn, err := db.BuildMySQLDSN("Server=192.168.8.198;Port=3306;Database=nesthub;User ID=root;Password=p@ss;Charset=utf8mb4;SslMode=None;")
+	if err != nil {
+		t.Fatalf("BuildMySQLDSN error: %v", err)
+	}
+	if !strings.Contains(dsn, "root:p@ss@tcp(192.168.8.198:3306)/nesthub") || !strings.Contains(dsn, "parseTime=true") || !strings.Contains(dsn, "tls=false") {
+		t.Fatalf("unexpected mysql dsn: %s", dsn)
+	}
+}
+
+func TestSiteIconParsingAndSSRFGuards(t *testing.T) {
+	pageURL, _ := url.Parse("https://example.com/dashboard")
+	icons := services.ParseIcons(`
+		<base href='/app/'>
+		<link HREF='images/apple.png' REL='apple-touch-icon'>
+		<link href="/api/branding/icon?v=1&amp;size=32" rel='shortcut icon'>
+		<link rel='icon' href='data:image/svg+xml,ignored'>
+		<link rel='icon' href='https://user:password@example.com/private.png'>
+	`, pageURL)
+	if len(icons) != 2 || icons[0] != "https://example.com/api/branding/icon?v=1&size=32" || icons[1] != "https://example.com/app/images/apple.png" {
+		t.Fatalf("unexpected parsed icons: %#v", icons)
+	}
+
+	privateIPs := []string{"127.0.0.1", "10.0.0.2", "172.31.1.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fc00::1", "fe80::1", "::ffff:192.168.1.1"}
+	for _, s := range privateIPs {
+		addr := netip.MustParseAddr(s)
+		if security.IsPublicAddr(addr) {
+			t.Fatalf("private address allowed: %s", s)
+		}
+	}
+	publicIPs := []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"}
+	for _, s := range publicIPs {
+		addr := netip.MustParseAddr(s)
+		if !security.IsPublicAddr(addr) {
+			t.Fatalf("public address rejected: %s", s)
+		}
+	}
+
+	iconSvc := services.NewSiteIconService()
+	if img := iconSvc.LoadImage(context.Background(), "http://127.0.0.1/favicon.ico"); img != nil {
+		t.Fatalf("loopback image allowed")
+	}
+	if img := iconSvc.LoadImage(context.Background(), "https://user:password@example.com/favicon.ico"); img != nil {
+		t.Fatalf("embedded creds image allowed")
+	}
+	if found := iconSvc.Discover(context.Background(), "http://127.0.0.1/favicon"); len(found) != 0 {
+		t.Fatalf("loopback discovery allowed")
+	}
+}
+
+func TestAuthJWTRevocationAndAtomicPasswordReset(t *testing.T) {
+	_, store, _, router, _ := setupTestServer(t)
+
+	// SuperAdmin login
+	loginRec := doJSON(t, router, "POST", "/api/auth/login", "", map[string]string{
+		"email":    "admin@test.local",
+		"password": "AdminPass123!",
+	})
+	if loginRec.Code != 200 {
+		t.Fatalf("admin login failed: %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	var adminAuth services.AuthResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &adminAuth)
+	if !adminAuth.IsSuperAdmin || adminAuth.Token == "" {
+		t.Fatalf("expected superadmin token")
+	}
+
+	// Create tenant
+	origPass := "TenantPass123!"
+	createRec := doJSON(t, router, "POST", "/api/super/tenants", adminAuth.Token, map[string]string{
+		"name":     "会话测试",
+		"email":    "session@example.com",
+		"password": origPass,
+	})
+	if createRec.Code != 200 {
+		t.Fatalf("create tenant failed: %d %s", createRec.Code, createRec.Body.String())
+	}
+	var tenant services.AdminTenantDTO
+	_ = json.Unmarshal(createRec.Body.Bytes(), &tenant)
+
+	loginTenant := func(pass string) string {
+		rec := doJSON(t, router, "POST", "/api/auth/login", "", map[string]string{
+			"email":    "session@example.com",
+			"password": pass,
+		})
+		if rec.Code != 200 {
+			t.Fatalf("tenant login failed: %d %s", rec.Code, rec.Body.String())
+		}
+		var ar services.AuthResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &ar)
+		return ar.Token
+	}
+
+	checkProfile := func(tok string) int {
+		return doJSON(t, router, "GET", "/api/profile", tok, nil).Code
+	}
+
+	first := loginTenant(origPass)
+	if checkProfile(first) != 200 {
+		t.Fatalf("first JWT rejected")
+	}
+
+	// Change password revokes old JWT
+	changedPass := "ChangedPass456!"
+	if rec := doJSON(t, router, "POST", "/api/auth/change-password", first, map[string]string{
+		"currentPassword": origPass,
+		"newPassword":     changedPass,
+	}); rec.Code != 200 {
+		t.Fatalf("change password failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if checkProfile(first) != 401 {
+		t.Fatalf("stale JWT accepted after password change")
+	}
+
+	second := loginTenant(changedPass)
+	if checkProfile(second) != 200 {
+		t.Fatalf("second JWT rejected")
+	}
+
+	// Disable + re-enable tenant keeps old JWT revoked
+	if rec := doJSON(t, router, "PATCH", "/api/super/tenants/"+tenant.ID+"/toggle-active", adminAuth.Token, nil); rec.Code != 204 {
+		t.Fatalf("disable tenant failed: %d", rec.Code)
+	}
+	if checkProfile(second) != 401 {
+		t.Fatalf("disabled tenant kept session")
+	}
+	if rec := doJSON(t, router, "PATCH", "/api/super/tenants/"+tenant.ID+"/toggle-active", adminAuth.Token, nil); rec.Code != 204 {
+		t.Fatalf("reactivate tenant failed: %d", rec.Code)
+	}
+	if checkProfile(second) != 401 {
+		t.Fatalf("reactivation revived stale JWT")
+	}
+
+	third := loginTenant(changedPass)
+	if checkProfile(third) != 200 {
+		t.Fatalf("third JWT rejected")
+	}
+
+	// Admin reset password revokes JWT
+	if rec := doJSON(t, router, "PATCH", "/api/super/tenants/"+tenant.ID+"/reset-password", adminAuth.Token, map[string]string{
+		"newPassword": origPass,
+	}); rec.Code != 204 {
+		t.Fatalf("admin reset password failed: %d", rec.Code)
+	}
+	if checkProfile(third) != 401 {
+		t.Fatalf("admin reset left stale JWT")
+	}
+	fourth := loginTenant(origPass)
+	if checkProfile(fourth) != 200 {
+		t.Fatalf("fourth JWT rejected")
+	}
+
+	// Atomic password reset token: digest rejected, concurrent consume succeeds exactly once
+	rawBytes := make([]byte, 32)
+	_, _ = rand.Read(rawBytes)
+	rawToken := strings.ToUpper(hex.EncodeToString(rawBytes))
+	sum := sha256.Sum256([]byte(rawToken))
+	digest := strings.ToUpper(hex.EncodeToString(sum[:]))
+	now := time.Now().UTC()
+	_, err := store.DB.Exec(
+		`INSERT INTO password_reset_tokens (id, user_id, token, expires_at, is_used, created_at) VALUES (?, ?, ?, ?, 0, ?)`,
+		uuid.NewString(), tenant.ID, digest, store.TimeArg(now.Add(5*time.Minute)), store.TimeArg(now),
+	)
+	if err != nil {
+		t.Fatalf("insert reset token: %v", err)
+	}
+
+	// Stored digest must NOT work as raw token
+	if rec := doJSON(t, router, "POST", "/api/auth/confirm-reset", "", map[string]string{
+		"token":       digest,
+		"newPassword": changedPass,
+	}); rec.Code != 400 {
+		t.Fatalf("stored digest accepted as reset token: %d", rec.Code)
+	}
+
+	// 4 concurrent attempts: exactly 1 succeeds
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	successes := 0
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := doJSON(t, router, "POST", "/api/auth/reset-password", "", map[string]string{
+				"token":       rawToken,
+				"newPassword": changedPass,
+			})
+			if rec.Code == 200 {
+				mu.Lock()
+				successes++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if successes != 1 {
+		t.Fatalf("expected exactly 1 reset success, got %d", successes)
+	}
+	if checkProfile(fourth) != 401 {
+		t.Fatalf("reset did not revoke prior JWT")
+	}
+	if checkProfile(loginTenant(changedPass)) != 200 {
+		t.Fatalf("login with reset password failed")
+	}
+}
+
+func TestPortalETagCompressionClicksAndShares(t *testing.T) {
+	srv, store, _, router, _ := setupTestServer(t)
+
+	// 1. Anonymous portal with Brotli + ETag + 304
+	req := httptest.NewRequest("GET", "/api/portal?publicView=true", nil)
+	req.Header.Set("Accept-Encoding", "br, gzip")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("portal get failed: %d", rec.Code)
+	}
+	etag := rec.Header().Get("ETag")
+	if !strings.HasPrefix(etag, `W/"`) {
+		t.Fatalf("missing weak ETag: %q", etag)
+	}
+	if rec.Header().Get("Content-Encoding") != "br" {
+		t.Fatalf("expected brotli on anonymous portal, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Server-Timing"), "cache;desc=miss") {
+		t.Fatalf("expected cache miss timing, got %q", rec.Header().Get("Server-Timing"))
+	}
+	brBody, err := io.ReadAll(brotli.NewReader(rec.Body))
+	if err != nil {
+		t.Fatalf("brotli decode failed: %v", err)
+	}
+	var portal services.PortalResponse
+	if err := json.Unmarshal(brBody, &portal); err != nil {
+		t.Fatalf("portal json decode failed: %v", err)
+	}
+	if portal.IsAuthenticated || portal.CanEdit || len(portal.Categories) == 0 {
+		t.Fatalf("unexpected anonymous portal payload")
+	}
+
+	// Conditional 304
+	req304 := httptest.NewRequest("GET", "/api/portal?publicView=true", nil)
+	req304.Header.Set("If-None-Match", `"other", `+etag[2:])
+	rec304 := httptest.NewRecorder()
+	router.ServeHTTP(rec304, req304)
+	if rec304.Code != 304 || !strings.Contains(rec304.Header().Get("Server-Timing"), "cache;desc=hit") {
+		t.Fatalf("expected 304 cache hit, got %d timing=%q", rec304.Code, rec304.Header().Get("Server-Timing"))
+	}
+
+	// Gzip on static SPA asset
+	reqGz := httptest.NewRequest("GET", "/assets/app.js", nil)
+	reqGz.Header.Set("Accept-Encoding", "gzip")
+	recGz := httptest.NewRecorder()
+	router.ServeHTTP(recGz, reqGz)
+	if recGz.Code != 200 || recGz.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(recGz.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("static asset gzip/cache failed: %d ce=%q cc=%q", recGz.Code, recGz.Header().Get("Content-Encoding"), recGz.Header().Get("Cache-Control"))
+	}
+	gr, _ := gzip.NewReader(recGz.Body)
+	gzBody, _ := io.ReadAll(gr)
+	_ = gr.Close()
+	if !strings.Contains(string(gzBody), "nesthub") {
+		t.Fatalf("unexpected gzipped asset body")
+	}
+
+	// Login as superadmin, create category + links + concurrent clicks + share isolation
+	loginRec := doJSON(t, router, "POST", "/api/auth/login", "", map[string]string{
+		"email":    "admin@test.local",
+		"password": "AdminPass123!",
+	})
+	var auth services.AuthResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &auth)
+
+	// Authenticated portal should NOT be compressed (BREACH protection)
+	reqAuthPortal := httptest.NewRequest("GET", "/api/portal", nil)
+	reqAuthPortal.Header.Set("Authorization", "Bearer "+auth.Token)
+	reqAuthPortal.Header.Set("Accept-Encoding", "br, gzip")
+	recAuthPortal := httptest.NewRecorder()
+	router.ServeHTTP(recAuthPortal, reqAuthPortal)
+	if recAuthPortal.Code != 200 || recAuthPortal.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("authenticated portal should not be compressed: code=%d ce=%q", recAuthPortal.Code, recAuthPortal.Header().Get("Content-Encoding"))
+	}
+
+	catRec := doJSON(t, router, "POST", "/api/categories", auth.Token, map[string]any{
+		"name":      "共享分类",
+		"sortOrder": 100,
+	})
+	if catRec.Code != 200 {
+		t.Fatalf("create category failed: %d %s", catRec.Code, catRec.Body.String())
+	}
+	var cat services.PortalCategoryDTO
+	_ = json.Unmarshal(catRec.Body.Bytes(), &cat)
+
+	linkRec := doJSON(t, router, "POST", "/api/links", auth.Token, map[string]any{
+		"categoryId": cat.ID,
+		"title":      "安全站",
+		"url":        "https://example.com",
+		"fontIcon":   "fa-star",
+		"isPinned":   true,
+	})
+	if linkRec.Code != 200 {
+		t.Fatalf("create link failed: %d %s", linkRec.Code, linkRec.Body.String())
+	}
+	var link services.PortalLinkDTO
+	_ = json.Unmarshal(linkRec.Body.Bytes(), &link)
+
+	// Verify 20 concurrent clicks are atomic
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := doJSON(t, router, "POST", "/api/portal/links/"+link.ID+"/click", auth.Token, nil)
+			if rec.Code != 204 {
+				t.Errorf("click failed: %d", rec.Code)
+			}
+		}()
+	}
+	wg.Wait()
+	var clickCount int
+	_ = store.DB.QueryRow(`SELECT click_count FROM bookmarks WHERE id = ?`, link.ID).Scan(&clickCount)
+	if clickCount != 20 {
+		t.Fatalf("expected 20 clicks, got %d", clickCount)
+	}
+
+	// Create password-protected share
+	shareRec := doJSON(t, router, "POST", "/api/shares", auth.Token, map[string]any{
+		"categoryId": cat.ID,
+		"password":   "share1234",
+		"note":       "secret-note",
+	})
+	if shareRec.Code != 200 {
+		t.Fatalf("create share failed: %d %s", shareRec.Code, shareRec.Body.String())
+	}
+	var share services.ShareLinkItemDTO
+	_ = json.Unmarshal(shareRec.Body.Bytes(), &share)
+	if len(share.ShareCode) != 64 || !share.HasPassword {
+		t.Fatalf("invalid share created: %+v", share)
+	}
+
+	// Wrong password -> 403
+	wrongRec := doJSON(t, router, "POST", "/api/shares/public/"+share.ShareCode+"/access", "", map[string]string{
+		"password": "wrong",
+	})
+	if wrongRec.Code != 403 {
+		t.Fatalf("expected 403 for wrong share password, got %d", wrongRec.Code)
+	}
+
+	// Right password -> 200, no private note leaked
+	okRec := doJSON(t, router, "POST", "/api/shares/public/"+share.ShareCode+"/access", "", map[string]string{
+		"password": "share1234",
+	})
+	if okRec.Code != 200 || strings.Contains(okRec.Body.String(), "secret-note") {
+		t.Fatalf("share access failed or leaked note: %d %s", okRec.Code, okRec.Body.String())
+	}
+
+	// Legacy share upgrade
+	legacyID := uuid.NewString()
+	now := store.TimeArg(time.Now().UTC())
+	_, _ = store.DB.Exec(
+		`INSERT INTO share_links (id, tenant_id, category_id, share_code, password, created_at, updated_at) VALUES (?, ?, ?, 'deadbeef', 'oldpass123', ?, ?)`,
+		legacyID, auth.User.ID, cat.ID, now, now,
+	)
+	if err := srv.ShareService().UpgradeLegacy(context.Background()); err != nil {
+		t.Fatalf("upgrade legacy share failed: %v", err)
+	}
+	var migratedToken string
+	var oldPwd *string
+	_ = store.DB.QueryRow(`SELECT access_token, password FROM share_links WHERE id = ?`, legacyID).Scan(&migratedToken, &oldPwd)
+	if len(migratedToken) != 64 || oldPwd != nil {
+		t.Fatalf("legacy share not migrated cleanly: token=%q pwd=%v", migratedToken, oldPwd)
+	}
+
+	// Share SPA page sets noindex + no-referrer
+	sharePageRec := doJSON(t, router, "GET", "/share/"+share.ShareCode, "", nil)
+	if sharePageRec.Code != 200 || sharePageRec.Header().Get("X-Robots-Tag") != "noindex, nofollow" || sharePageRec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("share SPA headers missing: code=%d robots=%q ref=%q", sharePageRec.Code, sharePageRec.Header().Get("X-Robots-Tag"), sharePageRec.Header().Get("Referrer-Policy"))
+	}
+}
+
+func TestLogoUploadSecurityAndBookmarkHTMLRoundTrip(t *testing.T) {
+	_, _, _, router, _ := setupTestServer(t)
+
+	loginRec := doJSON(t, router, "POST", "/api/auth/login", "", map[string]string{
+		"email":    "admin@test.local",
+		"password": "AdminPass123!",
+	})
+	var auth services.AuthResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &auth)
+
+	uploadFile := func(endpoint, field, filename, ct string, data []byte) *httptest.ResponseRecorder {
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		h := make(map[string][]string)
+		h["Content-Disposition"] = []string{`form-data; name="` + field + `"; filename="` + filename + `"`}
+		h["Content-Type"] = []string{ct}
+		part, _ := w.CreatePart(h)
+		_, _ = part.Write(data)
+		_ = w.Close()
+
+		req := httptest.NewRequest("POST", endpoint, &b)
+		req.Header.Set("Authorization", "Bearer "+auth.Token)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Unsafe SVG rejected
+	badSvg := uploadFile("/api/site/upload-logo", "file", "evil.svg", "image/svg+xml", []byte(`<svg onload="alert(1)"><script>alert(1)</script></svg>`))
+	if badSvg.Code != 400 {
+		t.Fatalf("unsafe SVG accepted: %d", badSvg.Code)
+	}
+
+	// 2. Valid PNG accepted & served with nosniff
+	pngData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+	okPng := uploadFile("/api/site/upload-logo", "file", "brand.png", "image/png", pngData)
+	if okPng.Code != 200 {
+		t.Fatalf("valid PNG rejected: %d %s", okPng.Code, okPng.Body.String())
+	}
+	var upResp map[string]string
+	_ = json.Unmarshal(okPng.Body.Bytes(), &upResp)
+	serveRec := doJSON(t, router, "GET", upResp["logoUrl"], "", nil)
+	if serveRec.Code != 200 || serveRec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("uploaded logo serve failed: %d", serveRec.Code)
+	}
+
+	// 3. HTML bookmark import & export
+	sampleHTML := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+    <DT><H3>研发工具</H3>
+    <DL><p>
+        <DT><A HREF="https://go.dev">Go Lang</A>
+        <DT><A HREF="https://go.dev">Duplicate</A>
+    </DL><p>
+</DL><p>`
+	impRec := uploadFile("/api/admin/import", "file", "bookmarks.html", "text/html", []byte(sampleHTML))
+	if impRec.Code != 200 {
+		t.Fatalf("bookmark import failed: %d %s", impRec.Code, impRec.Body.String())
+	}
+	var impRes services.BookmarkImportResultDTO
+	_ = json.Unmarshal(impRec.Body.Bytes(), &impRes)
+	if impRes.Total != 2 || impRes.Imported != 1 || impRes.Failed != 1 {
+		t.Fatalf("unexpected import counts: %+v", impRes)
+	}
+
+	expRec := doJSON(t, router, "GET", "/api/admin/export-bookmarks", auth.Token, nil)
+	if expRec.Code != 200 || !strings.Contains(expRec.Body.String(), "https://go.dev") || !strings.Contains(expRec.Body.String(), "研发工具") {
+		t.Fatalf("bookmark export failed: %d", expRec.Code)
+	}
+}
+
+func TestSystemUpdateGuardsAndCopyAll(t *testing.T) {
+	// 1. Update URL allowlist + manifest + zip-slip
+	if err := services.ValidateUpdateURL("https://evil.example/app.zip"); err == nil {
+		t.Fatalf("untrusted update URL allowed")
+	}
+	if err := services.ValidateUpdateURL("https://github.com/sunnyfancore/NestHub/releases/download/app-test/app.zip"); err != nil {
+		t.Fatalf("valid update URL rejected: %v", err)
+	}
+
+	goodManifest := &services.ReleaseManifest{
+		Revision: strings.Repeat("b", 40),
+		Runtime:  "go",
+		Packages: map[string]services.ReleasePackage{
+			"linux-x64": {
+				URL:    "https://github.com/sunnyfancore/NestHub/releases/download/app-test/app.zip",
+				Size:   1024,
+				SHA256: strings.Repeat("a", 64),
+			},
+		},
+	}
+	if err := services.ValidateManifest(goodManifest, "linux-x64"); err != nil {
+		t.Fatalf("valid manifest rejected: %v", err)
+	}
+	badRuntime := *goodManifest
+	badRuntime.Runtime = "net10.0"
+	if err := services.ValidateManifest(&badRuntime, "linux-x64"); err == nil {
+		t.Fatalf("wrong runtime manifest allowed")
+	}
+
+	// Zip-slip rejection & valid extraction
+	tmpDir := t.TempDir()
+	for _, badEntry := range []string{"../escape", "AppData/nesthub.db", "/abs"} {
+		zp := filepath.Join(tmpDir, "bad.zip")
+		f, _ := os.Create(zp)
+		zw := zip.NewWriter(f)
+		_, _ = zw.Create(badEntry)
+		_ = zw.Close()
+		_ = f.Close()
+		if err := services.ExtractUpdatePackage(zp, filepath.Join(tmpDir, "out")); err == nil {
+			t.Fatalf("unsafe zip entry %q allowed", badEntry)
+		}
+	}
+
+	goodZip := filepath.Join(tmpDir, "good.zip")
+	f, _ := os.Create(goodZip)
+	zw := zip.NewWriter(f)
+	for _, name := range []string{"nesthub-server", "wwwroot/index.html"} {
+		w, _ := zw.Create(name)
+		_, _ = w.Write([]byte("ok"))
+	}
+	_ = zw.Close()
+	_ = f.Close()
+	if err := services.ExtractUpdatePackage(goodZip, filepath.Join(tmpDir, "valid")); err != nil {
+		t.Fatalf("valid update package rejected: %v", err)
+	}
+
+	// 2. 8-table CopyAll SQLite -> SQLite
+	srcStore, err := db.OpenSQLite(filepath.Join(tmpDir, "src.db"))
+	if err != nil {
+		t.Fatalf("open src: %v", err)
+	}
+	defer srcStore.Close()
+	dstStore, err := db.OpenSQLite(filepath.Join(tmpDir, "dst.db"))
+	if err != nil {
+		t.Fatalf("open dst: %v", err)
+	}
+	defer dstStore.Close()
+
+	ctx := context.Background()
+	_ = srcStore.AutoSync(ctx)
+	_ = srcStore.Seed(ctx, config.SuperAdminConfig{Email: "a@b.com", Password: "password123", DisplayName: "Admin"})
+
+	counts, err := db.CopyAll(ctx, srcStore, dstStore)
+	if err != nil {
+		t.Fatalf("CopyAll failed: %v", err)
+	}
+	if counts["tenants"] != 2 || counts["folders"] < 5 || counts["bookmarks"] < 20 {
+		t.Fatalf("unexpected CopyAll counts: %+v", counts)
+	}
+}
