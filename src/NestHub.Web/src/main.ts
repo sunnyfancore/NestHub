@@ -29,3 +29,10 @@ if (window.location.pathname === '/') {
 
 app.use(router)
 app.mount('#app')
+
+// 仅生产环境安静注册 Service Worker，提供离线应用壳；注册失败不影响页面使用。
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}

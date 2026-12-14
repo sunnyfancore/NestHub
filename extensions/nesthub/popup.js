@@ -94,18 +94,20 @@ function normalizeLinkUrl(raw) {
   } catch { return null; }
 }
 /**
- * Builds { normalizedUrl: categoryName } from an already fetched `/api/portal` response:
- * categories[].links, nested children[].links (any depth) and featuredLinks. Bounded to maxIndexedLinks.
+ * Builds the token-free bookmark index from an already fetched `/api/portal` response: categories[].links, nested
+ * children[].links (any depth) and featuredLinks, bounded to maxIndexedLinks. Returns
+ * { links: { normalizedUrl: categoryName }, entries: [{ t: title, u: url, c: categoryName }] }; `links` feeds the
+ * duplicate hint, `entries` the background omnibox search, one-click save dedupe and the optional saved badge.
  */
 function portalLinkIndex(portal) {
   const links = {};
-  let count = 0;
+  const entries = [];
   const add = (link, categoryName) => {
-    const url = count < maxIndexedLinks ? normalizeLinkUrl(link?.url) : null;
+    const url = entries.length < maxIndexedLinks ? normalizeLinkUrl(link?.url) : null;
     if (!url || Object.hasOwn(links, url)) return;
-    const name = typeof categoryName === 'string' && categoryName ? categoryName : typeof link.categoryName === 'string' ? link.categoryName : '';
-    links[url] = name.slice(0, 80);
-    count++;
+    const name = (typeof categoryName === 'string' && categoryName ? categoryName : typeof link.categoryName === 'string' ? link.categoryName : '').slice(0, 80);
+    links[url] = name;
+    entries.push({ t: typeof link.title === 'string' ? link.title.slice(0, 120) : '', u: url, c: name });
   };
   const walk = (categories, depth) => {
     if (!Array.isArray(categories) || depth > 20) return;
@@ -117,7 +119,7 @@ function portalLinkIndex(portal) {
   };
   walk(portal?.categories, 0);
   for (const link of Array.isArray(portal?.featuredLinks) ? portal.featuredLinks : []) add(link, null);
-  return links;
+  return { links, entries };
 }
 /** linkIndex / recentSaves entries are keyed by session identity, like the category cache. */
 const sessionIdentity = selected => ({ site: selected.site, tenantId: selected.tenantId, sessionVersion: selected.sessionVersion });
@@ -142,12 +144,12 @@ function updateDuplicate() {
   badge.title = category === undefined ? '' : `${badge.textContent}，仍可再次保存一份。`;
 }
 /** Records a successful save for this session (bounded, most recent first) so reopening the popup still flags it. */
-async function rememberSave(selected, url, categoryName) {
+async function rememberSave(selected, url, categoryName, title = '') {
   knownLinks.set(url, categoryName);
   updateDuplicate();
   const { recentSaves } = await chrome.storage.local.get('recentSaves');
   const items = indexMatches(recentSaves, selected) && Array.isArray(recentSaves.items) ? recentSaves.items.filter(item => item?.url !== url) : [];
-  await chrome.storage.local.set({ recentSaves: { ...sessionIdentity(selected), items: [{ url, categoryName }, ...items].slice(0, maxRecentSaves) } });
+  await chrome.storage.local.set({ recentSaves: { ...sessionIdentity(selected), items: [{ url, categoryName, title: title.slice(0, 120) }, ...items].slice(0, maxRecentSaves) } });
 }
 /** Category cache entries are keyed by session identity and never hold the token. */
 const categoryCacheFor = (selected, portal) => ({
@@ -292,7 +294,7 @@ async function loadCategories() {
     const { lastCategory, recentSaves } = await chrome.storage.local.get(['lastCategory', 'recentSaves']);
     if (request !== categoryRequest || !connection) return;
     connection = selected;
-    const linkIndex = { ...sessionIdentity(selected), links: portalLinkIndex(portal) };
+    const linkIndex = { ...sessionIdentity(selected), ...portalLinkIndex(portal) };
     renderCategories(portal, $('category').value || lastCategory);
     loadKnownLinks(selected, linkIndex, recentSaves);
     await chrome.storage.local.set({ categoryCache: categoryCacheFor(selected, portal), linkIndex });
@@ -326,7 +328,7 @@ async function connectWithToken(site, token, source = 'manual', expiresAtUtc = n
     sessionVersion: (normalizeConnection(stored)?.sessionVersion || 0) + 1
   };
   // Persist the validated connection before displaying success. Popup closure cannot lose it.
-  const linkIndex = { ...sessionIdentity(candidate), links: portalLinkIndex(portal) };
+  const linkIndex = { ...sessionIdentity(candidate), ...portalLinkIndex(portal) };
   await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal), linkIndex });
   try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
   ++categoryRequest;
@@ -413,7 +415,7 @@ $('saveForm').addEventListener('submit', async event => {
     chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
     const categoryId = $('category').value;
     try { await chrome.storage.local.set({ lastCategory: categoryId }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
-    try { await rememberSave(connection, url.href, categoryNames.get(categoryId) || ''); } catch { /* The duplicate hint is best effort. */ }
+    try { await rememberSave(connection, url.href, categoryNames.get(categoryId) || '', title); } catch { /* The duplicate hint is best effort. */ }
     status('收藏成功，已添加到 NestHub。');
   } catch (error) {
     // The bookmark was not saved: show the categories of the new space and let the user confirm again.
@@ -465,26 +467,29 @@ for (const name of themeNames) {
   });
 }
 let settingsSaving = false;
+const settingControls = ['saveStartup', 'openOnStartup', 'openOnNewTab', 'floating', 'savedBadge'];
 $('saveStartup').addEventListener('click', async () => {
   if (settingsSaving) return;
   const enabled = $('openOnStartup').checked;
   const newTabEnabled = $('openOnNewTab').checked;
   const floatingEnabled = $('floating').checked;
+  const showSavedBadge = $('savedBadge').checked;
   settingsSaving = true;
-  for (const id of ['saveStartup', 'openOnStartup', 'openOnNewTab', 'floating']) $(id).disabled = true;
+  for (const id of settingControls) $(id).disabled = true;
   try {
     const raw = connection?.site || $('site').value.trim();
     let url = '';
     if (raw) url = `${normalizeSite(raw).origin}/`;
     if ((enabled || newTabEnabled) && !url) throw new Error('请先连接导航站点。');
     const permissions = {};
-    if (enabled) permissions.permissions = ['tabs'];
+    // The saved badge must read the active tab's address, so it shares the optional tabs permission with startup.
+    if (enabled || showSavedBadge) permissions.permissions = ['tabs'];
     if (floatingEnabled) permissions.origins = ['http://*/*', 'https://*/*'];
     // Request the complete set directly in the click gesture, before any other async work.
     if (Object.keys(permissions).length && !await chrome.permissions.request(permissions))
       throw new Error('未获得所需权限，设置未保存。可取消需要权限的选项后再保存。');
     const result = await chrome.runtime.sendMessage({ type: 'settings-save', settings: {
-      openOnStartup: enabled, openOnNewTab: newTabEnabled, startupUrl: url, floatingEnabled
+      openOnStartup: enabled, openOnNewTab: newTabEnabled, startupUrl: url, floatingEnabled, showSavedBadge
     } });
     if (!result?.ok) throw new Error(result?.error || '插件设置保存失败，请重试。');
     $('startupAddress').textContent = url ? `导航地址：${url}` : '连接导航站点后自动使用该地址。';
@@ -492,7 +497,7 @@ $('saveStartup').addEventListener('click', async () => {
   } catch (error) { fail(error); }
   finally {
     settingsSaving = false;
-    for (const id of ['saveStartup', 'openOnStartup', 'openOnNewTab', 'floating']) $(id).disabled = false;
+    for (const id of settingControls) $(id).disabled = false;
   }
 });
 $('openNavigation').addEventListener('click', async () => {
@@ -501,7 +506,7 @@ $('openNavigation').addEventListener('click', async () => {
     await chrome.tabs.create({ url: `${site.origin}/`, active: true });
   } catch (error) { fail(error); }
 });
-for (const id of ['openOnStartup', 'openOnNewTab', 'floating']) {
+for (const id of ['openOnStartup', 'openOnNewTab', 'floating', 'savedBadge']) {
   $(id).addEventListener('change', () => status('设置尚未保存，请点击「保存插件设置」。'));
 }
 for (const panel of ['collect', 'theme', 'settings']) {
@@ -529,7 +534,7 @@ async function openConnection(next, cache, lastCategory, indexes = {}) {
   $('startupAddress').textContent = `导航地址：${next.site}`;
   if (cacheMatches(cache, next)) {
     renderCategories(cache, lastCategory);
-    const linkIndex = indexes.portal ? { ...sessionIdentity(next), links: portalLinkIndex(indexes.portal) } : indexes.linkIndex;
+    const linkIndex = indexes.portal ? { ...sessionIdentity(next), ...portalLinkIndex(indexes.portal) } : indexes.linkIndex;
     loadKnownLinks(next, linkIndex, indexes.recentSaves);
     if (indexes.portal) chrome.storage.local.set({ linkIndex }).catch(() => {});
     return;
@@ -593,7 +598,7 @@ chrome.runtime.onMessage?.addListener(message => {
 async function init() {
   // Keep the access token unavailable to content scripts.
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const settings = await chrome.storage.local.get(['connection', 'site', 'startupUrl', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'draftToken']);
+  const settings = await chrome.storage.local.get(['connection', 'site', 'startupUrl', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'showSavedBadge', 'draftToken']);
   // Unvalidated tokens are no longer persisted; drop the value older versions saved.
   if (settings.draftToken !== undefined) chrome.storage.local.remove(['draftToken']).catch(() => {});
   const theme = resolveTheme(settings.theme);
@@ -603,6 +608,7 @@ async function init() {
   $('openOnNewTab').checked = settings.openOnNewTab !== false;
   $('startupAddress').textContent = settings.connection?.site ? `导航地址：${settings.connection.site}` : '连接导航站点后自动使用该地址。';
   $('floating').checked = settings.floatingEnabled === true;
+  $('savedBadge').checked = settings.showSavedBadge === true;
   $('site').value = settings.connection?.site || settings.site || '';
   syncNewTabThemeHint(theme);
   const tab = await collectedTab();

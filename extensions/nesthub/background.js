@@ -87,11 +87,12 @@ function withSessionLock(task) {
 }
 const hasSitePermission = origin => chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false);
 const networkError = error => error?.name === 'TimeoutError' ? '连接超时，请检查站点是否可访问，然后重试。' : '暂时无法连接站点，已保留当前连接，请稍后重试。';
-/** Calls the NestHub API with the given bearer token; cookies are never sent and redirects are refused. */
-async function siteRequest(site, path, token, method = 'GET') {
+/** Calls the NestHub API with the given bearer token (optional JSON body); cookies are never sent and redirects are refused. */
+async function siteRequest(site, path, token, method = 'GET', body) {
   const response = await fetch(`${site}/api/${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(requestTimeout),
     credentials: 'omit',
     redirect: 'error'
@@ -346,9 +347,11 @@ function claimFloatingToken(message, sender) {
 chrome.runtime.onInstalled.addListener(() => {
   syncFloating().catch(console.error);
   syncSiteScript().catch(console.error);
+  registerContextMenus().catch(console.error);
 });
-// New-tab navigation is handled directly by chrome_url_overrides (newtab.html + newtab.js), so background.js
-// never listens to tabs.onCreated / tabs.onUpdated and can never hijack window.open(), OAuth or site redirects.
+// New-tab navigation is handled directly by chrome_url_overrides (newtab.html + newtab.js), so background.js never
+// navigates from tabs.onCreated / tabs.onUpdated and can never hijack window.open(), OAuth or site redirects. The only
+// tab listeners (tabs.onActivated / tabs.onUpdated, v1.8.0) set the optional opt-in saved badge and nothing else.
 // Only optional browser-startup navigation (for session-restore users) runs here on runtime.onStartup.
 const navSettingKeys = ['connection', 'site', 'startupUrl', 'openOnStartup', 'openOnNewTab', 'autoConnectPaused'];
 const startupWaitTtl = 8000;
@@ -514,26 +517,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return { ok: result.ok === true };
     }
     if (message.type === 'bookmark-saved') {
-      const { connection } = await chrome.storage.local.get('connection');
-      const site = new URL(connection?.site);
-      if (!['http:', 'https:'].includes(site.protocol)) throw new Error('无效站点');
-      const basePath = site.pathname.replace(/\/$/, '');
-      for (const tab of await chrome.tabs.query({ url: `${site.origin}/*` })) {
-        if (!tab.id || !tab.url) continue;
-        const url = new URL(tab.url);
-        if (url.origin !== site.origin || (basePath && url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`))) continue;
-        try {
-          await chrome.scripting.executeScript({
-            target: { tabId: tab.id }, world: 'MAIN',
-            func: () => {
-              localStorage.removeItem('nesthub-portal-cache');
-              // Older already-open pages do not know this event yet.
-              const handled = !window.dispatchEvent(new Event('nesthub-bookmark-saved', { cancelable: true }));
-              if (!handled) location.reload();
-            }
-          });
-        } catch { /* A closed or navigating tab will refresh on its next visit. */ }
-      }
+      await notifyBookmarkSaved();
       return { ok: true };
     }
     if (message.type === 'floating-close') {
@@ -577,12 +561,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     let nextSettings;
     if (message.type === 'settings-save') {
       const value = message.settings;
-      if (!value || ['openOnStartup', 'openOnNewTab', 'floatingEnabled'].some(key => typeof value[key] !== 'boolean') || typeof value.startupUrl !== 'string') throw new Error('无效设置');
+      if (!value || ['openOnStartup', 'openOnNewTab', 'floatingEnabled'].some(key => typeof value[key] !== 'boolean') || typeof value.startupUrl !== 'string'
+        || !['undefined', 'boolean'].includes(typeof value.showSavedBadge)) throw new Error('无效设置');
       const normalizedUrl = value.startupUrl ? navigationUrl({ startupUrl: value.startupUrl }) : '';
       if ((value.openOnStartup || value.openOnNewTab) && !normalizedUrl) throw new Error('请先连接有效的导航站点。');
-      if (value.openOnStartup && !await chrome.permissions.contains({ permissions: ['tabs'] })) throw new Error('缺少标签页权限，设置未保存。');
+      if ((value.openOnStartup || value.showSavedBadge) && !await chrome.permissions.contains({ permissions: ['tabs'] })) throw new Error('缺少标签页权限，设置未保存。');
       if (value.floatingEnabled && !await chrome.permissions.contains({ origins: matches })) throw new Error('缺少网页访问权限，设置未保存。');
       nextSettings = { openOnStartup: value.openOnStartup, openOnNewTab: value.openOnNewTab, startupUrl: normalizedUrl || '', floatingEnabled: value.floatingEnabled };
+      if (typeof value.showSavedBadge === 'boolean') nextSettings.showSavedBadge = value.showSavedBadge;
     } else {
       if (typeof message.enabled !== 'boolean') throw new Error('无效设置');
       nextSettings = { floatingEnabled: message.enabled };
@@ -607,3 +593,346 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   })().then(sendResponse, error => sendResponse({ ok: false, error: error.message }));
   return true;
 });
+
+/** Asks already open NestHub pages of the connected site to drop their portal cache and show the new bookmark. */
+async function notifyBookmarkSaved() {
+  const { connection } = await chrome.storage.local.get('connection');
+  const site = new URL(connection?.site);
+  if (!['http:', 'https:'].includes(site.protocol)) throw new Error('无效站点');
+  const basePath = site.pathname.replace(/\/$/, '');
+  for (const tab of await chrome.tabs.query({ url: `${site.origin}/*` })) {
+    if (!tab.id || !tab.url) continue;
+    const url = new URL(tab.url);
+    if (url.origin !== site.origin || (basePath && url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`))) continue;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, world: 'MAIN',
+        func: () => {
+          localStorage.removeItem('nesthub-portal-cache');
+          // Older already-open pages do not know this event yet.
+          const handled = !window.dispatchEvent(new Event('nesthub-bookmark-saved', { cancelable: true }));
+          if (!handled) location.reload();
+        }
+      });
+    } catch { /* A closed or navigating tab will refresh on its next visit. */ }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// v1.8.0: one-click context-menu save, `nh` omnibox search and the optional saved badge.
+// All three read the token-free bookmark index (linkIndex / recentSaves) that the popup writes per session identity.
+// ---------------------------------------------------------------------------------------------------------------
+const menuPageId = 'nesthub-save-page';
+const menuLinkId = 'nesthub-save-link';
+const badgeFlashMs = 2000;
+const maxOmniboxSuggestions = 6;
+const maxRecentSaves = 30;
+const badgeColors = { saved: '#16a34a', error: '#dc2626' };
+const quickSaveFlights = new Map(); // normalized URL -> in-flight save promise, so double clicks never POST twice
+const badgeFlashes = new Map(); // tabId (or 'global') -> timer of an active ✓ / ! flash
+let bookmarkIndex = null;
+let bookmarkIndexFlight = null;
+let bookmarkIndexVersion = 0;
+let savedBadgeActive = false; // last known opt-in state, so unrelated storage events skip the badge work entirely
+
+/** Normalizes an http(s) address with `new URL().href` (same identity rule as the popup); null for anything else. */
+function normalizeLinkUrl(raw) {
+  try {
+    const url = new URL(String(raw ?? '').trim());
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+const sameIdentity = (index, connection) => Boolean(index && connection) && index.site === connection.site
+  && index.tenantId === connection.tenantId && index.sessionVersion === connection.sessionVersion;
+
+async function registerContextMenus() {
+  if (!chrome.contextMenus) return;
+  await chrome.contextMenus.removeAll();
+  const ignoreError = () => void chrome.runtime.lastError;
+  chrome.contextMenus.create({ id: menuPageId, title: '收藏到 NestHub', contexts: ['page'], documentUrlPatterns: matches }, ignoreError);
+  chrome.contextMenus.create({ id: menuLinkId, title: '收藏到 NestHub', contexts: ['link'], targetUrlPatterns: matches }, ignoreError);
+}
+
+// Pinyin initials via the browser's ICU pinyin collation: each letter's first character in collation order.
+const pinyinBounds = '阿芭嚓哒妸发旮哈讥咔垃妈拏噢妑七呥仨它屲夕丫帀';
+const pinyinLetters = 'abcdefghjklmnopqrstwxyz';
+let pinyinCollator;
+function pinyinInitial(char) {
+  try { pinyinCollator ||= new Intl.Collator('zh-Hans-CN-u-co-pinyin'); } catch { return ''; }
+  let letter = '';
+  for (let i = 0; i < pinyinBounds.length; i++) {
+    if (pinyinCollator.compare(char, pinyinBounds[i]) < 0) break;
+    letter = pinyinLetters[i];
+  }
+  return letter;
+}
+/**
+ * Initials for simple matching: the first letter of each English word (camelCase parts count, so GitHub → gh) or
+ * number, plus each Chinese character's pinyin initial.
+ */
+function initialsOf(text) {
+  let result = '';
+  for (const part of String(text).match(/[一-鿿]|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g) || []) result += /^[a-z0-9]/i.test(part) ? part[0].toLowerCase() : pinyinInitial(part);
+  return result;
+}
+
+function invalidateBookmarkIndex() {
+  bookmarkIndexVersion += 1;
+  bookmarkIndex = null;
+  bookmarkIndexFlight = null;
+}
+/**
+ * Loads the search index of the active session: linkIndex.entries (titles from the last portal snapshot) plus
+ * recentSaves, both only when keyed to the current site/tenant/session version. Never contains a token.
+ * Returns { site, connection, entries: [{ title, url, category, text, initials }], urls: Set }.
+ */
+function loadBookmarkIndex() {
+  if (bookmarkIndex) return Promise.resolve(bookmarkIndex);
+  if (bookmarkIndexFlight) return bookmarkIndexFlight;
+  const version = bookmarkIndexVersion;
+  const flight = chrome.storage.local.get(['connection', 'linkIndex', 'recentSaves']).then(settings => {
+    if (version !== bookmarkIndexVersion) return loadBookmarkIndex();
+    const connection = normalizeConnection(settings.connection);
+    const entries = [];
+    const urls = new Set();
+    const add = (title, rawUrl, category) => {
+      const url = normalizeLinkUrl(rawUrl);
+      if (!url || urls.has(url)) return;
+      urls.add(url);
+      const name = typeof title === 'string' && title.trim() ? title.trim() : url;
+      const group = typeof category === 'string' ? category : '';
+      entries.push({ title: name, url, category: group, text: `${name}\n${url}\n${group}`.toLowerCase(), initials: `${initialsOf(name)} ${initialsOf(group)}` });
+    };
+    if (connection && sameIdentity(settings.recentSaves, connection) && Array.isArray(settings.recentSaves.items))
+      for (const item of settings.recentSaves.items) add(item?.title, item?.url, item?.categoryName);
+    if (connection && sameIdentity(settings.linkIndex, connection)) {
+      const index = settings.linkIndex;
+      if (Array.isArray(index.entries)) for (const item of index.entries) add(item?.t, item?.u, item?.c);
+      // Older popups only stored { url: categoryName }; those links stay searchable by address and category.
+      if (index.links && typeof index.links === 'object') for (const [url, category] of Object.entries(index.links)) add('', url, category);
+    }
+    bookmarkIndex = { site: connection ? siteOrigin(connection.site) : null, connection, entries, urls };
+    return bookmarkIndex;
+  }).finally(() => { if (bookmarkIndexFlight === flight) bookmarkIndexFlight = null; });
+  bookmarkIndexFlight = flight;
+  return flight;
+}
+
+/** Ranks entries for a query: every whitespace-separated term must hit the text or the initials. Lower score is better. */
+function searchBookmarks(entries, query, limit = maxOmniboxSuggestions) {
+  const terms = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const whole = terms.join(' ');
+  const ranked = [];
+  for (const entry of entries) {
+    if (!terms.every(term => entry.text.includes(term) || entry.initials.includes(term))) continue;
+    const title = entry.title.toLowerCase();
+    const score = title.startsWith(whole) ? 0 : title.includes(whole) ? 1 : entry.initials.startsWith(whole) ? 2
+      : entry.initials.includes(whole) ? 3 : entry.text.includes(whole) ? 4 : 5;
+    ranked.push({ entry, score });
+  }
+  ranked.sort((a, b) => a.score - b.score || a.entry.title.length - b.entry.title.length);
+  return ranked.slice(0, limit).map(item => item.entry);
+}
+
+/** Escapes text for Chrome's omnibox description XML and drops control characters that would break parsing. */
+function escapeOmniboxXml(value) {
+  return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"']/g, char => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char]));
+}
+/** Builds a suggestion description with the matched part of the title wrapped in <match>. */
+function omniboxDescription(entry, query) {
+  const title = entry.title.slice(0, 120);
+  const needle = String(query).trim().toLowerCase();
+  const at = needle ? title.toLowerCase().indexOf(needle) : -1;
+  const label = at < 0 ? escapeOmniboxXml(title)
+    : `${escapeOmniboxXml(title.slice(0, at))}<match>${escapeOmniboxXml(title.slice(at, at + needle.length))}</match>${escapeOmniboxXml(title.slice(at + needle.length))}`;
+  const category = entry.category ? ` <dim>· ${escapeOmniboxXml(entry.category)}</dim>` : '';
+  return `${label}${category} <url>${escapeOmniboxXml(entry.url)}</url>`;
+}
+
+/** Opens an omnibox target in the current tab or a new foreground/background tab, as Chrome requested. */
+async function openOmniboxUrl(url, disposition) {
+  if (disposition === 'newForegroundTab') await chrome.tabs.create({ url });
+  else if (disposition === 'newBackgroundTab') await chrome.tabs.create({ url, active: false });
+  else await chrome.tabs.update({ url });
+}
+async function handleOmniboxEnter(text, disposition) {
+  const index = await loadBookmarkIndex();
+  // Picking a suggestion passes its content, the normalized bookmark URL.
+  const typed = normalizeLinkUrl(text);
+  const target = typed || searchBookmarks(index.entries, text, 1)[0]?.url || (index.site && secureOrigin(index.site) ? `${secureOrigin(index.site)}/` : null);
+  if (target) await openOmniboxUrl(target, disposition);
+}
+chrome.omnibox?.setDefaultSuggestion?.({ description: '在 NestHub 书签中搜索：标题、网址、分类或拼音首字母，回车打开' });
+chrome.omnibox?.onInputChanged.addListener((text, suggest) => {
+  loadBookmarkIndex().then(index => {
+    suggest(searchBookmarks(index.entries, text).map(entry => ({ content: entry.url, description: omniboxDescription(entry, text) })));
+  }).catch(() => suggest([]));
+});
+chrome.omnibox?.onInputEntered.addListener((text, disposition) => { handleOmniboxEnter(text, disposition).catch(console.error); });
+
+/** Shows ✓ (saved) or ! (failed) on the toolbar icon for two seconds, then restores the optional saved badge. */
+function flashBadge(tabId, ok, detail = '') {
+  const key = Number.isInteger(tabId) ? tabId : 'global';
+  const target = key === 'global' ? {} : { tabId };
+  clearTimeout(badgeFlashes.get(key));
+  chrome.action?.setBadgeBackgroundColor?.({ ...target, color: ok ? badgeColors.saved : badgeColors.error })?.catch?.(() => {});
+  chrome.action?.setBadgeText?.({ ...target, text: ok ? '✓' : '!' })?.catch?.(() => {});
+  chrome.action?.setTitle?.({ ...target, title: detail ? `NestHub：${detail}` : '添加到 NestHub' })?.catch?.(() => {});
+  badgeFlashes.set(key, setTimeout(() => {
+    badgeFlashes.delete(key);
+    chrome.action?.setTitle?.({ ...target, title: '添加到 NestHub' })?.catch?.(() => {});
+    chrome.action?.setBadgeText?.({ ...target, text: '' })?.catch?.(() => {});
+    if (key !== 'global') refreshSavedBadge(tabId).catch(() => {});
+  }, badgeFlashMs));
+}
+
+/** Records a one-click save in recentSaves (same per-session format as the popup) so dedupe and search see it at once. */
+async function rememberQuickSave(connection, url, categoryName, title) {
+  const { recentSaves } = await chrome.storage.local.get('recentSaves');
+  const items = sameIdentity(recentSaves, connection) && Array.isArray(recentSaves.items) ? recentSaves.items.filter(item => item?.url !== url) : [];
+  await chrome.storage.local.set({ recentSaves: {
+    site: connection.site, tenantId: connection.tenantId, sessionVersion: connection.sessionVersion,
+    items: [{ url, categoryName, title }, ...items].slice(0, maxRecentSaves)
+  } });
+}
+
+/**
+ * Calls the API for a one-click save with the saved connection. A 401 (or an anonymous portal downgrade) triggers the
+ * shared session recovery once; a recovered session of another account, space or session version is never used, so a
+ * bookmark can never land in a different tenant than the categories it was resolved against.
+ */
+async function quickSaveRequest(connection, path, method, body) {
+  const lost = result => result.status === 401 || (result.ok && path.startsWith('portal?') && result.data?.isAuthenticated === false);
+  let result = await siteRequest(connection.site, path, connection.token, method, body);
+  if (!lost(result)) return result;
+  const recovered = await recoverSession(connection.token);
+  const next = recovered?.ok ? normalizeConnection(recovered.connection) : null;
+  if (!next) throw new Error(recovered?.error || '登录状态已失效，请打开插件重新连接 NestHub。');
+  if (next.site !== connection.site || next.tenantId !== connection.tenantId || next.sessionVersion !== connection.sessionVersion)
+    throw new Error('登录账号或空间已变化，请打开插件确认分类后再收藏。');
+  result = await siteRequest(next.site, path, next.token, method, body);
+  if (lost(result)) throw new Error('登录状态已失效，请打开插件重新连接 NestHub。');
+  return result;
+}
+
+/**
+ * One-click save without opening the popup. Uses the cached categories of the active session (lastCategory when it
+ * still exists, otherwise the first category) and skips URLs already known in this space.
+ * Returns { ok: true, status: 'saved' | 'duplicate' } or { ok: false, error }.
+ */
+async function quickSaveNow(target) {
+  const settings = await chrome.storage.local.get(['connection', 'categoryCache', 'lastCategory']);
+  let connection = normalizeConnection(settings.connection);
+  if (!connection || !secureOrigin(connection.site)) return { ok: false, error: '尚未连接 NestHub，请先点击插件图标完成连接。' };
+  if (!await hasSitePermission(siteOrigin(connection.site))) return { ok: false, error: '缺少 NestHub 站点访问权限，请打开插件重新连接。' };
+  const known = await loadBookmarkIndex();
+  if (sameIdentity(known.connection, connection) && known.urls.has(target.url)) return { ok: true, status: 'duplicate' };
+  let cache = settings.categoryCache;
+  const usable = value => Boolean(value) && !('token' in value) && sameIdentity(value, connection) && value.tenant?.id === connection.tenantId
+    && validCategories(value.editor?.categoryOptions) && value.editor.categoryOptions.length > 0;
+  if (!usable(cache)) {
+    const result = await quickSaveRequest(connection, 'portal?publicView=false', 'GET');
+    const portal = result.data;
+    if (!result.ok || !portal?.isAuthenticated || !portal.canEdit || !portal.tenant?.id || !validCategories(portal.editor?.categoryOptions))
+      return { ok: false, error: result.data?.message || '当前账号无法编辑此空间。' };
+    if (connection.tenantId && portal.tenant.id !== connection.tenantId) return { ok: false, error: '登录空间已变化，请打开插件确认分类后再收藏。' };
+    if (!connection.tenantId) {
+      connection = { ...connection, tenantId: portal.tenant.id };
+      const { connection: stored } = await chrome.storage.local.get('connection');
+      if (stored?.token === connection.token) await chrome.storage.local.set({ connection });
+    }
+    cache = categoryCacheFor(connection, portal);
+    await chrome.storage.local.set({ categoryCache: cache });
+    if (!cache.editor.categoryOptions.length) return { ok: false, error: '此空间暂无分类，请先在 NestHub 中创建分类。' };
+  }
+  const options = cache.editor.categoryOptions;
+  const category = options.find(option => option.id === settings.lastCategory) || options[0];
+  const result = await quickSaveRequest(connection, `links?targetTenantId=${encodeURIComponent(cache.tenant.id)}`, 'POST', {
+    categoryId: category.id, title: target.title, url: target.url, iconUrl: target.iconUrl,
+    description: '', tags: '', isPinned: false
+  });
+  if (!result.ok) return { ok: false, error: result.data?.message || Object.values(result.data?.errors || {}).flat().join('；') || `收藏失败（${result.status}）` };
+  // A successful server save is never reported as failed because of local bookkeeping.
+  try { await rememberQuickSave(connection, target.url, category.name, target.title); } catch { /* Best effort. */ }
+  notifyBookmarkSaved().catch(() => {});
+  return { ok: true, status: 'saved' };
+}
+
+/** Resolves the context-menu click into { url, title, iconUrl }; only http(s) pages and links are accepted. */
+function quickSaveTarget(info, tab) {
+  const isLink = info?.menuItemId === menuLinkId;
+  const url = normalizeLinkUrl(isLink ? info.linkUrl : info?.pageUrl || tab?.url);
+  if (!url) return null;
+  const samePage = !isLink || url === normalizeLinkUrl(tab?.url);
+  const raw = isLink ? (info.selectionText || (samePage ? tab?.title : '')) : tab?.title;
+  const title = (typeof raw === 'string' && raw.trim() ? raw.trim() : new URL(url).hostname).slice(0, 120);
+  const icon = samePage && typeof tab?.favIconUrl === 'string' && /^https?:\/\//i.test(tab.favIconUrl) && tab.favIconUrl.length <= 1024 ? tab.favIconUrl : null;
+  return { url, title, iconUrl: icon };
+}
+async function quickSave(info, tab) {
+  const target = quickSaveTarget(info, tab);
+  if (!target) {
+    flashBadge(tab?.id, false, '只能收藏 HTTP 或 HTTPS 网页。');
+    return { ok: false, error: '只能收藏 HTTP 或 HTTPS 网页。' };
+  }
+  let flight = quickSaveFlights.get(target.url);
+  if (!flight) {
+    flight = quickSaveNow(target)
+      .catch(error => ({ ok: false, error: error?.name === 'TimeoutError' || error?.message === 'Failed to fetch' ? networkError(error) : error?.message || '收藏失败' }))
+      .finally(() => quickSaveFlights.delete(target.url));
+    quickSaveFlights.set(target.url, flight);
+  }
+  const result = await flight;
+  flashBadge(tab?.id, result.ok, result.ok ? (result.status === 'duplicate' ? '此网址已收藏过' : '收藏成功') : result.error);
+  return result;
+}
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
+  if (info?.menuItemId === menuPageId || info?.menuItemId === menuLinkId) quickSave(info, tab).catch(console.error);
+});
+
+/** The saved badge is opt-in: it only runs when showSavedBadge is on AND the optional tabs permission is granted. */
+async function savedBadgeEnabled() {
+  const { showSavedBadge } = await chrome.storage.local.get('showSavedBadge');
+  savedBadgeActive = showSavedBadge === true && await chrome.permissions.contains({ permissions: ['tabs'] }).catch(() => false) === true;
+  return savedBadgeActive;
+}
+/**
+ * Sets ✓ on a tab whose address is in the local bookmark index, or clears it. Only touches the toolbar badge —
+ * it never updates, redirects or reloads the tab.
+ */
+async function refreshSavedBadge(tabId, knownTab) {
+  if (!Number.isInteger(tabId) || badgeFlashes.has(tabId) || !chrome.action?.setBadgeText) return;
+  if (!await savedBadgeEnabled()) return;
+  const tab = knownTab?.url ? knownTab : await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || badgeFlashes.has(tabId)) return;
+  const url = normalizeLinkUrl(tab.url);
+  const saved = Boolean(url) && (await loadBookmarkIndex()).urls.has(url);
+  if (badgeFlashes.has(tabId)) return;
+  if (saved) await chrome.action.setBadgeBackgroundColor({ tabId, color: badgeColors.saved }).catch(() => {});
+  await chrome.action.setBadgeText({ tabId, text: saved ? '✓' : '' }).catch(() => {});
+}
+/** Clears every per-tab saved badge after the feature is switched off or the tabs permission is revoked. */
+async function clearSavedBadges() {
+  if (!chrome.action?.setBadgeText) return;
+  for (const tab of await chrome.tabs.query({}).catch(() => [])) {
+    if (Number.isInteger(tab.id) && !badgeFlashes.has(tab.id)) await chrome.action.setBadgeText({ tabId: tab.id, text: '' }).catch(() => {});
+  }
+}
+async function refreshActiveSavedBadges() {
+  if (!await savedBadgeEnabled()) return clearSavedBadges();
+  for (const tab of await chrome.tabs.query({ active: true }).catch(() => [])) await refreshSavedBadge(tab.id, tab);
+}
+chrome.tabs.onActivated?.addListener(info => { refreshSavedBadge(info?.tabId).catch(() => {}); });
+chrome.tabs.onUpdated?.addListener((tabId, change, tab) => {
+  if (change?.url || change?.status === 'complete') refreshSavedBadge(tabId, tab).catch(() => {});
+});
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (['connection', 'linkIndex', 'recentSaves'].some(key => key in changes)) invalidateBookmarkIndex();
+  if ('showSavedBadge' in changes || (savedBadgeActive && ['linkIndex', 'recentSaves', 'connection'].some(key => key in changes)))
+    refreshActiveSavedBadges().catch(() => {});
+});
+chrome.permissions.onAdded?.addListener(() => { refreshActiveSavedBadges().catch(() => {}); });
+chrome.permissions.onRemoved.addListener(() => { if (savedBadgeActive) refreshActiveSavedBadges().catch(() => {}); });

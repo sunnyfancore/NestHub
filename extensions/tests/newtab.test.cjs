@@ -154,3 +154,15 @@ test('unsafe, remote plaintext HTTP, or self-looping URLs are rejected while loo
   await settle();
   assert.deepEqual(local.replaced, ['http://localhost:5173/']);
 });
+
+test('manifest 1.8.0 keeps the new-tab override and adds context menus and the nh omnibox keyword', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../nesthub/manifest.json'), 'utf8'));
+  assert.equal(manifest.version, '1.8.0');
+  assert.equal(manifest.chrome_url_overrides.newtab, 'newtab.html');
+  assert.deepEqual(manifest.omnibox, { keyword: 'nh' });
+  assert.ok(manifest.permissions.includes('contextMenus'));
+  assert.ok(!manifest.permissions.includes('tabs'), 'tabs stays optional for the opt-in saved badge and startup');
+  assert.deepEqual(manifest.optional_permissions, ['tabs']);
+  for (const file of ['background.js', 'popup.html', 'popup.js', 'popup.css', 'themes.css', 'newtab.html', 'newtab.js', 'floating.js', 'site-sync.js'])
+    assert.ok(fs.existsSync(path.join(__dirname, '../nesthub', file)), `${file} ships with the extension`);
+});

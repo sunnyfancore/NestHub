@@ -601,7 +601,7 @@ test('duplicate URLs are detected from the fetched portal across nested categori
   assert.equal(app.element('duplicate').textContent, '已收藏至「精选」', 'addresses are normalized with new URL().href');
   editUrl(app, 'not a url');
   assert.equal(app.element('duplicate').hidden, true);
-  assert.deepEqual({ ...app.storage.linkIndex, links: undefined }, { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, links: undefined });
+  assert.deepEqual({ ...app.storage.linkIndex, links: undefined, entries: undefined }, { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, links: undefined, entries: undefined });
   assert.equal(Object.keys(app.storage.linkIndex.links).length, 4, 'non-http links are skipped');
   editUrl(app, 'https://example.com/');
   await app.element('saveForm').handlers.submit({ preventDefault() {} });
@@ -616,7 +616,7 @@ test('recent saves flag duplicates on the next open from cache without any reque
   assert.equal(app.element('duplicate').hidden, true);
   await app.element('saveForm').handlers.submit({ preventDefault() {} });
   assert.equal(app.element('duplicate').textContent, '已收藏至「工具」');
-  assert.deepEqual({ ...app.storage.recentSaves.items[0] }, { url: 'https://fresh.example/page?x=1', categoryName: '工具' });
+  assert.deepEqual({ ...app.storage.recentSaves.items[0] }, { url: 'https://fresh.example/page?x=1', categoryName: '工具', title: 'Example' });
   const reopened = await setup(false, false, { ...app.storage });
   assert.equal(reopened.requests.length, 0, 'a category cache hit never triggers a request');
   editUrl(reopened, 'https://fresh.example/page?x=1');
@@ -711,4 +711,58 @@ test('the connection pill shows the space and sync state with a full tooltip', a
   app.element('url').value = 'https://example.com/' + 'x'.repeat(2000);
   await app.element('saveForm').handlers.submit({ preventDefault() {} });
   assert.equal(app.element('status').title, app.element('status').textContent, 'long status messages keep a full tooltip');
+});
+
+test('the bookmark index stores titles for omnibox search without any token', async () => {
+  const app = await setup(false, false, {}, true, { respond: url => ({ status: 200, body: url.includes('/portal?') ? {
+    ...nestedPortal(), categories: [{ name: '工具', links: [{ url: 'https://example.com/', title: '示例 <站点>' }], children: [{ name: '设计', links: [{ url: 'https://nested.example/path?q=1#top', title: 'x'.repeat(200) }] }] }]
+  } : {} }) });
+  const entries = app.storage.linkIndex.entries.map(entry => ({ ...entry }));
+  assert.deepEqual(entries[0], { t: '示例 <站点>', u: 'https://example.com/', c: '工具' });
+  assert.equal(entries[1].t.length, 120, 'titles are bounded');
+  assert.equal(entries[1].c, '设计');
+  assert.deepEqual(entries.at(-1), { t: '', u: 'https://featured.example/', c: '精选' });
+  assert.equal(JSON.stringify(app.storage.linkIndex).includes('test-token'), false);
+  assert.equal(JSON.stringify(app.storage.categoryCache).includes('test-token'), false);
+});
+
+test('the saved badge checkbox is staged, merges the tabs permission request and is saved with the settings', async () => {
+  const app = await setup(false, false, { openOnStartup: false, floatingEnabled: false });
+  assert.equal(app.element('savedBadge').checked, false, 'off by default');
+  app.element('savedBadge').checked = true;
+  await app.element('savedBadge').handlers.change();
+  assert.match(app.element('status').textContent, /尚未保存/);
+  assert.equal(app.permissionRequests.length, 0);
+  app.element('floating').checked = true;
+  await app.element('saveStartup').handlers.click();
+  assert.equal(app.permissionRequests.length, 1, 'tabs and site access are requested together once');
+  assert.deepEqual(Array.from(app.permissionRequests[0].permissions), ['tabs']);
+  assert.deepEqual(Array.from(app.permissionRequests[0].origins), ['http://*/*', 'https://*/*']);
+  assert.equal(app.messages.at(-1).settings.showSavedBadge, true);
+  assert.equal(app.storage.showSavedBadge, true);
+  const reopened = await setup(false, false, { showSavedBadge: true });
+  assert.equal(reopened.element('savedBadge').checked, true);
+});
+
+test('a denied tabs permission keeps the saved badge off', async () => {
+  const app = await setup(false, false, { showSavedBadge: false }, false);
+  app.element('savedBadge').checked = true;
+  await app.element('saveStartup').handlers.click();
+  assert.equal(app.storage.showSavedBadge, false);
+  assert.ok(!app.messages.some(message => message.type === 'settings-save'));
+  assert.equal(app.element('savedBadge').disabled, false);
+});
+
+test('a pasted long-lived nh_ API key connects as an API key and the form explains it', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../nesthub/popup.html'), 'utf8');
+  assert.match(html, /nh_<\/code> 开头的长期 API Key/);
+  assert.match(html, /placeholder="粘贴 nh_ 开头的长期 API Key 或 JWT"/);
+  assert.match(html, /id="savedBadge"/);
+  const { element, storage } = await setup();
+  element('site').value = 'https://nest.example';
+  element('token').value = 'nh_long_lived_key';
+  await element('connectionForm').handlers.submit({ preventDefault() {}, submitter: {} });
+  assert.equal(storage.connection.authMode, 'apiKey');
+  assert.equal(storage.connection.source, 'manual');
+  assert.equal(storage.connection.expiresAtUtc, null);
 });

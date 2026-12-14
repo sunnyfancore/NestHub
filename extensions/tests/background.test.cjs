@@ -31,9 +31,15 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   const registered = [], windows = [], injected = [], removed = [];
   const openedTabs = [], updatedTabs = [], fetches = [], broadcasts = [];
   const pages = options.pages || {};
+  // v1.8.0 surfaces: context menus, omnibox suggestions, toolbar badges and fake timers for the 2 s badge flash.
+  const menus = [], suggestions = [], badges = [], titles = [], timers = [];
+  let defaultSuggestion = null;
   let listener, nextTabId = 1000;
   vm.runInNewContext(source, {
-    console, URL, AbortSignal, crypto,
+    console, URL, AbortSignal, crypto, Intl,
+    // Short startup re-checks run on the next tick; the 2 s badge flash is captured so tests control it.
+    setTimeout: (fn, ms) => { if (ms < 1000) { setImmediate(fn); return null; } const timer = { fn, ms, cleared: false }; timers.push(timer); return timer; },
+    clearTimeout: timer => { if (timer && typeof timer === 'object' && 'cleared' in timer) timer.cleared = true; else clearTimeout(timer); },
     Date: class extends Date { static now() { return clock.now; } },
     fetch: async (url, init) => {
       fetches.push({ url, init });
@@ -52,7 +58,22 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
         },
         onChanged: on('storage.onChanged')
       },
+      contextMenus: {
+        removeAll: async () => { menus.length = 0; },
+        create: (item, callback) => { menus.push(item); callback?.(); },
+        onClicked: on('contextMenus.onClicked')
+      },
+      omnibox: {
+        setDefaultSuggestion: value => { defaultSuggestion = value; },
+        onInputChanged: on('omnibox.onInputChanged'), onInputEntered: on('omnibox.onInputEntered')
+      },
+      action: {
+        setBadgeText: async value => { badges.push({ ...value }); },
+        setBadgeBackgroundColor: async () => {},
+        setTitle: async value => { titles.push({ ...value }); }
+      },
       runtime: {
+        lastError: undefined,
         getURL: file => `chrome-extension://test/${file}`,
         onInstalled: on('runtime.onInstalled'), onStartup: on('runtime.onStartup'),
         onMessage: { addListener: handler => { listener = handler; } },
@@ -95,11 +116,12 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
           return { ...tab };
         },
         update: async (id, options) => {
+          if (typeof id === 'object') { options = id; id = undefined; }
           updatedTabs.push({ id, ...options });
           const tab = tabs.find(tab => tab.id === id);
           if (tab) { tab.url = options.url; delete tab.pendingUrl; }
         },
-        onCreated: on('tabs.onCreated'), onUpdated: on('tabs.onUpdated'), onRemoved: on('tabs.onRemoved'),
+        onCreated: on('tabs.onCreated'), onUpdated: on('tabs.onUpdated'), onRemoved: on('tabs.onRemoved'), onActivated: on('tabs.onActivated'),
         sendMessage: async (...args) => removed.push(args)
       },
       windows: {
@@ -125,7 +147,14 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   });
   const app = {
     storage, registered, windows, injected, removed, send, openedTabs, updatedTabs, tabs, browserWindows, perms, calls, hooks, clock,
-    fetches, broadcasts, pages,
+    fetches, broadcasts, pages, menus, suggestions, badges, titles, timers,
+    get defaultSuggestion() { return defaultSuggestion; },
+    /** Types into the `nh` omnibox keyword and resolves with the suggestions Chrome would show. */
+    omniboxInput: text => new Promise(resolve => emit('omnibox.onInputChanged', text, list => { suggestions.push(list); resolve(list); })),
+    omniboxEnter: (text, disposition = 'currentTab') => emit('omnibox.onInputEntered', text, disposition),
+    clickMenu: (info, tab) => emit('contextMenus.onClicked', info, tab),
+    /** Runs pending badge-flash timers, like two seconds passing. */
+    flushTimers: () => { for (const timer of timers.splice(0)) if (!timer.cleared) timer.fn(); },
     startup: () => emit('runtime.onStartup'),
     createdTab: tab => emit('tabs.onCreated', tab),
     updatedTab: (id, change, tab) => emit('tabs.onUpdated', id, change, tab),
@@ -210,7 +239,7 @@ test('startup avoids duplicating an already-open chrome://newtab, extension newt
   assert.equal(sameOrigin.openedTabs.length, 0);
 });
 
-test('background never registers tabs.onCreated or tabs.onUpdated so webpage redirects and OAuth popups are never touched', async () => {
+test('background never navigates from tabs.onCreated or tabs.onUpdated so webpage redirects and OAuth popups are never touched', async () => {
   const app = setup();
   app.storage.connection.site = 'https://nav.example';
   app.storage.openOnNewTab = true;
@@ -736,4 +765,235 @@ test('embedded panels get a one-time nonce bound to their source tab', async () 
   const expired = new URL((await app.send({ type: 'floating-open' }, webpage)).url).searchParams.get('floatingNonce');
   app.clock.now += 60001;
   assert.equal((await app.send({ type: 'floating-claim', sourceTab: 7, nonce: expired }, panel)).ok, false, 'nonces expire');
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// v1.8.0: one-click context-menu save, `nh` omnibox search and the optional saved badge.
+// ---------------------------------------------------------------------------------------------------------------
+const quickConnection = { site: 'https://nav.example', token: 'session-token', authMode: 'session', source: 'website', expiresAtUtc: '2030-01-01T00:00:00Z', tenantId: 't1', sessionVersion: 1 };
+const quickIdentity = { site: 'https://nav.example', tenantId: 't1', sessionVersion: 1 };
+const quickCache = { ...quickIdentity, tenant: { id: 't1', name: '我的空间' }, editor: { categoryOptions: [{ id: 'c-first', name: '常用', level: 0 }, { id: 'c-last', name: '工具', level: 0 }] } };
+const quickEntries = [
+  { t: 'GitHub 代码托管', u: 'https://github.com/', c: '开发工具' },
+  { t: '百度翻译', u: 'https://fanyi.baidu.com/', c: '工具' },
+  { t: '<Script> & "Quotes"', u: 'https://x.example/?a=1&b=<2>', c: '测试 & 转义' }
+];
+/** A connected background with categories, a remembered category and a token-free bookmark index of one session. */
+function quickApp(options = {}) {
+  return setup([{ id: 7, url: 'https://example.com/page', title: 'Example page' }], false, {
+    ...options,
+    settings: {
+      connection: { ...quickConnection }, categoryCache: quickCache, lastCategory: 'c-last',
+      linkIndex: { ...quickIdentity, links: Object.fromEntries(quickEntries.map(entry => [entry.u, entry.c])), entries: quickEntries },
+      ...options.settings
+    }
+  });
+}
+const linkPosts = app => app.fetches.filter(request => request.url.includes('/api/links?'));
+const pageTab = { id: 7, url: 'https://example.com/page', title: 'Example page', favIconUrl: 'https://example.com/favicon.ico' };
+
+test('install registers the 「收藏到 NestHub」 context menu on pages and links only', async () => {
+  const app = quickApp();
+  app.emit('runtime.onInstalled');
+  await settle();
+  assert.deepEqual(app.menus.map(menu => [menu.id, menu.title, [...menu.contexts]]), [
+    ['nesthub-save-page', '收藏到 NestHub', ['page']],
+    ['nesthub-save-link', '收藏到 NestHub', ['link']]
+  ]);
+  assert.deepEqual([...app.menus[1].targetUrlPatterns], ['http://*/*', 'https://*/*']);
+});
+
+test('context menu saves the current page in one step with the remembered category and flashes ✓ for 2 seconds', async () => {
+  const app = quickApp({ fetch: () => ({ status: 200, body: { id: 'new-link' } }) });
+  app.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: 'https://example.com/page' }, pageTab);
+  await settle();
+  const [post] = linkPosts(app);
+  assert.equal(post.url, 'https://nav.example/api/links?targetTenantId=t1');
+  assert.equal(post.init.method, 'POST');
+  assert.equal(post.init.headers.Authorization, 'Bearer session-token');
+  assert.equal(post.init.credentials, 'omit');
+  assert.deepEqual({ ...JSON.parse(post.init.body) }, {
+    categoryId: 'c-last', title: 'Example page', url: 'https://example.com/page', iconUrl: 'https://example.com/favicon.ico',
+    description: '', tags: '', isPinned: false
+  });
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  assert.equal(app.timers.at(-1).ms, 2000);
+  assert.deepEqual({ ...app.storage.recentSaves.items[0] }, { url: 'https://example.com/page', categoryName: '工具', title: 'Example page' });
+  assert.equal(JSON.stringify(app.storage.recentSaves).includes('session-token'), false, 'the index never stores the token');
+  app.flushTimers();
+  await settle();
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' }, 'the flash clears after two seconds');
+  // The page is now known in this space, so another click never posts a duplicate.
+  app.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: 'https://example.com/page' }, pageTab);
+  await settle();
+  assert.equal(linkPosts(app).length, 1);
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+});
+
+test('concurrent clicks share one request and link targets fall back to the first cached category', async () => {
+  const gate = deferred();
+  const app = quickApp({ settings: { lastCategory: 'deleted-category' }, fetch: async () => { await gate.promise; return { status: 200, body: {} }; } });
+  const info = { menuItemId: 'nesthub-save-link', linkUrl: 'https://other.example/doc#part', pageUrl: pageTab.url, selectionText: '  设计文档  ' };
+  app.clickMenu(info, pageTab);
+  app.clickMenu(info, pageTab);
+  await settle();
+  gate.resolve();
+  await settle();
+  const posts = linkPosts(app);
+  assert.equal(posts.length, 1, 'a double click never posts twice');
+  const body = JSON.parse(posts[0].init.body);
+  assert.equal(body.categoryId, 'c-first');
+  assert.equal(body.url, 'https://other.example/doc#part');
+  assert.equal(body.title, '设计文档');
+  assert.equal(body.iconUrl, null, 'a link target never borrows the current page icon');
+});
+
+test('a 401 during one-click save recovers the same session once and retries with the renewed token', async () => {
+  const app = quickApp({ fetch: (url, init) => {
+    if (url.endsWith('/api/auth/renew')) return { status: 200, body: { token: 'renewed-token', expiresAtUtc: '2031-01-01T00:00:00Z', tenant: { id: 't1' } } };
+    return init.headers.Authorization === 'Bearer renewed-token' ? { status: 200, body: {} } : { status: 401, body: null };
+  } });
+  app.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: pageTab.url }, pageTab);
+  await settle();
+  const posts = linkPosts(app);
+  assert.deepEqual(posts.map(post => post.init.headers.Authorization), ['Bearer session-token', 'Bearer renewed-token']);
+  assert.equal(app.storage.connection.token, 'renewed-token');
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+});
+
+test('one-click save fails visibly with ! when disconnected, rejected, switched or not a web page', async () => {
+  const offline = quickApp({ settings: { connection: undefined } });
+  offline.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: pageTab.url }, pageTab);
+  await settle();
+  assert.equal(offline.fetches.length, 0);
+  assert.deepEqual(offline.badges.at(-1), { tabId: 7, text: '!' });
+  assert.match(offline.titles.at(-1).title, /尚未连接/);
+
+  const revoked = quickApp({ settings: { connection: { ...quickConnection, token: 'nh_key', authMode: 'apiKey', expiresAtUtc: null } }, fetch: () => ({ status: 401, body: null }) });
+  revoked.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: pageTab.url }, pageTab);
+  await settle();
+  assert.equal(linkPosts(revoked).length, 1, 'a revoked API key is never retried');
+  assert.equal(revoked.storage.connection.token, 'nh_key', 'API keys are never cleared by recovery');
+  assert.deepEqual(revoked.badges.at(-1), { tabId: 7, text: '!' });
+
+  const switched = quickApp({ fetch: url => url.endsWith('/api/auth/renew')
+    ? { status: 200, body: { token: 'other-token', tenant: { id: 't2' } } } : { status: 401, body: null } });
+  switched.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: pageTab.url }, pageTab);
+  await settle();
+  assert.equal(linkPosts(switched).length, 1, 'a save is never replayed into another tenant');
+  assert.deepEqual(switched.badges.at(-1), { tabId: 7, text: '!' });
+
+  const internal = quickApp();
+  internal.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: 'chrome://settings/' }, { id: 8, url: 'chrome://settings/' });
+  await settle();
+  assert.equal(internal.fetches.length, 0);
+  assert.deepEqual(internal.badges.at(-1), { tabId: 8, text: '!' });
+});
+
+/** Strips the three tags Chrome allows; anything left that looks like markup or a bare & would break the omnibox XML. */
+const assertOmniboxXml = description => {
+  const text = description.replace(/<\/?(match|dim|url)>/g, '');
+  assert.equal(/[<>]/.test(text), false, description);
+  assert.equal(/&(?!(amp|lt|gt|quot|apos);)/.test(text), false, description);
+};
+
+test('nh omnibox searches the local index by title, address, category and pinyin or English initials', async () => {
+  const app = quickApp();
+  assert.match(app.defaultSuggestion.description, /NestHub/);
+  const byTitle = await app.omniboxInput('git');
+  assert.equal(byTitle[0].content, 'https://github.com/');
+  assert.match(byTitle[0].description, /^<match>Git<\/match>Hub 代码托管/);
+  assert.equal((await app.omniboxInput('bdfy'))[0].content, 'https://fanyi.baidu.com/', 'pinyin initials');
+  assert.equal((await app.omniboxInput('fanyi.baidu'))[0].content, 'https://fanyi.baidu.com/', 'address substring');
+  assert.equal((await app.omniboxInput('kfgj'))[0].content, 'https://github.com/', 'category pinyin initials');
+  assert.equal((await app.omniboxInput('gh dm'))[0].content, 'https://github.com/', 'English initials with several terms');
+  assert.equal((await app.omniboxInput('没有这个书签')).length, 0);
+  assert.equal(app.fetches.length, 0, 'searching never touches the network');
+  for (const list of app.suggestions) for (const item of list) assertOmniboxXml(item.description);
+});
+
+test('omnibox descriptions escape <, >, & and quotes and return at most six suggestions', async () => {
+  const many = Array.from({ length: 10 }, (_, i) => ({ t: `Site ${i}`, u: `https://s${i}.example/`, c: '批量' }));
+  const app = quickApp({ settings: { linkIndex: { ...quickIdentity, links: {}, entries: [...quickEntries, ...many] } } });
+  const [escaped] = await app.omniboxInput('script');
+  assert.equal(escaped.content, 'https://x.example/?a=1&b=%3C2%3E');
+  assert.match(escaped.description, /&lt;<match>Script<\/match>&gt; &amp; &quot;Quotes&quot;/);
+  assert.match(escaped.description, /<dim>· 测试 &amp; 转义<\/dim>/);
+  assertOmniboxXml(escaped.description);
+  assert.equal((await app.omniboxInput('site')).length, 6);
+});
+
+test('omnibox ignores indexes of another tenant or session and never exposes the token', async () => {
+  const app = quickApp({ settings: { linkIndex: { ...quickIdentity, tenantId: 'other', links: {}, entries: quickEntries }, recentSaves: { ...quickIdentity, sessionVersion: 9, items: [{ url: 'https://github.com/', categoryName: '旧', title: 'GitHub' }] } } });
+  assert.equal((await app.omniboxInput('git')).length, 0);
+  const own = quickApp();
+  const all = await own.omniboxInput('h');
+  assert.equal(JSON.stringify(all).includes('session-token'), false);
+});
+
+test('omnibox Enter opens the chosen bookmark, the best match, or the NestHub portal in the requested tab', async () => {
+  const app = quickApp();
+  app.omniboxEnter('https://github.com/', 'newForegroundTab');
+  await settle();
+  assert.deepEqual({ ...app.openedTabs.at(-1) }, { url: 'https://github.com/' });
+  app.omniboxEnter('bdfy', 'currentTab');
+  await settle();
+  assert.equal(app.updatedTabs.at(-1).url, 'https://fanyi.baidu.com/');
+  app.omniboxEnter('git', 'newBackgroundTab');
+  await settle();
+  assert.deepEqual({ ...app.openedTabs.at(-1) }, { url: 'https://github.com/', active: false });
+  app.omniboxEnter('完全不存在', 'currentTab');
+  await settle();
+  assert.equal(app.updatedTabs.at(-1).url, 'https://nav.example/', 'no match opens the portal');
+  app.omniboxEnter('javascript:alert(1)', 'currentTab');
+  await settle();
+  assert.equal(app.updatedTabs.at(-1).url, 'https://nav.example/', 'non-http input is never opened');
+});
+
+test('saved badge is off by default and never sets badges or touches tabs', async () => {
+  const app = quickApp();
+  app.emit('tabs.onActivated', { tabId: 7 });
+  app.updateTab(7, { url: 'https://github.com/', status: 'complete' });
+  await settle();
+  assert.equal(app.badges.length, 0);
+  assert.equal(app.calls.tabsGet, 0, 'the tab address is not read while the feature is off');
+  assert.equal(app.updatedTabs.length + app.openedTabs.length, 0);
+});
+
+test('opt-in saved badge marks bookmarked pages with ✓ and clears others without redirecting', async () => {
+  const app = quickApp({ settings: { showSavedBadge: true } });
+  app.updateTab(7, { url: 'https://github.com/', status: 'complete' });
+  await settle();
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  app.updateTab(7, { url: 'https://accounts.example/oauth/authorize' });
+  await settle();
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' });
+  app.tabs.push({ id: 9, windowId: 1, url: 'https://fanyi.baidu.com/' });
+  app.emit('tabs.onActivated', { tabId: 9 });
+  await settle();
+  assert.deepEqual(app.badges.at(-1), { tabId: 9, text: '✓' });
+  assert.equal(app.updatedTabs.length + app.openedTabs.length, 0, 'the badge never navigates or reopens tabs');
+  // Without the optional tabs permission the badge stays inert even when the setting is on.
+  app.perms.tabs = false;
+  const count = app.badges.length;
+  app.updateTab(9, { url: 'https://github.com/', status: 'complete' });
+  await settle();
+  assert.equal(app.badges.length, count);
+});
+
+test('saving showSavedBadge requires the tabs permission and switching it off clears badges', async () => {
+  const app = quickApp();
+  app.perms.tabs = false;
+  const denied = await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nav.example/', floatingEnabled: false, showSavedBadge: true } }, popup);
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /标签页权限/);
+  assert.equal(app.storage.showSavedBadge, undefined);
+  app.perms.tabs = true;
+  assert.equal((await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nav.example/', floatingEnabled: false, showSavedBadge: true } }, popup)).ok, true);
+  assert.equal(app.storage.showSavedBadge, true);
+  assert.equal((await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nav.example/', floatingEnabled: false, showSavedBadge: 'yes' } }, popup)).ok, false);
+  await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nav.example/', floatingEnabled: false, showSavedBadge: false } }, popup);
+  await settle();
+  assert.equal(app.storage.showSavedBadge, false);
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' }, 'turning the badge off clears it from open tabs');
 });

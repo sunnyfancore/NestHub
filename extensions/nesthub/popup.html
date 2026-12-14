@@ -21,8 +21,8 @@
     <small>未登录时会打开网站，登录后插件自动完成连接；网站退出登录时同步断开。</small>
     <details id="manualConnect" class="extra-options">
       <summary>改用 API 令牌手动连接</summary>
-      <label for="token">API 令牌</label><input id="token" type="password" placeholder="粘贴从 NestHub 后台复制的令牌" autocomplete="off" spellcheck="false">
-      <small>在 NestHub 后台「API 调用说明」中复制令牌；手动令牌不会因网站退出登录而断开。</small>
+      <label for="token">API 令牌</label><input id="token" type="password" placeholder="粘贴 nh_ 开头的长期 API Key 或 JWT" autocomplete="off" spellcheck="false">
+      <small>推荐在 NestHub 后台「API 调用说明 → 长期 API 密钥管理」生成 <code>nh_</code> 开头的长期 API Key，直接粘贴即可，一次绑定长期有效，不受网站登录过期或退出影响，可随时在后台吊销。</small>
       <div class="save-actions"><button class="primary-button" type="submit">验证并连接 <span aria-hidden="true">→</span></button></div>
     </details>
   </form>
@@ -70,7 +70,8 @@
     <button id="openNavigation" type="button" class="secondary-button">立即打开导航</button>
     <small>新标签页直达导航，不拦截其他网页跳转且无需标签页权限；关闭后显示本地极简起始页。仅启动时打开需授权标签页权限。</small>
     <label class="inline"><input id="floating" type="checkbox">在网页上显示贴边收藏按钮</label>
-    <small>拖动可调整位置；修改以上选项后统一保存，首次启用时合并请求权限。</small>
+    <label class="inline"><input id="savedBadge" type="checkbox">已收藏网页显示 ✓ 徽标</label>
+    <small>默认关闭。开启后需授权标签页权限，仅在本地比对当前网址与已缓存书签，不上传浏览记录，也不影响网页跳转。拖动贴边按钮可调整位置；修改以上选项后统一保存，首次启用时合并请求权限。</small>
     <button id="saveStartup" type="button" class="primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>
   </section>
   <footer>你的收藏，只发送到你连接的 NestHub</footer>

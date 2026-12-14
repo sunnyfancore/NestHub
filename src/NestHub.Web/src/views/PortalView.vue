@@ -52,6 +52,8 @@ type WorkspaceViewMode = typeof workspaceViews[number]['mode']
 const LINK_SORT_KEY = 'nesthub.link-sort'
 const FREQUENT_COLLAPSED_KEY = 'nesthub.frequent-collapsed'
 type LinkSortMode = 'default' | 'hot'
+/** 系统分享或 PWA 快捷方式预填到新建链接弹窗的内容。 */
+type LaunchLinkPrefill = { url: string; title: string }
 
 function readStorage(key: string) {
   try {
@@ -140,6 +142,7 @@ const editingCategory = ref<PortalCategory | null>(null)
 const editingLink = ref<PortalLink | null>(null)
 const defaultParentId = ref<string | null>(null)
 const defaultCategoryId = ref<string | null>(null)
+const linkPrefill = ref<LaunchLinkPrefill | null>(null)
 const currentQrLink = ref<PortalLink | null>(null)
 
 const contextMenu = ref<{
@@ -962,15 +965,17 @@ async function removeCategory(category: PortalCategory) {
   }
 }
 
-function openCreateLink(categoryId?: string) {
+function openCreateLink(categoryId?: string, prefill: LaunchLinkPrefill | null = null) {
   editingLink.value = null
   defaultCategoryId.value = categoryId || null
+  linkPrefill.value = prefill
   linkDialogVisible.value = true
 }
 
 function openEditLink(link: PortalLink) {
   editingLink.value = link
   defaultCategoryId.value = null
+  linkPrefill.value = null
   linkDialogVisible.value = true
 }
 
@@ -1232,6 +1237,75 @@ async function handleLoginSuccess() {
     void authStore.loadProfile().catch(() => {})
   }
   await loadPortal(true)
+  const pending = pendingLaunchAdd
+  pendingLaunchAdd = undefined
+  if (pending !== undefined && !portalDisposed) openLaunchAdd(pending)
+}
+
+/** PWA 快捷方式与系统分享（share_target）使用的 query 参数。 */
+const LAUNCH_QUERY_KEYS = ['action', 'share_title', 'share_text', 'share_url'] as const
+/** 未登录时暂存的分享收藏，登录成功后继续打开新建链接弹窗；undefined 表示没有待处理项。 */
+let pendingLaunchAdd: LaunchLinkPrefill | null | undefined
+
+/** 返回文本中第一个有效的 http(s) 链接；分享来源常把链接夹在正文里。 */
+function extractHttpUrl(...values: string[]): string {
+  for (const value of values) {
+    for (const candidate of value.match(/https?:\/\/[^\s<>"'，。；、（）【】]+/gi) || []) {
+      try {
+        const url = new URL(candidate.replace(/[),.;!?]+$/, ''))
+        if (url.protocol === 'http:' || url.protocol === 'https:') return url.href
+      } catch {
+        // 继续尝试下一个候选链接。
+      }
+    }
+  }
+  return ''
+}
+
+/**
+ * 解析启动 query：action=search 打开命令面板；action=add 或分享参数里含 http(s) 链接时打开新建链接弹窗。
+ * 处理完立即用 history.replaceState 清理这些参数（保留 preview 等其它参数），刷新页面不会重复弹出。
+ */
+function consumeLaunchQuery(): { kind: 'search' } | { kind: 'add'; prefill: LaunchLinkPrefill | null } | null {
+  const url = new URL(window.location.href)
+  const params = url.searchParams
+  if (!LAUNCH_QUERY_KEYS.some((key) => params.has(key))) return null
+  const action = params.get('action')
+  const shareTitle = (params.get('share_title') || '').trim()
+  const shareText = (params.get('share_text') || '').trim()
+  const sharedUrl = extractHttpUrl(params.get('share_url') || '', shareText, shareTitle)
+  for (const key of LAUNCH_QUERY_KEYS) params.delete(key)
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  if (action === 'search') return { kind: 'search' }
+  if (sharedUrl) {
+    const textTitle = shareText.replace(/https?:\/\/\S+/gi, '').trim()
+    const title = (shareTitle && !/^https?:\/\//i.test(shareTitle) ? shareTitle : textTitle).slice(0, 120)
+    return { kind: 'add', prefill: { url: sharedUrl, title } }
+  }
+  if (action === 'add') return { kind: 'add', prefill: null }
+  if (shareTitle || shareText) void notifyWarning('分享内容中没有可收藏的 http/https 链接。')
+  return null
+}
+
+function openLaunchAdd(prefill: LaunchLinkPrefill | null) {
+  if (portal.value?.canEdit) {
+    openCreateLink(undefined, prefill)
+    return
+  }
+  if (!authStore.isAuthenticated) {
+    pendingLaunchAdd = prefill
+    void notifyInfo('登录后即可新建链接。')
+    openLoginDialog()
+    return
+  }
+  void notifyWarning('当前视图无法新建链接，请切换到我的视图后重试。')
+}
+
+function handleLaunchQuery() {
+  const launch = consumeLaunchQuery()
+  if (!launch) return
+  if (launch.kind === 'search') openPalette()
+  else openLaunchAdd(launch.prefill)
 }
 
 function setChildContainerRef(categoryId: string, element: unknown) {
@@ -1547,6 +1621,7 @@ onMounted(async () => {
   if (authStore.token && !authStore.user) {
     void authStore.loadProfile().catch(() => {})
   }
+  handleLaunchQuery()
 })
 
 onBeforeUnmount(() => {
@@ -2721,6 +2796,7 @@ onBeforeUnmount(() => {
       :link="editingLink"
       :category-options="categoryOptions"
       :default-category-id="defaultCategoryId"
+      :prefill="linkPrefill"
       :submitting="saving"
       :target-tenant-id="getTargetTenantId()"
       @submit="submitLink"

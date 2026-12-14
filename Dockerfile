@@ -16,6 +16,7 @@ RUN go mod download
 COPY src/NestHub.Server/ ./
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/nesthub-server ./cmd/nesthub
 COPY --from=frontend /source/src/NestHub.Web/dist/ /out/wwwroot/
+RUN go run ./cmd/precompress /out/wwwroot
 COPY extensions/nesthub/ /tmp/ext/
 RUN mkdir -p /out/wwwroot/downloads && cd /tmp/ext && zip -qr /out/wwwroot/downloads/nesthub-extension.zip .
 

@@ -15,6 +15,8 @@ const props = defineProps<{
   submitting?: boolean
   /** 上传图标时归属的租户（超级管理员维护公共链接时使用） */
   targetTenantId?: string
+  /** 新建链接时预填的地址与标题（来自系统分享或 PWA 快捷方式），编辑已有链接时忽略 */
+  prefill?: { url: string; title: string } | null
 }>()
 
 const emit = defineEmits<{
@@ -66,7 +68,7 @@ const selectOptions = computed(() => {
 })
 
 watch(
-  () => [props.modelValue, props.link, props.defaultCategoryId],
+  () => [props.modelValue, props.link, props.defaultCategoryId, props.prefill],
   () => {
     if (!props.modelValue) return
     void ensureFontAwesome().catch(() => {})
@@ -90,8 +92,8 @@ watch(
         }
       : {
           categoryId: props.defaultCategoryId || '',
-          title: '',
-          url: '',
+          title: props.prefill?.title || '',
+          url: props.prefill?.url || '',
           standbyUrl: '',
           description: '',
           tags: '',

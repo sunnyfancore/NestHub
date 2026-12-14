@@ -6,10 +6,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json; charset=utf-8")
 	_ = mime.AddExtensionType(".svg", "image/svg+xml")
 	_ = mime.AddExtensionType(".webp", "image/webp")
 	_ = mime.AddExtensionType(".ico", "image/x-icon")
@@ -74,12 +76,12 @@ func ServeSPA(webRoot string) http.Handler {
 					} else if strings.HasPrefix(cleanPath, "/downloads/") {
 						w.Header().Set("Cache-Control", "no-cache")
 						w.Header().Set("X-Content-Type-Options", "nosniff")
-					} else if cleanPath == "/index.html" {
+					} else if cleanPath == "/index.html" || cleanPath == "/sw.js" || cleanPath == "/manifest.webmanifest" {
 						w.Header().Set("Cache-Control", "no-cache")
 					} else {
 						w.Header().Set("Cache-Control", "public, max-age=3600")
 					}
-					http.ServeFile(w, r, absCand)
+					serveStatic(w, r, absCand)
 					return
 				}
 			}
@@ -96,6 +98,61 @@ func ServeSPA(webRoot string) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, indexPath)
+		serveStatic(w, r, indexPath)
 	})
+}
+
+// serveStatic negotiates a prebuilt representation before dynamic compression.
+func serveStatic(w http.ResponseWriter, r *http.Request, name string) {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".html", ".js", ".css", ".svg", ".json", ".webmanifest":
+	default:
+		http.ServeFile(w, r, name)
+		return
+	}
+	appendVary(w.Header(), "Accept-Encoding")
+	accepted := map[string]bool{}
+	for _, item := range strings.Split(strings.ToLower(strings.Join(r.Header.Values("Accept-Encoding"), ",")), ",") {
+		token, param, _ := strings.Cut(item, ";")
+		allowed := true
+		if key, value, ok := strings.Cut(param, "="); ok && strings.TrimSpace(key) == "q" {
+			q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			allowed = err == nil && q > 0 && q <= 1
+		}
+		accepted[strings.TrimSpace(token)] = allowed
+	}
+	preferred := ""
+	for _, v := range []struct{ coding, suffix string }{{"br", ".br"}, {"gzip", ".gz"}} {
+		allowed, explicit := accepted[v.coding]
+		if !allowed && (explicit || !accepted["*"]) {
+			continue
+		}
+		if preferred == "" {
+			preferred = v.coding
+		}
+		f, err := os.Open(name + v.suffix)
+		if err != nil {
+			continue
+		}
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			f.Close()
+			continue
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", mime.TypeByExtension(ext))
+		w.Header().Set("Content-Encoding", v.coding)
+		http.ServeContent(w, r, name, info.ModTime(), f)
+		return
+	}
+	// The middleware matches substrings, so enforce explicit q=0 exclusions on fallback.
+	if cw, ok := w.(*compressResponseWriter); ok {
+		if preferred == "" {
+			w = cw.ResponseWriter
+		} else {
+			cw.encoding = preferred
+		}
+	}
+	http.ServeFile(w, r, name)
 }

@@ -1297,3 +1297,54 @@ func TestScheduledBackup(t *testing.T) {
 	}
 	check(true)
 }
+
+func TestServeSPAPrecompressed(t *testing.T) {
+	root := t.TempDir()
+	for name, data := range map[string]string{
+		"index.html": "home", "index.html.br": "home-br",
+		"sw.js": "worker", "sw.js.br": "worker-br", "sw.js.gz": "worker-gz",
+		"manifest.webmanifest": "{}", "manifest.webmanifest.gz": "manifest-gz",
+		"plain.css": "body{}",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := httpapi.CompressionMiddleware(httpapi.ServeSPA(root))
+	for _, tc := range []struct{ path, accept, coding, typ, body string }{
+		{"/sw.js", "gzip, br", "br", "application/javascript", "worker-br"},
+		{"/sw.js", "gzip", "gzip", "application/javascript", "worker-gz"},
+		{"/sw.js", "br;q=0, gzip", "gzip", "application/javascript", "worker-gz"},
+		{"/sw.js", "br;q=0", "", "application/javascript", "worker"},
+		{"/manifest.webmanifest", "br, gzip", "gzip", "application/manifest+json", "manifest-gz"},
+		{"/manifest.webmanifest", "", "", "application/manifest+json", "{}"},
+		{"/dashboard", "br", "br", "text/html", "home-br"},
+	} {
+		t.Run(tc.path+" "+tc.accept, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tc.path, nil)
+			req.Header.Set("Accept-Encoding", tc.accept)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			hdr := rec.Header()
+			if rec.Code != 200 || hdr.Get("Content-Type") != tc.typ+"; charset=utf-8" || hdr.Get("Content-Encoding") != tc.coding || hdr.Get("Vary") != "Accept-Encoding" || hdr.Get("Cache-Control") != "no-cache" || rec.Body.String() != tc.body {
+				t.Fatalf("status %d headers %v body %q", rec.Code, hdr, rec.Body.String())
+			}
+		})
+	}
+	req := httptest.NewRequest("GET", "/plain.css", nil)
+	req.Header.Set("Accept-Encoding", "br;q=0, gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatal(rec.Header())
+	}
+	gz, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	body, err := io.ReadAll(gz)
+	if err != nil || string(body) != "body{}" {
+		t.Fatalf("dynamic gzip: %q, %v", body, err)
+	}
+}
