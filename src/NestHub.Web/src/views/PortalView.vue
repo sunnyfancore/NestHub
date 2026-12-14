@@ -1746,6 +1746,14 @@ onBeforeUnmount(() => {
       <div class="portal-sidebar__footer">
         <div class="portal-sidebar__footer-grid">
           <button
+            type="button"
+            class="portal-sidebar__footer-btn portal-sidebar__footer-btn--full"
+            @click="mobileSidebarOpen = false; openPalette()"
+          >
+            <UiIcon name="search" :size="14" />
+            <span>快速搜索 / 命令</span>
+          </button>
+          <button
             v-if="authStore.isAuthenticated"
             type="button"
             class="portal-sidebar__footer-btn portal-sidebar__footer-btn--full"
@@ -2455,6 +2463,13 @@ onBeforeUnmount(() => {
                   </div>
 
                   <span v-if="link.isPinned" class="portal-card__pin" title="置顶" aria-hidden="true"></span>
+                  <span
+                    v-if="link.checkStatus === 3"
+                    class="portal-card__dead"
+                    title="链接可能已失效"
+                    role="img"
+                    aria-label="链接可能已失效"
+                  ></span>
                   <span class="portal-card__arrow" aria-hidden="true">
                     <UiIcon name="external" :size="13" />
                   </span>
@@ -2707,6 +2722,7 @@ onBeforeUnmount(() => {
       :category-options="categoryOptions"
       :default-category-id="defaultCategoryId"
       :submitting="saving"
+      :target-tenant-id="getTargetTenantId()"
       @submit="submitLink"
     />
 

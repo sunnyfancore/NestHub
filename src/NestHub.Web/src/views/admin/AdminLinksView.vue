@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { Copy, Import, Pencil, Pin, Plus, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
-import { UiAlert, UiBadge, UiButton, UiEmpty, UiInput, UiPagination, UiSelect, UiSpinner } from '@/components/ui'
+import { Activity, Copy, FolderInput, Import, Layers, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Tag, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { UiAlert, UiBadge, UiButton, UiCheckbox, UiDialog, UiEmpty, UiInput, UiPagination, UiSelect, UiSpinner } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getAdminCategories, getAdminLinks } from '@/api/admin'
+import { batchLinks, getAdminCategories, getAdminLinks, getDuplicateLinks, mergeDuplicateLinks, runLinkHealthCheck } from '@/api/admin'
 import { createLink, deleteLink, updateLink } from '@/api/links'
 import PortalLinkDialog from '@/components/portal/PortalLinkDialog.vue'
 import type {
   AdminCategoryItem,
   AdminLinkItem,
+  DuplicateGroup,
+  LinkBatchAction,
   PortalCategoryOption,
   PortalLink,
   SavePortalLinkRequest,
@@ -42,14 +44,39 @@ const categoryOptions = computed<PortalCategoryOption[]>(() =>
 
 const filterOptions = computed(() => categoryOptions.value.map(({ id, name }) => ({ value: id, label: name })))
 const pinnedOnly = ref(false)
-const hasFilters = computed(() => !!keyword.value || !!categoryId.value || pinnedOnly.value)
-const filteredLinks = computed(() => pinnedOnly.value ? allLinks.value.filter(link => link.isPinned) : allLinks.value)
+const abnormalOnly = ref(false)
+const hasFilters = computed(() => !!keyword.value || !!categoryId.value || pinnedOnly.value || abnormalOnly.value)
+const filteredLinks = computed(() => allLinks.value.filter(link =>
+  (!pinnedOnly.value || link.isPinned) && (!abnormalOnly.value || isAbnormal(link))))
 const total = computed(() => filteredLinks.value.length)
 
 const pagedLinks = computed(() => {
   const start = (page.value - 1) * pageSize.value
   return filteredLinks.value.slice(start, start + pageSize.value)
 })
+
+type BadgeVariant = 'default' | 'accent' | 'success' | 'warning' | 'danger' | 'outline'
+const HEALTH_META: Record<number, { label: string; variant: BadgeVariant }> = {
+  1: { label: '正常', variant: 'success' },
+  2: { label: '跳转', variant: 'accent' },
+  3: { label: '失效', variant: 'danger' },
+  4: { label: '内网/超时', variant: 'warning' },
+}
+
+/** 失效或内网/超时视为异常链接。 */
+function isAbnormal(link: AdminLinkItem) {
+  return link.checkStatus === 3 || link.checkStatus === 4
+}
+
+function healthOf(link: AdminLinkItem) {
+  return HEALTH_META[link.checkStatus ?? 0]
+}
+
+function healthTitle(link: AdminLinkItem) {
+  const meta = healthOf(link)
+  if (!meta) return ''
+  return link.lastCheckedAt ? `${meta.label} · 检测于 ${new Date(link.lastCheckedAt).toLocaleString()}` : meta.label
+}
 
 const categoriesError = ref('')
 const linksError = ref('')
@@ -102,6 +129,8 @@ async function loadLinks() {
     if (requestId !== linksRequestId) return
     allLinks.value = result
     page.value = 1
+    const alive = new Set(result.map(link => link.id))
+    selectedIds.value = new Set([...selectedIds.value].filter(id => alive.has(id)))
   } catch (error: any) {
     if (requestId === linksRequestId) linksError.value = error?.response?.data?.message || '链接读取失败，请重新加载。'
   } finally {
@@ -114,10 +143,185 @@ function togglePinned() {
   page.value = 1
 }
 
+function toggleAbnormal() {
+  abnormalOnly.value = !abnormalOnly.value
+  page.value = 1
+}
+
+// ── 健康巡检 ──
+const checking = ref(false)
+async function runHealthCheck(ids?: string[]) {
+  if (checking.value) return
+  const tenantId = targetTenantId.value
+  checking.value = true
+  try {
+    const result = await runLinkHealthCheck(tenantId, ids)
+    if (tenantId !== targetTenantId.value) return
+    const summary = `巡检完成：共 ${result.checked} 条，正常 ${result.ok}，跳转 ${result.redirect}，失效 ${result.broken}，内网/超时 ${result.intranet}。`
+    if (result.broken > 0) toast.warning(summary)
+    else toast.success(summary)
+    await loadLinks()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '链接巡检失败。')
+  } finally {
+    checking.value = false
+  }
+}
+
+// ── 多选与批量操作 ──
+const selectedIds = ref(new Set<string>())
+const selectedCount = computed(() => selectedIds.value.size)
+const pageAllSelected = computed(() => pagedLinks.value.length > 0 && pagedLinks.value.every(link => selectedIds.value.has(link.id)))
+const batchBusy = ref(false)
+
+function setSelected(id: string, checked: boolean) {
+  const next = new Set(selectedIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  selectedIds.value = next
+}
+
+function togglePageSelection(checked: boolean) {
+  const next = new Set(selectedIds.value)
+  for (const link of pagedLinks.value) {
+    if (checked) next.add(link.id)
+    else next.delete(link.id)
+  }
+  selectedIds.value = next
+}
+
+function selectAllFiltered() {
+  selectedIds.value = new Set(filteredLinks.value.map(link => link.id))
+}
+
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+
+const ACTION_LABEL: Record<LinkBatchAction, string> = {
+  move: '移动', pin: '置顶', unpin: '取消置顶', delete: '删除', addTag: '添加标签', removeTag: '移除标签',
+}
+
+/** 执行批量操作，成功后刷新列表并清空选择。 */
+async function applyBatch(action: LinkBatchAction, extra: { categoryId?: string; tag?: string } = {}) {
+  const ids = [...selectedIds.value]
+  if (!ids.length || batchBusy.value) return false
+  const tenantId = targetTenantId.value
+  batchBusy.value = true
+  try {
+    const { affected } = await batchLinks({ ids, action, ...extra }, tenantId)
+    if (tenantId !== targetTenantId.value) return false
+    toast.success(`已${ACTION_LABEL[action]} ${affected} 条链接。`)
+    clearSelection()
+    await loadLinks()
+    return true
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || `批量${ACTION_LABEL[action]}失败。`)
+    return false
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+async function batchDelete() {
+  const confirmed = await confirmDialog({
+    title: '批量删除链接', message: `确认删除选中的 ${selectedCount.value} 条链接吗？此操作不可撤销。`, confirmText: '删除', variant: 'danger',
+  })
+  if (confirmed) await applyBatch('delete')
+}
+
+const batchDialog = ref<{ open: boolean; mode: 'move' | 'tag'; categoryId: string; tag: string; tagAction: string }>({
+  open: false, mode: 'move', categoryId: '', tag: '', tagAction: 'addTag',
+})
+const tagActionOptions = [
+  { value: 'addTag', label: '添加标签' },
+  { value: 'removeTag', label: '移除标签' },
+]
+
+function openBatchDialog(mode: 'move' | 'tag') {
+  batchDialog.value = { open: true, mode, categoryId: '', tag: '', tagAction: 'addTag' }
+}
+
+async function submitBatchDialog() {
+  const state = batchDialog.value
+  let done = false
+  if (state.mode === 'move') {
+    if (!state.categoryId) {
+      toast.warning('请选择目标分类。')
+      return
+    }
+    done = await applyBatch('move', { categoryId: state.categoryId })
+  } else {
+    const tag = state.tag.trim()
+    if (!tag) {
+      toast.warning('请输入标签。')
+      return
+    }
+    done = await applyBatch(state.tagAction === 'removeTag' ? 'removeTag' : 'addTag', { tag })
+  }
+  if (done) batchDialog.value.open = false
+}
+
+// ── 重复链接检测 ──
+const duplicateVisible = ref(false)
+const duplicateLoading = ref(false)
+const duplicateGroups = ref<DuplicateGroup[]>([])
+const keepChoice = ref<Record<string, string>>({})
+const mergingKey = ref('')
+
+/** 默认保留置顶、点击数更高、更早创建（排在前面）的链接。 */
+function defaultKeepId(group: DuplicateGroup) {
+  return [...group.links].sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.clickCount - a.clickCount)[0]?.id || ''
+}
+
+async function openDuplicates() {
+  duplicateVisible.value = true
+  duplicateLoading.value = true
+  duplicateGroups.value = []
+  const tenantId = targetTenantId.value
+  try {
+    const groups = (await getDuplicateLinks(tenantId)).filter(group => group.links.length > 1)
+    if (tenantId !== targetTenantId.value) return
+    duplicateGroups.value = groups
+    keepChoice.value = Object.fromEntries(groups.map(group => [group.normalizedUrl, defaultKeepId(group)]))
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '重复链接检测失败。')
+  } finally {
+    duplicateLoading.value = false
+  }
+}
+
+async function mergeGroups(groups: DuplicateGroup[]) {
+  if (mergingKey.value || !groups.length) return
+  const tenantId = targetTenantId.value
+  mergingKey.value = groups.length === 1 ? groups[0].normalizedUrl : '*'
+  let removed = 0
+  const merged = new Set<string>()
+  try {
+    for (const group of groups) {
+      const keepId = keepChoice.value[group.normalizedUrl] || defaultKeepId(group)
+      const removeIds = group.links.map(link => link.id).filter(id => id !== keepId)
+      if (!keepId || !removeIds.length) continue
+      const result = await mergeDuplicateLinks(keepId, removeIds, tenantId)
+      if (tenantId !== targetTenantId.value) return
+      removed += result.removed
+      merged.add(group.normalizedUrl)
+    }
+    toast.success(`已合并 ${merged.size} 组，移除 ${removed} 条重复链接。`)
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '合并重复链接失败。')
+  } finally {
+    duplicateGroups.value = duplicateGroups.value.filter(group => !merged.has(group.normalizedUrl))
+    mergingKey.value = ''
+    if (merged.size) await loadLinks()
+  }
+}
+
 function resetFilters() {
   keyword.value = ''
   categoryId.value = ''
   pinnedOnly.value = false
+  abnormalOnly.value = false
   page.value = 1
   return loadLinks()
 }
@@ -147,8 +351,8 @@ function openEdit(item: AdminLinkItem) {
     isPinned: item.isPinned,
     sortOrder: item.sortOrder,
     clickCount: item.clickCount,
-    checkStatus: 0,
-    lastCheckedAt: null,
+    checkStatus: item.checkStatus ?? 0,
+    lastCheckedAt: item.lastCheckedAt ?? null,
     lastVisitedAt: null,
   }
   dialogVisible.value = true
@@ -194,6 +398,9 @@ async function remove(item: AdminLinkItem) {
 
 watch(() => route.path, async () => {
   dialogVisible.value = false
+  duplicateVisible.value = false
+  batchDialog.value.open = false
+  clearSelection()
   categoriesReady.value = false
   categories.value = []
   allLinks.value = []
@@ -215,6 +422,8 @@ onMounted(async () => {
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <UiButton variant="primary" class="col-span-2 h-10 sm:h-9" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
         <UiButton class="h-10 sm:h-9" @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
+        <UiButton class="h-10 sm:h-9" :loading="checking" :disabled="loading" @click="runHealthCheck()"><Activity v-if="!checking" class="size-4" />{{ checking ? '巡检中…' : '立即巡检' }}</UiButton>
+        <UiButton class="h-10 sm:h-9" @click="openDuplicates"><Layers class="size-4" />重复检测</UiButton>
         <UiButton class="h-10 sm:h-9" :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
@@ -230,9 +439,30 @@ onMounted(async () => {
           <template #prefix><Search class="size-4" /></template>
         </UiInput>
         <UiSelect v-model="categoryId" clearable :options="filterOptions" :disabled="!categoriesReady" placeholder="筛选分类" class="sm:w-52 [&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9" @change="loadLinks" />
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <UiButton size="sm" class="h-10 flex-1 rounded-full sm:h-8 sm:flex-none" :variant="pinnedOnly ? 'primary' : 'outline'" :aria-pressed="pinnedOnly" @click="togglePinned"><Pin class="size-3.5" />仅看置顶</UiButton>
+          <UiButton size="sm" class="h-10 flex-1 rounded-full sm:h-8 sm:flex-none" :variant="abnormalOnly ? 'primary' : 'outline'" :aria-pressed="abnormalOnly" title="仅看失效或内网/超时的链接" @click="toggleAbnormal"><TriangleAlert class="size-3.5" />仅看异常</UiButton>
           <UiButton v-if="hasFilters" size="sm" variant="ghost" class="h-10 flex-1 sm:h-8 sm:flex-none" @click="resetFilters">重置筛选</UiButton>
+        </div>
+      </div>
+      <div
+        v-if="selectedCount"
+        class="flex flex-col gap-2 border-b border-[var(--ui-border)] bg-[var(--ui-accent-soft)]/60 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:px-4"
+        role="toolbar"
+        aria-label="批量操作"
+      >
+        <div class="flex min-w-0 items-center gap-2 text-sm">
+          <span class="font-medium tabular-nums">已选 {{ selectedCount }} 条</span>
+          <button v-if="selectedCount < total" type="button" class="text-[var(--ui-accent)] hover:underline" @click="selectAllFiltered">选择全部 {{ total }} 条</button>
+          <button type="button" class="ml-auto inline-flex items-center gap-1 text-[var(--ui-text-muted)] hover:text-[var(--ui-text)] sm:ml-0" @click="clearSelection"><X class="size-3.5" />取消选择</button>
+        </div>
+        <div class="grid grid-cols-3 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy || !categoriesReady" @click="openBatchDialog('move')"><FolderInput class="size-3.5" />移动</UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy" @click="applyBatch('pin')"><Pin class="size-3.5" />置顶</UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy" @click="applyBatch('unpin')"><PinOff class="size-3.5" />取消置顶</UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy" @click="openBatchDialog('tag')"><Tag class="size-3.5" />标签</UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy || checking" @click="runHealthCheck([...selectedIds])"><Activity class="size-3.5" />巡检</UiButton>
+          <UiButton size="sm" variant="danger-outline" class="h-9 sm:h-8" :disabled="batchBusy" @click="batchDelete"><Trash2 class="size-3.5" />删除</UiButton>
         </div>
       </div>
       <div class="relative min-h-24">
@@ -241,6 +471,9 @@ onMounted(async () => {
           <table class="w-full text-left text-sm whitespace-nowrap tabular-nums">
             <thead class="sticky top-0 z-10 bg-[var(--ui-subtle)]/70 text-xs text-[var(--ui-text-muted)] backdrop-blur-md [&_th]:px-4 [&_th]:py-3 [&_th]:font-medium">
               <tr>
+                <th scope="col" class="w-10 !pr-0">
+                  <UiCheckbox :model-value="pageAllSelected" @update:model-value="togglePageSelection"><span class="sr-only">全选本页</span></UiCheckbox>
+                </th>
                 <th scope="col">标题</th>
                 <th scope="col">分类</th>
                 <th scope="col">主链接</th>
@@ -251,11 +484,15 @@ onMounted(async () => {
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--ui-border)] [&_td]:px-4 [&_td]:py-3">
-              <tr v-for="row in pagedLinks" :key="row.id" class="transition-colors hover:bg-[var(--ui-hover)]">
-                <td class="max-w-60">
+              <tr v-for="row in pagedLinks" :key="row.id" class="transition-colors hover:bg-[var(--ui-hover)]" :class="{ 'bg-[var(--ui-accent-soft)]/40': selectedIds.has(row.id) }">
+                <td class="w-10 !pr-0">
+                  <UiCheckbox :model-value="selectedIds.has(row.id)" @update:model-value="setSelected(row.id, $event)"><span class="sr-only">选择 {{ row.title }}</span></UiCheckbox>
+                </td>
+                <td class="max-w-72">
                   <div class="flex items-center gap-2">
                     <span class="truncate font-medium" :title="row.title">{{ row.title }}</span>
                     <UiBadge v-if="row.isPinned" variant="warning">置顶</UiBadge>
+                    <UiBadge v-if="healthOf(row)" :variant="healthOf(row)!.variant" :title="healthTitle(row)">{{ healthOf(row)!.label }}</UiBadge>
                   </div>
                 </td>
                 <td class="max-w-44"><UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge></td>
@@ -275,12 +512,18 @@ onMounted(async () => {
           </table>
         </div>
 
+        <div v-if="pagedLinks.length" class="flex items-center justify-between px-3 pt-3 md:hidden">
+          <UiCheckbox :model-value="pageAllSelected" label="全选本页" @update:model-value="togglePageSelection" />
+          <span class="text-xs text-[var(--ui-text-subtle)]">本页 {{ pagedLinks.length }} 条</span>
+        </div>
         <div v-if="pagedLinks.length" class="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 md:hidden">
-          <article v-for="row in pagedLinks" :key="row.id" class="min-w-0 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm tabular-nums">
+          <article v-for="row in pagedLinks" :key="row.id" class="min-w-0 rounded-xl border bg-[var(--ui-surface)] text-sm tabular-nums" :class="selectedIds.has(row.id) ? 'border-[var(--ui-accent)]' : 'border-[var(--ui-border)]'">
             <div class="min-w-0 space-y-2 p-3">
-              <div class="flex min-w-0 items-start gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <UiCheckbox class="shrink-0 p-1 -m-1" :model-value="selectedIds.has(row.id)" @update:model-value="setSelected(row.id, $event)"><span class="sr-only">选择 {{ row.title }}</span></UiCheckbox>
                 <span class="min-w-0 flex-1 truncate font-medium" :title="row.title">{{ row.title }}</span>
                 <UiBadge v-if="row.isPinned" variant="warning" class="shrink-0">置顶</UiBadge>
+                <UiBadge v-if="healthOf(row)" :variant="healthOf(row)!.variant" class="shrink-0" :title="healthTitle(row)">{{ healthOf(row)!.label }}</UiBadge>
               </div>
               <a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[13px] text-[var(--ui-accent)] hover:underline">{{ row.url }}</a>
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--ui-text-muted)]">
@@ -314,7 +557,105 @@ onMounted(async () => {
       :link="editingLink"
       :category-options="categoryOptions"
       :submitting="saving"
+      :target-tenant-id="targetTenantId"
       @submit="submit"
     />
+
+    <UiDialog
+      :open="batchDialog.open"
+      :title="batchDialog.mode === 'move' ? `移动 ${selectedCount} 条链接` : `批量编辑 ${selectedCount} 条链接的标签`"
+      :prevent-close="batchBusy"
+      @update:open="batchDialog.open = $event"
+    >
+      <form class="space-y-4" @submit.prevent="submitBatchDialog">
+        <div v-if="batchDialog.mode === 'move'" class="space-y-1.5">
+          <label class="block text-[13px] font-medium">目标分类</label>
+          <UiSelect v-model="batchDialog.categoryId" :options="filterOptions" :disabled="batchBusy" placeholder="请选择分类" />
+        </div>
+        <template v-else>
+          <div class="space-y-1.5">
+            <label class="block text-[13px] font-medium">操作</label>
+            <UiSelect v-model="batchDialog.tagAction" :options="tagActionOptions" :disabled="batchBusy" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="batch-tag" class="block text-[13px] font-medium">标签</label>
+            <UiInput id="batch-tag" v-model="batchDialog.tag" :maxlength="32" :disabled="batchBusy" placeholder="例如：常用" />
+          </div>
+        </template>
+      </form>
+      <template #footer>
+        <UiButton :disabled="batchBusy" @click="batchDialog.open = false">取消</UiButton>
+        <UiButton variant="primary" :loading="batchBusy" @click="submitBatchDialog">确定</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="duplicateVisible"
+      title="重复链接检测"
+      description="按规范化地址分组。选择每组要保留的链接，合并时会把其余链接的点击数与标签并入保留项后删除。"
+      max-width="720px"
+      :prevent-close="!!mergingKey"
+      @update:open="duplicateVisible = $event"
+    >
+      <div class="relative min-h-32 space-y-3">
+        <UiSpinner v-if="duplicateLoading" overlay label="检测中" />
+        <UiEmpty v-if="!duplicateLoading && !duplicateGroups.length" title="没有发现重复链接" description="当前所有链接地址均唯一。" />
+        <section
+          v-for="group in duplicateGroups"
+          :key="group.normalizedUrl"
+          class="min-w-0 rounded-xl border border-[var(--ui-border)]"
+        >
+          <header class="flex min-w-0 items-center gap-2 border-b border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2">
+            <code class="min-w-0 flex-1 truncate text-xs" :title="group.normalizedUrl">{{ group.normalizedUrl }}</code>
+            <UiBadge class="shrink-0">{{ group.links.length }} 条</UiBadge>
+            <UiButton
+              size="sm"
+              variant="primary"
+              class="h-8 shrink-0"
+              :loading="mergingKey === group.normalizedUrl"
+              :disabled="!!mergingKey && mergingKey !== group.normalizedUrl"
+              @click="mergeGroups([group])"
+            >合并</UiButton>
+          </header>
+          <ul class="divide-y divide-[var(--ui-border)]">
+            <li v-for="link in group.links" :key="link.id">
+              <label class="flex min-w-0 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-[var(--ui-hover)]">
+                <input
+                  v-model="keepChoice[group.normalizedUrl]"
+                  type="radio"
+                  class="size-4 shrink-0 accent-[var(--ui-accent)]"
+                  :name="'keep-' + group.normalizedUrl"
+                  :value="link.id"
+                  :disabled="!!mergingKey"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="truncate font-medium" :title="link.title">{{ link.title }}</span>
+                    <UiBadge v-if="keepChoice[group.normalizedUrl] === link.id" variant="success" class="shrink-0">保留</UiBadge>
+                    <UiBadge v-if="link.isPinned" variant="warning" class="shrink-0">置顶</UiBadge>
+                  </div>
+                  <div class="flex min-w-0 flex-wrap gap-x-3 text-xs text-[var(--ui-text-muted)]">
+                    <span class="max-w-full truncate">{{ link.categoryName || '未分类' }}</span>
+                    <span class="tabular-nums">点击 {{ link.clickCount }}</span>
+                    <span v-if="link.tags" class="max-w-full truncate">标签 {{ link.tags }}</span>
+                  </div>
+                  <span class="block truncate text-xs text-[var(--ui-text-subtle)]" :title="link.url">{{ link.url }}</span>
+                </div>
+              </label>
+            </li>
+          </ul>
+        </section>
+      </div>
+      <template #footer>
+        <UiButton :disabled="!!mergingKey" @click="duplicateVisible = false">关闭</UiButton>
+        <UiButton
+          v-if="duplicateGroups.length > 1"
+          variant="primary"
+          :loading="mergingKey === '*'"
+          :disabled="!!mergingKey"
+          @click="mergeGroups(duplicateGroups)"
+        >全部合并（{{ duplicateGroups.length }} 组）</UiButton>
+      </template>
+    </UiDialog>
   </div>
 </template>

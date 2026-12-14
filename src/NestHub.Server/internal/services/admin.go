@@ -31,20 +31,22 @@ type AdminCategoryItemDTO struct {
 }
 
 type AdminLinkItemDTO struct {
-	ID           string    `json:"id"`
-	CategoryID   string    `json:"categoryId"`
-	CategoryName string    `json:"categoryName"`
-	Title        string    `json:"title"`
-	Url          string    `json:"url"`
-	StandbyUrl   *string   `json:"standbyUrl"`
-	Description  *string   `json:"description"`
-	Tags         *string   `json:"tags"`
-	IconUrl      *string   `json:"iconUrl"`
-	FontIcon     *string   `json:"fontIcon"`
-	IsPinned     bool      `json:"isPinned"`
-	SortOrder    int       `json:"sortOrder"`
-	ClickCount   int       `json:"clickCount"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	CheckStatus   int        `json:"checkStatus"`
+	LastCheckedAt *time.Time `json:"lastCheckedAt"`
+	ID            string     `json:"id"`
+	CategoryID    string     `json:"categoryId"`
+	CategoryName  string     `json:"categoryName"`
+	Title         string     `json:"title"`
+	Url           string     `json:"url"`
+	StandbyUrl    *string    `json:"standbyUrl"`
+	Description   *string    `json:"description"`
+	Tags          *string    `json:"tags"`
+	IconUrl       *string    `json:"iconUrl"`
+	FontIcon      *string    `json:"fontIcon"`
+	IsPinned      bool       `json:"isPinned"`
+	SortOrder     int        `json:"sortOrder"`
+	ClickCount    int        `json:"clickCount"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 type AdminThemeOptionDTO struct {
@@ -226,20 +228,22 @@ func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, k
 			catName = folderNames[catID]
 		}
 		out = append(out, AdminLinkItemDTO{
-			ID:           b.ID,
-			CategoryID:   catID,
-			CategoryName: catName,
-			Title:        b.Title,
-			Url:          b.Url,
-			StandbyUrl:   b.StandbyUrl,
-			Description:  b.Description,
-			Tags:         b.Tags,
-			IconUrl:      b.IconUrl,
-			FontIcon:     b.FontIcon,
-			IsPinned:     b.IsPinned,
-			SortOrder:    b.SortOrder,
-			ClickCount:   b.ClickCount,
-			UpdatedAt:    b.UpdatedAt,
+			ID:            b.ID,
+			CategoryID:    catID,
+			CategoryName:  catName,
+			Title:         b.Title,
+			Url:           b.Url,
+			StandbyUrl:    b.StandbyUrl,
+			Description:   b.Description,
+			Tags:          b.Tags,
+			IconUrl:       b.IconUrl,
+			FontIcon:      b.FontIcon,
+			IsPinned:      b.IsPinned,
+			SortOrder:     b.SortOrder,
+			ClickCount:    b.ClickCount,
+			CheckStatus:   b.CheckStatus,
+			LastCheckedAt: b.LastCheckedAt,
+			UpdatedAt:     b.UpdatedAt,
 		})
 	}
 	return out, nil
@@ -320,7 +324,7 @@ var (
 	reHtmlTags = regexp.MustCompile(`<.*?>`)
 )
 
-func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *string, r io.Reader, tc *models.TenantContext) (*BookmarkImportResultDTO, error) {
+func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *string, r io.Reader, tc *models.TenantContext, skipDuplicates bool) (*BookmarkImportResultDTO, error) {
 	var rootParentID *string
 	if categoryID != nil && strings.TrimSpace(*categoryID) != "" {
 		cid, ok := NormalizeUUID(*categoryID)
@@ -355,6 +359,15 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 	var foldersToInsert []models.Folder
 	var linksToInsert []models.Bookmark
 	seenURLs := make(map[string]struct{})
+	if skipDuplicates {
+		bookmarks, err := loadTenantBookmarks(ctx, s.store, tc.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bookmarks {
+			seenURLs[normalizedURL(b.Url)] = struct{}{}
+		}
+	}
 	sortOrder := 0
 	total, imported, failed := 0, 0, 0
 
@@ -414,7 +427,11 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 				failed++
 				continue
 			}
-			if _, dup := seenURLs[linkURL]; dup {
+			key := linkURL
+			if skipDuplicates {
+				key = normalizedURL(linkURL)
+			}
+			if _, dup := seenURLs[key]; dup {
 				failed++
 				continue
 			}
@@ -444,7 +461,7 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 				CreatedAt: now,
 				UpdatedAt: now,
 			})
-			seenURLs[linkURL] = struct{}{}
+			seenURLs[key] = struct{}{}
 			imported++
 		}
 	}
@@ -587,7 +604,7 @@ func (s *AdminService) GetProfile(ctx context.Context, tc *models.TenantContext)
 		dn = name
 	}
 	return &ProfileResponse{
-		IsSuperAdmin: db.ScanBool(isSuperRaw),
+		IsSuperAdmin: !tc.IsAPIKey && db.ScanBool(isSuperRaw),
 		User: ProfileUserDTO{
 			ID:          tc.UserID,
 			Email:       email.String,

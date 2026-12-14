@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 type Server struct {
 	cfg           *config.Config
+	keys          *services.APIKeys
 	store         *db.Store
 	jwtSvc        *security.JWTService
 	portalCache   *cache.PortalCache
@@ -55,6 +57,7 @@ func NewServer(
 	return &Server{
 		cfg:           cfg,
 		store:         store,
+		keys:          &services.APIKeys{Store: store},
 		jwtSvc:        jwtSvc,
 		portalCache:   portalCache,
 		sessionCache:  sessionCache,
@@ -70,7 +73,7 @@ func NewServer(
 		superAdminSvc: services.NewSuperAdminService(store, portalCache, sessionCache),
 		shareSvc:      services.NewShareService(store),
 		transitionSvc: services.NewTransitionService(store),
-		iconSvc:       services.NewSiteIconService(),
+		iconSvc:       services.NewSiteIconService(filepath.Join(cfg.Updates.DataPath, "cache", "icons")),
 		updateSvc:     services.NewSystemUpdateService(cfg, shutdownFn, nil),
 		uploadDir:     uploadDir,
 	}
@@ -87,7 +90,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(CORSMiddleware(s.cfg.Cors.AllowedOrigins))
 	r.Use(ShareHeadersMiddleware)
 	r.Use(CompressionMiddleware)
-	r.Use(AuthMiddleware(s.jwtSvc, s.sessionCache))
+	r.Use(AuthMiddleware(s.jwtSvc, s.sessionCache, s.keys))
 
 	authLoginLimiter := NewFixedWindowLimiter(10, time.Minute)
 	authResetLimiter := NewFixedWindowLimiter(5, time.Minute)
@@ -142,6 +145,16 @@ func (s *Server) Router() http.Handler {
 	// Authenticated APIs
 	r.Group(func(r chi.Router) {
 		r.Use(RequireAuth)
+
+		r.Get("/api/api-keys", s.handleKeys)
+		r.Post("/api/api-keys", s.handleKeys)
+		r.Delete("/api/api-keys/{id}", s.handleKeys)
+		r.With(NewFixedWindowLimiter(30, time.Minute).Middleware).Post("/api/links/fetch-meta", s.handleMeta)
+		r.Post("/api/links/upload-icon", s.handleIconUpload)
+		r.Post("/api/admin/links/health-check", s.handleCheck)
+		r.Post("/api/admin/links/batch", s.handleBatch)
+		r.Get("/api/admin/links/duplicates", s.handleDuplicates)
+		r.Post("/api/admin/links/duplicates/merge", s.handleMerge)
 
 		// Profile, AppInfo, Dashboard
 		r.Get("/api/profile", s.handleProfile)
@@ -588,7 +601,7 @@ func (s *Server) handleAdminImport(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.FormValue("categoryId")); raw != "" {
 		catID = &raw
 	}
-	res, err := s.adminSvc.ImportBookmarksHTML(r.Context(), catID, file, resolveTargetTenant(r))
+	res, err := s.adminSvc.ImportBookmarksHTML(r.Context(), catID, file, resolveTargetTenant(r), strings.EqualFold(r.FormValue("skipDuplicates"), "true"))
 	if err != nil {
 		writeError(w, err)
 		return

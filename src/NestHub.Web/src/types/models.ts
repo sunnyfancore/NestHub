@@ -165,6 +165,54 @@ export interface AdminLinkItem {
   sortOrder: number
   clickCount: number
   updatedAt: string
+  /** 健康状态：0 未检 / 1 正常 / 2 跳转 / 3 失效 / 4 内网或超时 */
+  checkStatus?: number
+  lastCheckedAt?: string | null
+}
+
+export interface LinkMetaResult {
+  title: string
+  description: string
+  icons: string[]
+}
+
+export interface LinkHealthCheckResult {
+  checked: number
+  ok: number
+  redirect: number
+  broken: number
+  intranet: number
+}
+
+export type LinkBatchAction = 'move' | 'pin' | 'unpin' | 'delete' | 'addTag' | 'removeTag'
+
+export interface LinkBatchRequest {
+  ids: string[]
+  action: LinkBatchAction
+  categoryId?: string
+  tag?: string
+}
+
+export interface DuplicateGroup {
+  normalizedUrl: string
+  links: AdminLinkItem[]
+}
+
+export type ApiKeyScope = 'read' | 'write'
+
+export interface ApiKeyItem {
+  id: string
+  name: string
+  keyPrefix: string
+  scopes: ApiKeyScope | string
+  expiresAt?: string | null
+  lastUsedAt?: string | null
+  createdAt: string
+}
+
+export interface CreatedApiKey extends ApiKeyItem {
+  /** 完整密钥，仅在创建时返回一次 */
+  plainKey: string
 }
 
 export interface AdminThemeOption {

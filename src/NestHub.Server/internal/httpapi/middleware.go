@@ -19,6 +19,7 @@ import (
 	"nesthub/internal/cache"
 	"nesthub/internal/models"
 	"nesthub/internal/security"
+	"nesthub/internal/services"
 )
 
 type ctxKey int
@@ -85,9 +86,35 @@ func ShareHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// AuthMiddleware parses optional Bearer JWT tokens and validates tenant session version + active status.
+// Restrict credentials before dispatch, including on otherwise public routes.
+func keyAllowed(r *http.Request, tc *models.TenantContext) bool {
+	p := r.URL.Path
+	for _, prefix := range []string{"/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			return false
+		}
+	}
+	for _, id := range r.URL.Query()["targetTenantId"] {
+		if id != "" && id != tc.TenantID {
+			return false
+		}
+	}
+	if tc.APIKeyScopes == "write" {
+		return true
+	}
+	switch r.Method {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	case "POST":
+		parts := strings.Split(p, "/")
+		return len(parts) == 6 && strings.HasPrefix(p, "/api/portal/links/") && parts[4] != "" && parts[5] == "click"
+	}
+	return false
+}
+
+// AuthMiddleware validates API keys or JWT session versions.
 // If an Authorization: Bearer header is present and invalid/revoked, it immediately returns 401.
-func AuthMiddleware(jwtSvc *security.JWTService, sessions *cache.SessionCache) func(http.Handler) http.Handler {
+func AuthMiddleware(jwtSvc *security.JWTService, sessions *cache.SessionCache, keys *services.APIKeys) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -105,6 +132,19 @@ func AuthMiddleware(jwtSvc *security.JWTService, sessions *cache.SessionCache) f
 				return
 			}
 
+			if strings.HasPrefix(rawToken, "nh_") {
+				tc := keys.Authenticate(r.Context(), rawToken)
+				if tc == nil {
+					w.WriteHeader(401)
+					return
+				}
+				if !keyAllowed(r, tc) {
+					w.WriteHeader(403)
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(WithTenantContext(r.Context(), tc)))
+				return
+			}
 			parsed, err := jwtSvc.ParseToken(rawToken)
 			if err != nil {
 				w.WriteHeader(http.StatusUnauthorized)

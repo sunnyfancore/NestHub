@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"golang.org/x/sync/singleflight"
 	"html"
 	"io"
 	"net"
@@ -56,6 +58,9 @@ type iconImageEntry struct {
 }
 
 type SiteIconService struct {
+	diskDir       string
+	diskMu        sync.Mutex
+	flights       singleflight.Group
 	client        *http.Client
 	discoverSlots chan struct{}
 	imageSlots    chan struct{}
@@ -67,7 +72,12 @@ type SiteIconService struct {
 	deniedOrigins map[string]time.Time
 }
 
-func NewSiteIconService() *SiteIconService {
+// NewSiteIconService enables persistent caching when a directory is supplied.
+func NewSiteIconService(dirs ...string) *SiteIconService {
+	var dir string
+	if len(dirs) > 0 {
+		dir = dirs[0]
+	}
 	transport := &http.Transport{
 		DialContext:           security.SafeDialContext(&net.Dialer{Timeout: iconRequestTimeout}),
 		Proxy:                 nil, // Never use proxy for icon proxy (SSRF safety)
@@ -83,7 +93,7 @@ func NewSiteIconService() *SiteIconService {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &SiteIconService{
+	return &SiteIconService{diskDir: dir,
 		client:        client,
 		discoverSlots: make(chan struct{}, 6),
 		imageSlots:    make(chan struct{}, 16),
@@ -133,7 +143,7 @@ func (s *SiteIconService) Discover(ctx context.Context, rawURL string) []string 
 	reqCtx, cancel := context.WithTimeout(ctx, iconRequestTimeout)
 	defer cancel()
 
-	icons := s.fetchAndParseIcons(reqCtx, &cleaned)
+	icons := s.fetchAndParseIcons(reqCtx, &cleaned, nil)
 	ttl := iconNegativeTTL
 	if len(icons) > 0 {
 		ttl = iconPositiveTTL
@@ -142,7 +152,7 @@ func (s *SiteIconService) Discover(ctx context.Context, rawURL string) []string 
 	return icons
 }
 
-func (s *SiteIconService) fetchAndParseIcons(ctx context.Context, startURL *url.URL) []string {
+func (s *SiteIconService) fetchAndParseIcons(ctx context.Context, startURL *url.URL, meta *Metadata) []string {
 	cur := startURL
 	for redirect := 0; redirect <= 3; redirect++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cur.String(), nil)
@@ -154,6 +164,9 @@ func (s *SiteIconService) fetchAndParseIcons(ctx context.Context, startURL *url.
 
 		resp, err := s.client.Do(req)
 		if err != nil {
+			if meta != nil && errors.Is(err, security.ErrNonPublic) {
+				meta.blocked = true
+			}
 			return []string{}
 		}
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
@@ -168,6 +181,9 @@ func (s *SiteIconService) fetchAndParseIcons(ctx context.Context, startURL *url.
 			}
 			validated, ok := IsWebIconURL(next.String())
 			if !ok {
+				if meta != nil {
+					meta.blocked = true
+				}
 				return []string{}
 			}
 			cur = validated
@@ -184,6 +200,9 @@ func (s *SiteIconService) fetchAndParseIcons(ctx context.Context, startURL *url.
 		if ct != "text/html" && ct != "application/xhtml+xml" {
 			return []string{}
 		}
+		if meta != nil {
+			meta.parse(string(body))
+		}
 		return ParseIcons(string(body), cur)
 	}
 	return []string{}
@@ -195,6 +214,32 @@ func (s *SiteIconService) LoadImage(ctx context.Context, rawURL string) *IconIma
 		return nil
 	}
 	cacheKey := u.String()
+	if img, found := s.getCachedImage(cacheKey); found {
+		return img
+	}
+	stale, ttl := s.readDisk(cacheKey)
+	if stale != nil && ttl > 0 {
+		s.putCachedImage(cacheKey, stale, ttl)
+		return stale
+	}
+	result := s.flights.DoChan(cacheKey, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), iconRequestTimeout)
+		defer cancel()
+		img := s.loadRemote(ctx, u, cacheKey, stale)
+		return img, nil
+	})
+	if stale != nil {
+		return stale
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case res := <-result:
+		return res.Val.(*IconImage)
+	}
+}
+
+func (s *SiteIconService) loadRemote(ctx context.Context, u *url.URL, cacheKey string, stale *IconImage) *IconImage {
 	origin := u.Scheme + "://" + u.Host
 
 	if img, found := s.getCachedImage(cacheKey); found {
@@ -226,6 +271,9 @@ func (s *SiteIconService) LoadImage(ctx context.Context, rawURL string) *IconIma
 	ttl := iconNegativeTTL
 	if img != nil {
 		ttl = iconPositiveTTL
+		s.writeDisk(cacheKey, img)
+	} else if stale != nil {
+		img = stale
 	}
 	s.putCachedImage(cacheKey, img, ttl)
 	return img

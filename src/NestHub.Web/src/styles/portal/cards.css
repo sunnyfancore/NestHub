@@ -199,6 +199,20 @@
     pointer-events: none;
   }
 
+  /* Restrained dead-link marker on the icon's top-left corner (checkStatus === 3). */
+  .portal-card__dead {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    z-index: 1;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--nh-card);
+    border-radius: 50%;
+    background: var(--nh-danger, #dc2626);
+    pointer-events: auto;
+  }
+
   /* Overlaid in the card's top-right padding so it never takes width from the copy. */
   .portal-card__arrow {
     position: absolute;

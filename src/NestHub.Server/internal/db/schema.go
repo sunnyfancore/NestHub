@@ -6,7 +6,13 @@ import (
 	"strings"
 )
 
-// AutoSync creates all 8 NestHub tables if missing, adds any newer columns onto legacy
+const apiKeysTable = `CREATE TABLE IF NOT EXISTS api_keys (
+ id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL, name VARCHAR(80) NOT NULL,
+ key_prefix VARCHAR(16) NOT NULL, key_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(64) NOT NULL,
+ expires_at DATETIME NULL, last_used_at DATETIME NULL, revoked_at DATETIME NULL, created_at DATETIME NOT NULL
+)`
+
+// AutoSync creates all NestHub tables if missing, adds any newer columns onto legacy
 // databases first, and then ensures all indexes exist without altering existing data.
 func (s *Store) AutoSync(ctx context.Context) error {
 	if s.Dialect == DialectSQLite {
@@ -17,6 +23,7 @@ func (s *Store) AutoSync(ctx context.Context) error {
 
 func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	tableStmts := []string{
+		apiKeysTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,
@@ -201,6 +208,7 @@ func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (b
 
 func (s *Store) autoSyncMySQL(ctx context.Context) error {
 	stmts := []string{
+		apiKeysTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,

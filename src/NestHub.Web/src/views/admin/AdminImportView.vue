@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue'
 import { ArrowRight, CircleCheck, CircleX, FileText, Layers, Upload, X } from 'lucide-vue-next'
 import { getAdminCategories, importBookmarks } from '@/api/admin'
-import { UiAlert, UiButton, UiSelect } from '@/components/ui'
+import { UiAlert, UiButton, UiCheckbox, UiSelect } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { cn } from '@/lib/utils'
 import type { AdminCategoryItem, BookmarkImportResult } from '@/types/models'
 
 const loading = ref(false)
 const categoryId = ref('')
+const skipDuplicates = ref(true)
 const categories = ref<AdminCategoryItem[]>([])
 const file = ref<File | null>(null)
 const result = ref<BookmarkImportResult | null>(null)
@@ -91,7 +92,7 @@ async function submit() {
   loading.value = true
 
   try {
-    const imported = await importBookmarks(categoryId.value || undefined, file.value)
+    const imported = await importBookmarks(categoryId.value || undefined, file.value, skipDuplicates.value)
     result.value = imported
     if (imported.imported === 0 && imported.failed > 0) toast.error('书签导入失败，没有书签被成功导入。')
     else if (imported.failed > 0) toast.warning(`已导入 ${imported.imported} 个书签，${imported.failed} 个导入失败。`)
@@ -204,6 +205,11 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             class="[&_[role=combobox]]:h-10 sm:[&_[role=combobox]]:h-9"
           />
           <p :class="hintClass">不选择时，将按书签文件中的文件夹结构自动创建分类。</p>
+        </div>
+
+        <div class="grid gap-1">
+          <UiCheckbox v-model="skipDuplicates" :disabled="loading" label="自动跳过已有重复链接" />
+          <p :class="hintClass" class="pl-6.5">与已有链接地址相同的书签将被跳过，不会重复导入。</p>
         </div>
       </div>
 

@@ -106,6 +106,8 @@ func ValidatePublicHTTPURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+var ErrNonPublic = errors.New("host resolved to non-public ip")
+
 // SafeDialContext resolves host via DNS and ensures every resolved IP is public before dialing
 // the verified IP directly (preventing DNS rebinding).
 func SafeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -119,18 +121,21 @@ func SafeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr
 		}
 		if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
 			if !IsPublicAddr(parsed) {
-				return nil, errors.New("blocked non-public ip")
+				return nil, ErrNonPublic
 			}
 			return dialer.DialContext(ctx, network, net.JoinHostPort(parsed.Unmap().String(), port))
 		}
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		if err != nil || len(ips) == 0 {
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
 			return nil, errors.New("dns resolution failed")
 		}
 		var allowed []netip.Addr
 		for _, ip := range ips {
 			if !IsPublicAddr(ip) {
-				return nil, errors.New("host resolved to non-public ip")
+				return nil, ErrNonPublic
 			}
 			allowed = append(allowed, ip.Unmap())
 		}

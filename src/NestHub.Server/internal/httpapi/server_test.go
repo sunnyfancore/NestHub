@@ -858,3 +858,185 @@ func TestTrustedProxyRateLimit(t *testing.T) {
 		t.Fatal("distinct clients shared a limit")
 	}
 }
+
+func testSession(t *testing.T, h http.Handler, cfg *config.Config) string {
+	t.Helper()
+	rec := doJSON(t, h, "POST", "/api/auth/login", "", services.LoginRequest{Email: cfg.SuperAdmin.Email, Password: cfg.SuperAdmin.Password})
+	var auth services.AuthResponse
+	if json.Unmarshal(rec.Body.Bytes(), &auth) != nil || auth.Token == "" {
+		t.Fatal("login failed")
+	}
+	return auth.Token
+}
+
+func TestAPIKeyAccess(t *testing.T) {
+	_, store, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	const path = "/api/api-keys"
+	for _, scope := range []string{"read", "write"} {
+		rec := doJSON(t, h, "POST", path, jwt, map[string]any{"name": "client", "scopes": scope, "expiresInDays": 1})
+		var k services.CreatedKey
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &k) != nil || len(k.PlainKey) != 67 || !strings.HasPrefix(k.PlainKey, "nh_") || k.KeyPrefix != k.PlainKey[:12] || k.ExpiresAt == nil {
+			t.Fatal("key issuance failed")
+		}
+		var hash string
+		digest := sha256.Sum256([]byte(k.PlainKey))
+		if store.DB.QueryRow("SELECT key_hash FROM api_keys WHERE id=?", k.ID).Scan(&hash) != nil || hash != hex.EncodeToString(digest[:]) {
+			t.Fatal("hash mismatch")
+		}
+		list := doJSON(t, h, "GET", path, jwt, nil)
+		if list.Code != 200 || strings.Contains(list.Body.String(), k.PlainKey) || !strings.Contains(list.Body.String(), k.KeyPrefix) {
+			t.Fatal("key list")
+		}
+		for _, p := range []string{path, path + "/" + k.ID, "/api/auth/change-password", "/api/auth/renew", "/api/super/tenants", "/api/security/settings", "/api/system-updates/check", "/api/admin/links?targetTenantId=" + uuid.NewString()} {
+			if got := doJSON(t, h, "GET", p, k.PlainKey, nil).Code; got != 403 {
+				t.Errorf("%s %d", p, got)
+			}
+		}
+		if got := doJSON(t, h, "GET", "/api/admin/links", k.PlainKey, nil).Code; got != 200 {
+			t.Fatal(got)
+		}
+		want := 403
+		if scope == "write" {
+			want = 400
+		}
+		if got := doJSON(t, h, "POST", "/api/links/fetch-meta", k.PlainKey, map[string]string{"url": "http://127.0.0.1"}).Code; got != want {
+			t.Fatal(got)
+		}
+		if got := doJSON(t, h, "POST", "/api/portal/links/"+uuid.NewString()+"/click", k.PlainKey, nil).Code; got == 403 {
+			t.Fatal("click refused")
+		}
+		if scope == "read" {
+			if _, err := store.DB.Exec("UPDATE api_keys SET expires_at=? WHERE id=?", store.TimeArg(time.Now().Add(-time.Hour)), k.ID); err != nil {
+				t.Fatal(err)
+			}
+		} else if doJSON(t, h, "DELETE", path+"/"+k.ID, jwt, nil).Code != 204 {
+			t.Fatal("revoke")
+		}
+		if doJSON(t, h, "GET", "/api/admin/links", k.PlainKey, nil).Code != 401 {
+			t.Fatal("invalid key accepted")
+		}
+	}
+}
+
+func uploadPart(t *testing.T, h http.Handler, jwt, path string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	m := multipart.NewWriter(&buf)
+	f, err := m.CreateFormFile("file", "input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(data)
+	m.WriteField("skipDuplicates", "true")
+	m.Close()
+	req := httptest.NewRequest("POST", path, &buf)
+	req.Header.Set("Content-Type", m.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestLinkTools(t *testing.T) {
+	_, store, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	var tenant string
+	if err := store.DB.QueryRow("SELECT id FROM tenants WHERE is_super_admin=1").Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"file:///etc", "https://localhost", "http://[::1]", "http://10.0.0.1"} {
+		if doJSON(t, h, "POST", "/api/links/fetch-meta", jwt, map[string]string{"url": raw}).Code != 400 {
+			t.Fatal("SSRF validation")
+		}
+	}
+	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	now := store.TimeArg(time.Now())
+	for i, address := range []string{"https://www.Example.com/a/?utm_test=1&fbclid=1", "https://example.com/a?gclid=1", "http://127.0.0.1"} {
+		_, err := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,title,url,tags,click_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", ids[i], tenant, "link", address, []string{"A,B", "b,C", "D"}[i], i+1, now, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const p = "/api/admin/links"
+	check := doJSON(t, h, "POST", p+"/health-check", jwt, map[string]any{"linkIds": ids[2:]})
+	if check.Code != 200 || !strings.Contains(check.Body.String(), `"intranet":1`) {
+		t.Fatal(check.Body.String())
+	}
+	var links []services.AdminLinkItemDTO
+	if json.Unmarshal(doJSON(t, h, "GET", p, jwt, nil).Body.Bytes(), &links) != nil {
+		t.Fatal("links")
+	}
+	found := false
+	for _, l := range links {
+		if l.ID == ids[2] {
+			found = l.CheckStatus == 4 && l.LastCheckedAt != nil
+		}
+	}
+	if !found {
+		t.Fatal("missing health")
+	}
+	rec := doJSON(t, h, "GET", p+"/duplicates", jwt, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"normalizedUrl":"https://example.com/a"`) {
+		t.Fatal("duplicates")
+	}
+	rec = uploadPart(t, h, jwt, "/api/admin/import", []byte(`<DT><A HREF="https://example.com/a/">same</A>`))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"imported":0`) {
+		t.Fatal(rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", p+"/batch", jwt, map[string]any{"action": "delete", "ids": []string{ids[0], uuid.NewString()}})
+	if rec.Code != 400 {
+		t.Fatal("invalid batch accepted")
+	}
+	folder := uuid.NewString()
+	if _, err := store.DB.Exec("INSERT INTO folders(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?)", folder, tenant, "test", now, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"pin", "unpin", "move", "addTag", "removeTag"} {
+		rec = doJSON(t, h, "POST", p+"/batch", jwt, map[string]any{"action": action, "ids": ids, "tag": "test", "categoryId": folder})
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"affected":3`) {
+			t.Fatal(action, rec.Body.String())
+		}
+	}
+	rec = doJSON(t, h, "POST", p+"/duplicates/merge", jwt, map[string]any{"keepId": ids[0], "removeIds": ids[1:2]})
+	var tags string
+	var count int
+	if rec.Code != 200 || store.DB.QueryRow("SELECT tags,click_count FROM bookmarks WHERE id=? AND folder_id=?", ids[0], folder).Scan(&tags, &count) != nil || tags != "A,B,C" || count != 3 {
+		t.Fatal("merge", rec.Body.String(), tags, count)
+	}
+	if rec = doJSON(t, h, "POST", p+"/batch", jwt, map[string]any{"action": "delete", "ids": ids[2:]}); rec.Code != 200 {
+		t.Fatal("delete")
+	}
+}
+
+func TestIconUploadAndDiskHit(t *testing.T) {
+	_, _, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	const path = "/api/links/upload-icon"
+	for _, bad := range [][]byte{[]byte("<svg><script/></svg>"), make([]byte, (2<<20)+1)} {
+		if uploadPart(t, h, jwt, path, bad).Code != 400 {
+			t.Fatal("invalid upload")
+		}
+	}
+	data := []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")
+	rec := uploadPart(t, h, jwt, path, data)
+	var result struct{ IconURL string }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || !strings.HasPrefix(result.IconURL, "/uploads/icons/") {
+		t.Fatal(rec.Body.String())
+	}
+	if !bytes.Equal(doJSON(t, h, "GET", result.IconURL, "", nil).Body.Bytes(), data) {
+		t.Fatal("uploaded file")
+	}
+	dir := t.TempDir()
+	key := "https://example.invalid/favicon.svg"
+	hash := sha256.Sum256([]byte(key))
+	base := filepath.Join(dir, hex.EncodeToString(hash[:]))
+	meta, _ := json.Marshal(map[string]any{"ContentType": "image/svg+xml", "ExpiresAt": time.Now().Add(time.Hour), "Digest": sha256.Sum256(data)})
+	if os.WriteFile(base, data, 0600) != nil || os.WriteFile(base+".json", meta, 0600) != nil {
+		t.Fatal("cache fixture")
+	}
+	img := services.NewSiteIconService(dir).LoadImage(t.Context(), key)
+	if img == nil || !bytes.Equal(img.Bytes, data) {
+		t.Fatal("disk cache miss")
+	}
+}

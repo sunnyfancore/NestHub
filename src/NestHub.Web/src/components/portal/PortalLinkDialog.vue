@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Check, ClipboardPaste, ImageUp, Sparkles, X } from 'lucide-vue-next'
+import { fetchLinkMeta, uploadLinkIcon } from '@/api/links'
 import { UiButton, UiDialog, UiInput, UiSelect, UiSwitch, UiTextarea } from '@/components/ui'
+import { toast } from '@/composables/useFeedback'
 import { ensureFontAwesome, normalizeFaClass } from '@/composables/useFontAwesome'
 import type { PortalCategoryOption, PortalLink, SavePortalLinkRequest } from '@/types/models'
 
@@ -10,6 +13,8 @@ const props = defineProps<{
   categoryOptions: PortalCategoryOption[]
   defaultCategoryId?: string | null
   submitting?: boolean
+  /** 上传图标时归属的租户（超级管理员维护公共链接时使用） */
+  targetTenantId?: string
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +37,26 @@ const form = ref<SavePortalLinkRequest>({
 
 const errors = ref({ categoryId: '', title: '', url: '', standbyUrl: '' })
 
+const MAX_ICON_BYTES = 512 * 1024
+const fetchingMeta = ref(false)
+const iconCandidates = ref<string[]>([])
+const brokenCandidates = ref(new Set<string>())
+const uploadingIcon = ref(false)
+const iconPreviewFailed = ref(false)
+const iconFileRef = ref<HTMLInputElement | null>(null)
+let metaRequestId = 0
+
+const busy = computed(() => Boolean(props.submitting) || uploadingIcon.value)
+const visibleCandidates = computed(() => iconCandidates.value.filter((icon) => !brokenCandidates.value.has(icon)))
+const iconPreview = computed(() => {
+  const value = form.value.iconUrl?.trim() || ''
+  return /^(https?:\/\/|\/|data:image\/)/i.test(value) ? value : ''
+})
+
+watch(() => form.value.iconUrl, () => {
+  iconPreviewFailed.value = false
+})
+
 const selectOptions = computed(() => {
   const names = new Map(props.categoryOptions.map((option) => [option.id, option.name]))
   return props.categoryOptions.map((option) => {
@@ -45,6 +70,10 @@ watch(
   () => {
     if (!props.modelValue) return
     void ensureFontAwesome().catch(() => {})
+    ++metaRequestId
+    fetchingMeta.value = false
+    iconCandidates.value = []
+    brokenCandidates.value = new Set()
     errors.value = { categoryId: '', title: '', url: '', standbyUrl: '' }
     form.value = props.link
       ? {
@@ -84,8 +113,107 @@ function isValidUrl(value: string): boolean {
   }
 }
 
+/** 抓取网页元数据：只填充空白的标题与描述，候选图标供用户点选。 */
+async function autoFetchMeta() {
+  const url = form.value.url.trim()
+  if (!isValidUrl(url)) {
+    errors.value.url = '请先输入有效的 URL（需包含 http:// 或 https://）。'
+    return
+  }
+  const requestId = ++metaRequestId
+  fetchingMeta.value = true
+  try {
+    const meta = await fetchLinkMeta(url)
+    if (requestId !== metaRequestId || !props.modelValue) return
+    const filled: string[] = []
+    if (!form.value.title.trim() && meta.title?.trim()) {
+      form.value.title = meta.title.trim().slice(0, 120)
+      errors.value.title = ''
+      filled.push('标题')
+    }
+    if (!form.value.description?.trim() && meta.description?.trim()) {
+      form.value.description = meta.description.trim().slice(0, 500)
+      filled.push('描述')
+    }
+    iconCandidates.value = [...new Set((meta.icons || []).filter((icon) => typeof icon === 'string' && icon.trim()))].slice(0, 12)
+    brokenCandidates.value = new Set()
+    const parts = [filled.length ? `已填充${filled.join('与')}` : '标题与描述已有内容，未覆盖']
+    if (iconCandidates.value.length) parts.push(`发现 ${iconCandidates.value.length} 个候选图标`)
+    toast.success(`${parts.join('，')}。`)
+  } catch (error: any) {
+    if (requestId === metaRequestId) toast.error(error?.response?.data?.message || '抓取网页信息失败，请手动填写。')
+  } finally {
+    if (requestId === metaRequestId) fetchingMeta.value = false
+  }
+}
+
+function pickCandidate(icon: string) {
+  form.value.iconUrl = form.value.iconUrl === icon ? '' : icon
+}
+
+function markCandidateBroken(icon: string) {
+  brokenCandidates.value = new Set([...brokenCandidates.value, icon])
+}
+
+async function uploadIcon(file: File | Blob) {
+  if (busy.value) return
+  if (!file.type.startsWith('image/')) {
+    toast.warning('请选择图片文件。')
+    return
+  }
+  if (file.size > MAX_ICON_BYTES) {
+    toast.warning('图标不能超过 512 KB。')
+    return
+  }
+  uploadingIcon.value = true
+  try {
+    form.value.iconUrl = await uploadLinkIcon(file, props.targetTenantId)
+    toast.success('图标已上传。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '图标上传失败。')
+  } finally {
+    uploadingIcon.value = false
+  }
+}
+
+function handleIconFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) void uploadIcon(file)
+}
+
+/** 在图标区域内直接 Ctrl+V 粘贴图片时上传；粘贴文本则保持默认行为。 */
+function handleIconPaste(event: ClipboardEvent) {
+  const item = Array.from(event.clipboardData?.items || []).find((entry) => entry.kind === 'file' && entry.type.startsWith('image/'))
+  const file = item?.getAsFile()
+  if (!file) return
+  event.preventDefault()
+  void uploadIcon(file)
+}
+
+async function pasteIconFromClipboard() {
+  if (!navigator.clipboard?.read) {
+    toast.info('当前浏览器不支持读取剪贴板，请在图标输入框中按 Ctrl+V 粘贴。')
+    return
+  }
+  try {
+    const items = await navigator.clipboard.read()
+    for (const item of items) {
+      const type = item.types.find((entry) => entry.startsWith('image/'))
+      if (type) {
+        await uploadIcon(await item.getType(type))
+        return
+      }
+    }
+    toast.warning('剪贴板中没有图片。')
+  } catch {
+    toast.warning('无法读取剪贴板，请允许访问或在图标输入框中按 Ctrl+V 粘贴。')
+  }
+}
+
 function handleSubmit() {
-  if (props.submitting) return
+  if (busy.value) return
   errors.value = { categoryId: '', title: '', url: '', standbyUrl: '' }
   let valid = true
   if (!form.value.categoryId) {
@@ -173,14 +301,26 @@ function handleSubmit() {
           <label for="link-dlg-url" class="block text-[13px] font-medium text-[var(--ui-text)]">
             主链接 <span class="text-[var(--ui-danger)]">*</span>
           </label>
-          <UiInput
-            id="link-dlg-url"
-            v-model="form.url"
-            :maxlength="1024"
-            :disabled="submitting"
-            placeholder="https://example.com"
-            @update:model-value="errors.url = ''"
-          />
+          <div class="flex min-w-0 gap-2">
+            <UiInput
+              id="link-dlg-url"
+              v-model="form.url"
+              class="min-w-0 flex-1"
+              :maxlength="1024"
+              :disabled="submitting"
+              placeholder="https://example.com"
+              @update:model-value="errors.url = ''"
+            />
+            <UiButton
+              class="shrink-0 px-2.5"
+              :loading="fetchingMeta"
+              :disabled="submitting || !form.url.trim()"
+              title="抓取网页标题、简介与候选图标"
+              @click="autoFetchMeta"
+            >
+              <Sparkles v-if="!fetchingMeta" class="size-4" />自动抓取
+            </UiButton>
+          </div>
           <p v-if="errors.url" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.url }}</p>
         </div>
       </div>
@@ -213,14 +353,75 @@ function handleSubmit() {
         />
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="space-y-1.5">
-          <label class="block text-[13px] font-medium text-[var(--ui-text)]">标签</label>
-          <UiInput v-model="form.tags" :disabled="submitting" placeholder="例如：设计、文档、私有" />
+      <div class="space-y-1.5">
+        <label class="block text-[13px] font-medium text-[var(--ui-text)]">标签</label>
+        <UiInput v-model="form.tags" :disabled="submitting" placeholder="例如：设计、文档、私有" />
+      </div>
+
+      <div class="space-y-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-3" @paste="handleIconPaste">
+        <div class="flex items-center justify-between gap-2">
+          <label for="link-dlg-icon" class="text-[13px] font-medium text-[var(--ui-text)]">图标</label>
+          <span class="text-[11px] text-[var(--ui-text-subtle)]">支持上传、粘贴或点选候选</span>
         </div>
-        <div class="space-y-1.5">
-          <label class="block text-[13px] font-medium text-[var(--ui-text)]">图标地址</label>
-          <UiInput v-model="form.iconUrl" :disabled="submitting" placeholder="可选，填写 favicon 或图标地址" />
+        <div class="flex min-w-0 items-center gap-2">
+          <span class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg border border-[var(--ui-border)] bg-[var(--ui-bg)]">
+            <img
+              v-if="iconPreview && !iconPreviewFailed"
+              :src="iconPreview"
+              alt=""
+              class="size-6 object-contain"
+              referrerpolicy="no-referrer"
+              @error="iconPreviewFailed = true"
+            />
+            <ImageUp v-else class="size-4 text-[var(--ui-text-subtle)]" />
+          </span>
+          <UiInput
+            id="link-dlg-icon"
+            v-model="form.iconUrl"
+            class="min-w-0 flex-1"
+            clearable
+            :disabled="busy"
+            placeholder="可选，图标地址或粘贴图片"
+          />
+        </div>
+        <input ref="iconFileRef" type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" @change="handleIconFile" />
+        <div class="grid grid-cols-2 gap-2 sm:flex">
+          <UiButton size="sm" class="h-9 sm:h-8" :loading="uploadingIcon" :disabled="busy" @click="iconFileRef?.click()">
+            <ImageUp v-if="!uploadingIcon" class="size-4" />上传本地图片
+          </UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="busy" @click="pasteIconFromClipboard">
+            <ClipboardPaste class="size-4" />粘贴剪贴板
+          </UiButton>
+        </div>
+        <div v-if="visibleCandidates.length" class="space-y-1.5">
+          <p class="m-0 text-[11px] text-[var(--ui-text-muted)]">候选图标（点击选用）</p>
+          <div class="flex flex-wrap gap-2" role="listbox" aria-label="候选图标">
+            <button
+              v-for="icon in visibleCandidates"
+              :key="icon"
+              type="button"
+              role="option"
+              :aria-selected="form.iconUrl === icon"
+              :title="icon"
+              :disabled="busy"
+              class="relative grid size-10 place-items-center rounded-lg border bg-[var(--ui-bg)] transition-colors hover:border-[var(--ui-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] disabled:opacity-50"
+              :class="form.iconUrl === icon ? 'border-[var(--ui-accent)] ring-2 ring-[var(--ui-accent-soft)]' : 'border-[var(--ui-border)]'"
+              @click="pickCandidate(icon)"
+            >
+              <img :src="icon" alt="" class="size-6 object-contain" referrerpolicy="no-referrer" loading="lazy" @error="markCandidateBroken(icon)" />
+              <span
+                v-if="form.iconUrl === icon"
+                class="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]"
+              ><Check class="size-3" /></span>
+            </button>
+            <button
+              type="button"
+              class="grid size-10 place-items-center rounded-lg border border-dashed border-[var(--ui-border-strong)] text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]"
+              title="收起候选图标"
+              aria-label="收起候选图标"
+              @click="iconCandidates = []"
+            ><X class="size-4" /></button>
+          </div>
         </div>
       </div>
 
@@ -257,7 +458,7 @@ function handleSubmit() {
 
     <template #footer>
       <UiButton variant="outline" :disabled="submitting" @click="emit('update:modelValue', false)">取消</UiButton>
-      <UiButton variant="primary" :loading="submitting" @click="handleSubmit">保存</UiButton>
+      <UiButton variant="primary" :loading="submitting" :disabled="uploadingIcon" @click="handleSubmit">保存</UiButton>
     </template>
   </UiDialog>
 </template>

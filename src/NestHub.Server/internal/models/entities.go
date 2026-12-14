@@ -119,6 +119,8 @@ type PasswordResetToken struct {
 }
 
 type TenantContext struct {
+	IsAPIKey     bool
+	APIKeyScopes string
 	UserID       string
 	TenantID     string
 	DisplayName  string
