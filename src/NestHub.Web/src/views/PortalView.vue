@@ -60,6 +60,7 @@ const { timeText, dateText, greeting } = useClock()
 const { notifySuccess, notifyError, notifyWarning, confirmDanger } = usePortalFeedback()
 
 const saving = ref(false)
+const refreshing = ref(false)
 const motionPaused = ref(document.hidden)
 const decorReady = ref(false)
 const logoFailed = ref(false)
@@ -913,11 +914,17 @@ function scrollToSection(categoryId: string, selectedId = categoryId) {
 }
 
 async function refreshPortal() {
-  const refreshed = await loadPortal(true)
-  if (refreshed) {
-    void notifySuccess('已刷新最新数据')
-  } else if (portal.value) {
-    void notifyError('刷新失败，请稍后重试')
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    const refreshed = await loadPortal(true)
+    if (refreshed) {
+      void notifySuccess('已强制刷新最新数据')
+    } else if (portal.value) {
+      void notifyError('刷新失败，请稍后重试')
+    }
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -1504,6 +1511,15 @@ onBeforeUnmount(() => {
               <UiIcon name="logout" :size="14" />
               <span>退出登录</span>
             </button>
+            <button
+              type="button"
+              class="portal-sidebar__footer-btn portal-sidebar__footer-btn--full"
+              :disabled="refreshing"
+              @click="mobileSidebarOpen = false; refreshPortal()"
+            >
+              <UiIcon name="refresh" :size="14" />
+              <span>强制刷新</span>
+            </button>
           </template>
 
           <template v-else>
@@ -1511,10 +1527,11 @@ onBeforeUnmount(() => {
               type="button"
               class="portal-sidebar__footer-btn"
               :class="{ 'portal-sidebar__footer-btn--full': authStore.isAuthenticated }"
+              :disabled="refreshing"
               @click="mobileSidebarOpen = false; refreshPortal()"
             >
               <UiIcon name="refresh" :size="14" />
-              <span>刷新数据</span>
+              <span>强制刷新</span>
             </button>
             <button
               v-if="!authStore.isAuthenticated"
@@ -1730,13 +1747,25 @@ onBeforeUnmount(() => {
             <UiIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
           </button>
 
+          <button
+            type="button"
+            class="portal-tool-btn portal-tool-btn--refresh"
+            :class="{ 'is-refreshing': refreshing }"
+            :disabled="refreshing"
+            title="强制刷新数据"
+            aria-label="强制刷新数据"
+            @click="refreshPortal"
+          >
+            <UiIcon name="refresh" :size="15" />
+          </button>
+
           <template v-if="portal?.canEdit">
             <div class="portal-create-wrap">
               <button
                 type="button"
                 class="portal-create-btn"
                 :aria-expanded="createMenuVisible"
-                aria-label="新建或刷新"
+                aria-label="新建链接或分类"
                 @click.stop="toggleCreateMenu"
               >
                 <UiIcon name="plus" :size="15" />
@@ -1761,15 +1790,6 @@ onBeforeUnmount(() => {
                   >
                     <UiIcon name="folder-add" :size="14" />
                     <span>添加分类</span>
-                  </button>
-                  <div class="portal-create-menu__divider" />
-                  <button
-                    type="button"
-                    class="portal-create-menu__item"
-                    @click="closeCreateMenu(); refreshPortal()"
-                  >
-                    <UiIcon name="refresh" :size="14" />
-                    <span>刷新数据</span>
                   </button>
                 </div>
               </transition>
@@ -1798,16 +1818,6 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else>
-            <button
-              type="button"
-              class="portal-tool-btn"
-              title="刷新数据"
-              aria-label="刷新数据"
-              @click="refreshPortal"
-            >
-              <UiIcon name="refresh" :size="15" />
-            </button>
-
             <button
               v-if="!authStore.isAuthenticated"
               type="button"

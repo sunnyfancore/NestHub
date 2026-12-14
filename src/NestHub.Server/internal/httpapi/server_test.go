@@ -694,3 +694,49 @@ func TestSystemUpdateGuardsAndCopyAll(t *testing.T) {
 		t.Fatalf("unexpected CopyAll counts: %+v", counts)
 	}
 }
+
+func TestAllAdminGetEndpointsNoSQLiteDeadlock(t *testing.T) {
+	_, _, _, router, _ := setupTestServer(t)
+
+	loginRec := doJSON(t, router, "POST", "/api/auth/login", "", map[string]string{
+		"email":    "admin@test.local",
+		"password": "AdminPass123!",
+	})
+	if loginRec.Code != 200 {
+		t.Fatalf("login failed: %d", loginRec.Code)
+	}
+	var auth services.AuthResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &auth)
+
+	endpoints := []string{
+		"/api/super/tenants",
+		"/api/folders",
+		"/api/bookmarks",
+		"/api/admin/categories",
+		"/api/admin/links",
+		"/api/admin/themes",
+		"/api/admin/export",
+		"/api/admin/export-bookmarks",
+		"/api/dashboard/summary",
+		"/api/profile",
+		"/api/app-info",
+		"/api/site",
+		"/api/shares",
+		"/api/transition",
+		"/api/security/smtp",
+		"/api/system-updates/progress",
+		"/api/system-updates/network",
+	}
+
+	for _, ep := range endpoints {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		req := httptest.NewRequest("GET", ep, nil).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+auth.Token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		cancel()
+		if rec.Code != 200 {
+			t.Fatalf("GET %s failed: status=%d body=%s", ep, rec.Code, rec.Body.String())
+		}
+	}
+}

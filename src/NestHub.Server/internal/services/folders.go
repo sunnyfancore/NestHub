@@ -37,6 +37,12 @@ func NewFolderService(store *db.Store, portalCache *cache.PortalCache) *FolderSe
 }
 
 func (s *FolderService) GetList(ctx context.Context, tc *models.TenantContext) ([]FolderDTO, error) {
+	// Fetch counts first so no two cursors are open concurrently on SQLite (MaxOpenConns=1)
+	counts, err := s.bookmarkCountsByFolder(ctx, tc.TenantID)
+	if err != nil {
+		return nil, err
+	}
+
 	rows, err := s.store.DB.QueryContext(ctx,
 		`SELECT id, name, description, sort_order, created_at FROM folders WHERE tenant_id = ? ORDER BY sort_order ASC, name ASC`,
 		tc.TenantID,
@@ -45,11 +51,6 @@ func (s *FolderService) GetList(ctx context.Context, tc *models.TenantContext) (
 		return nil, err
 	}
 	defer rows.Close()
-
-	counts, err := s.bookmarkCountsByFolder(ctx, tc.TenantID)
-	if err != nil {
-		return nil, err
-	}
 
 	out := make([]FolderDTO, 0)
 	for rows.Next() {

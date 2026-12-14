@@ -51,6 +51,27 @@ func NewSuperAdminService(store *db.Store, portalCache *cache.PortalCache, sessi
 }
 
 func (s *SuperAdminService) GetTenants(ctx context.Context) ([]AdminTenantDTO, error) {
+	// DB-grouped bookmark counts per tenant (must complete & close cursor before opening next query on SQLite)
+	countRows, err := s.store.DB.QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks GROUP BY tenant_id`)
+	if err != nil {
+		return nil, err
+	}
+	linkCounts := make(map[string]int)
+	for countRows.Next() {
+		var tid string
+		var cnt int
+		if err := countRows.Scan(&tid, &cnt); err != nil {
+			_ = countRows.Close()
+			return nil, err
+		}
+		linkCounts[tid] = cnt
+	}
+	if err := countRows.Err(); err != nil {
+		_ = countRows.Close()
+		return nil, err
+	}
+	_ = countRows.Close()
+
 	rows, err := s.store.DB.QueryContext(ctx,
 		`SELECT id, name, display_name, email, is_active, is_super_admin, created_at
 		 FROM tenants WHERE id <> ? ORDER BY created_at ASC`,
@@ -60,25 +81,6 @@ func (s *SuperAdminService) GetTenants(ctx context.Context) ([]AdminTenantDTO, e
 		return nil, err
 	}
 	defer rows.Close()
-
-	// DB-grouped bookmark counts per tenant
-	countRows, err := s.store.DB.QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks GROUP BY tenant_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer countRows.Close()
-	linkCounts := make(map[string]int)
-	for countRows.Next() {
-		var tid string
-		var cnt int
-		if err := countRows.Scan(&tid, &cnt); err != nil {
-			return nil, err
-		}
-		linkCounts[tid] = cnt
-	}
-	if err := countRows.Err(); err != nil {
-		return nil, err
-	}
 
 	out := make([]AdminTenantDTO, 0)
 	for rows.Next() {

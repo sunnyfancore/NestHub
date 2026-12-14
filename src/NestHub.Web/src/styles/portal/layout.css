@@ -322,6 +322,22 @@
     color: var(--nh-text-secondary);
   }
 
+  .portal-tool-btn--refresh.is-refreshing :is(.ui-icon, svg) {
+    animation: portal-refresh-spin 0.8s linear infinite;
+  }
+
+  @keyframes portal-refresh-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portal-tool-btn--refresh.is-refreshing :is(.ui-icon, svg) {
+      animation: none;
+    }
+  }
+
   /* ── "+ 新建" pill and its dropdown anchor (menu styles live in menus.css) ── */
   .portal-create-wrap {
     position: relative;
