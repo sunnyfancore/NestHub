@@ -16,6 +16,28 @@ report() {
   mv "$root/status.json.launcher" "$root/status.json"
 }
 valid() { [[ "$1" =~ ^[a-fA-F0-9]{40}$ ]] && [ -x "$root/releases/$1/nesthub-server" ] && [ -f "$root/releases/$1/wwwroot/index.html" ] && [ -f "$root/releases/$1/wwwroot/downloads/nesthub-extension.zip" ]; }
+cleanup_releases() {
+  local keep_active keep_prev dir rev
+  keep_active=$(cat "$root/active" 2>/dev/null || true)
+  keep_prev=$(cat "$root/previous" 2>/dev/null || true)
+  # Clear legacy (.NET) or invalid active/previous pointers
+  if [ -n "$keep_active" ] && ! valid "$keep_active"; then rm -f "$root/active"; keep_active=""; fi
+  if [ -n "$keep_prev" ] && ! valid "$keep_prev"; then rm -f "$root/previous"; keep_prev=""; fi
+  # Remove stale staging directories/archives from interrupted downloads
+  rm -rf "$root"/staging-* 2>/dev/null || true
+  # Remove legacy .NET release directories and old Go releases beyond active/previous
+  for dir in "$root/releases"/*; do
+    [ -d "$dir" ] || continue
+    rev=$(basename "$dir")
+    if ! valid "$rev"; then
+      rm -rf "$dir" 2>/dev/null || true
+    elif [ "$rev" != "$keep_active" ] && [ "$rev" != "$keep_prev" ]; then
+      rm -rf "$dir" 2>/dev/null || true
+    fi
+  done
+}
+# Clean legacy .NET releases and leftover staging files on container startup.
+cleanup_releases
 # Interrupted downloads do not resume automatically after a process/container restart.
 started=$(jq -r '.startedAt // empty' "$root/status.json" 2>/dev/null || true)
 state=$(jq -r '.state // empty' "$root/status.json" 2>/dev/null || true)
@@ -51,6 +73,7 @@ while true; do
       printf '%s' "$active" > "$root/previous.tmp"; mv "$root/previous.tmp" "$root/previous"
       printf '%s' "$candidate" > "$root/active.tmp"; mv "$root/active.tmp" "$root/active"
       rm -f "$root/pending.json"
+      cleanup_releases
       report success '应用更新完成，新版本已通过健康检查。'
     else
       report rollingBack '新版本未通过健康检查，正在恢复原版本。'
@@ -60,6 +83,7 @@ while true; do
       kill -KILL "$child" 2>/dev/null || true
       wait "$child" 2>/dev/null || true
       rm -f "$root/pending.json"
+      rm -rf "$root/releases/$candidate" 2>/dev/null || true
       report failed '新版本启动失败，已恢复原版本配置；原版本正在启动。'
       child=""; continue
     fi
