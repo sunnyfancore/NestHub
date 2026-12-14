@@ -1,0 +1,366 @@
+package db
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+// AutoSync creates all 8 NestHub tables if missing, adds any newer columns onto legacy
+// databases first, and then ensures all indexes exist without altering existing data.
+func (s *Store) AutoSync(ctx context.Context) error {
+	if s.Dialect == DialectSQLite {
+		return s.autoSyncSQLite(ctx)
+	}
+	return s.autoSyncMySQL(ctx)
+}
+
+func (s *Store) autoSyncSQLite(ctx context.Context) error {
+	tableStmts := []string{
+		`CREATE TABLE IF NOT EXISTS tenants (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			name VARCHAR(100) NOT NULL,
+			email VARCHAR(180) NULL,
+			display_name VARCHAR(80) NULL,
+			password_hash VARCHAR(512) NULL,
+			token_version INTEGER NOT NULL DEFAULT 0,
+			last_login_at DATETIME NULL,
+			is_active INTEGER NOT NULL DEFAULT 1,
+			is_super_admin INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS folders (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			parent_id CHAR(36) NULL,
+			name VARCHAR(80) NOT NULL,
+			description VARCHAR(255) NULL,
+			icon VARCHAR(64) NULL,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS bookmarks (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			folder_id CHAR(36) NULL,
+			title VARCHAR(120) NOT NULL,
+			url VARCHAR(1024) NOT NULL,
+			standby_url VARCHAR(1024) NULL,
+			description VARCHAR(500) NULL,
+			tags VARCHAR(255) NULL,
+			icon_url VARCHAR(1024) NULL,
+			font_icon VARCHAR(64) NULL,
+			is_pinned INTEGER NOT NULL DEFAULT 0,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			click_count INTEGER NOT NULL DEFAULT 0,
+			last_visited_at DATETIME NULL,
+			check_status INTEGER NOT NULL DEFAULT 0,
+			last_checked_at DATETIME NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS site_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			title VARCHAR(120) NOT NULL,
+			subtitle VARCHAR(255) NULL,
+			description VARCHAR(500) NULL,
+			logo_text VARCHAR(32) NULL,
+			logo_url VARCHAR(500) NULL,
+			search_placeholder VARCHAR(120) NULL,
+			footer_text VARCHAR(255) NULL,
+			theme_name VARCHAR(40) NULL,
+			mobile_theme_name VARCHAR(40) NULL,
+			default_search_engine VARCHAR(20) NULL,
+			logo_mode VARCHAR(20) NULL,
+			show_bottom_dock INTEGER NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS share_links (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			category_id CHAR(36) NOT NULL,
+			share_code VARCHAR(16) NOT NULL,
+			access_token VARCHAR(64) NULL,
+			password_hash VARCHAR(256) NULL,
+			password VARCHAR(32) NULL,
+			note VARCHAR(255) NULL,
+			expire_at DATETIME NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS smtp_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			host VARCHAR(255) NOT NULL DEFAULT '',
+			port INTEGER NOT NULL DEFAULT 465,
+			use_ssl INTEGER NOT NULL DEFAULT 1,
+			username VARCHAR(255) NOT NULL DEFAULT '',
+			password VARCHAR(512) NULL,
+			from_email VARCHAR(255) NULL,
+			from_name VARCHAR(100) NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS transition_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			is_enabled INTEGER NOT NULL DEFAULT 0,
+			visitor_stay_seconds INTEGER NOT NULL DEFAULT 5,
+			admin_stay_seconds INTEGER NOT NULL DEFAULT 1,
+			ad_script_1 VARCHAR(2000) NULL,
+			ad_script_2 VARCHAR(2000) NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS password_reset_tokens (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			user_id CHAR(36) NOT NULL,
+			token VARCHAR(128) NOT NULL,
+			expires_at DATETIME NOT NULL,
+			is_used INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL
+		)`,
+	}
+
+	for _, stmt := range tableStmts {
+		if _, err := s.DB.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("sqlite create table failed: %w", err)
+		}
+	}
+
+	// Ensure newer columns exist on upgraded SQLite DBs BEFORE creating indexes
+	sqliteCols := []struct {
+		table, col, def string
+	}{
+		{"tenants", "token_version", "INTEGER NOT NULL DEFAULT 0"},
+		{"bookmarks", "standby_url", "VARCHAR(1024) NULL"},
+		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
+		{"bookmarks", "check_status", "INTEGER NOT NULL DEFAULT 0"},
+		{"bookmarks", "last_checked_at", "DATETIME NULL"},
+		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
+		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
+		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},
+		{"site_settings", "show_bottom_dock", "INTEGER NULL"},
+		{"share_links", "access_token", "VARCHAR(64) NULL"},
+		{"share_links", "password_hash", "VARCHAR(256) NULL"},
+	}
+	for _, c := range sqliteCols {
+		exists, err := s.sqliteColumnExists(ctx, c.table, c.col)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := s.DB.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.col, c.def)); err != nil {
+				return fmt.Errorf("sqlite add column %s.%s: %w", c.table, c.col, err)
+			}
+		}
+	}
+
+	indexStmts := []string{
+		`CREATE INDEX IF NOT EXISTS idx_folder_tenant_scope ON folders (tenant_id, parent_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bookmark_tenant_scope ON bookmarks (tenant_id, folder_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_site_setting_tenant ON site_settings (tenant_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_share_access_token ON share_links (access_token)`,
+		`CREATE INDEX IF NOT EXISTS idx_share_tenant_created ON share_links (tenant_id, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_transition_setting_tenant ON transition_settings (tenant_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_reset_user_used ON password_reset_tokens (user_id, is_used)`,
+		`CREATE INDEX IF NOT EXISTS idx_reset_token ON password_reset_tokens (token)`,
+	}
+	for _, stmt := range indexStmts {
+		if _, err := s.DB.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("sqlite create index failed: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (bool, error) {
+	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(name, column) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func (s *Store) autoSyncMySQL(ctx context.Context) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS tenants (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			name VARCHAR(100) NOT NULL,
+			email VARCHAR(180) NULL,
+			display_name VARCHAR(80) NULL,
+			password_hash VARCHAR(512) NULL,
+			token_version INT NOT NULL DEFAULT 0,
+			last_login_at DATETIME(6) NULL,
+			is_active TINYINT(1) NOT NULL DEFAULT 1,
+			is_super_admin TINYINT(1) NOT NULL DEFAULT 0,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS folders (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			parent_id CHAR(36) NULL,
+			name VARCHAR(80) NOT NULL,
+			description VARCHAR(255) NULL,
+			icon VARCHAR(64) NULL,
+			sort_order INT NOT NULL DEFAULT 0,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			INDEX idx_folder_tenant_scope (tenant_id, parent_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS bookmarks (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			folder_id CHAR(36) NULL,
+			title VARCHAR(120) NOT NULL,
+			url VARCHAR(1024) NOT NULL,
+			standby_url VARCHAR(1024) NULL,
+			description VARCHAR(500) NULL,
+			tags VARCHAR(255) NULL,
+			icon_url VARCHAR(1024) NULL,
+			font_icon VARCHAR(64) NULL,
+			is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+			sort_order INT NOT NULL DEFAULT 0,
+			click_count INT NOT NULL DEFAULT 0,
+			last_visited_at DATETIME(6) NULL,
+			check_status INT NOT NULL DEFAULT 0,
+			last_checked_at DATETIME(6) NULL,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			INDEX idx_bookmark_tenant_scope (tenant_id, folder_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS site_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			title VARCHAR(120) NOT NULL,
+			subtitle VARCHAR(255) NULL,
+			description VARCHAR(500) NULL,
+			logo_text VARCHAR(32) NULL,
+			logo_url VARCHAR(500) NULL,
+			search_placeholder VARCHAR(120) NULL,
+			footer_text VARCHAR(255) NULL,
+			theme_name VARCHAR(40) NULL,
+			mobile_theme_name VARCHAR(40) NULL,
+			default_search_engine VARCHAR(20) NULL,
+			logo_mode VARCHAR(20) NULL,
+			show_bottom_dock TINYINT(1) NULL,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			INDEX idx_site_setting_tenant (tenant_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS share_links (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			category_id CHAR(36) NOT NULL,
+			share_code VARCHAR(16) NOT NULL,
+			access_token VARCHAR(64) NULL,
+			password_hash VARCHAR(256) NULL,
+			password VARCHAR(32) NULL,
+			note VARCHAR(255) NULL,
+			expire_at DATETIME(6) NULL,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			UNIQUE INDEX idx_share_access_token (access_token),
+			INDEX idx_share_tenant_created (tenant_id, created_at)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS smtp_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			host VARCHAR(255) NOT NULL DEFAULT '',
+			port INT NOT NULL DEFAULT 465,
+			use_ssl TINYINT(1) NOT NULL DEFAULT 1,
+			username VARCHAR(255) NOT NULL DEFAULT '',
+			password VARCHAR(512) NULL,
+			from_email VARCHAR(255) NULL,
+			from_name VARCHAR(100) NULL,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS transition_settings (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			tenant_id CHAR(36) NOT NULL,
+			is_enabled TINYINT(1) NOT NULL DEFAULT 0,
+			visitor_stay_seconds INT NOT NULL DEFAULT 5,
+			admin_stay_seconds INT NOT NULL DEFAULT 1,
+			ad_script_1 VARCHAR(2000) NULL,
+			ad_script_2 VARCHAR(2000) NULL,
+			created_at DATETIME(6) NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			INDEX idx_transition_setting_tenant (tenant_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		`CREATE TABLE IF NOT EXISTS password_reset_tokens (
+			id CHAR(36) NOT NULL PRIMARY KEY,
+			user_id CHAR(36) NOT NULL,
+			token VARCHAR(128) NOT NULL,
+			expires_at DATETIME(6) NOT NULL,
+			is_used TINYINT(1) NOT NULL DEFAULT 0,
+			created_at DATETIME(6) NOT NULL,
+			INDEX idx_reset_user_used (user_id, is_used),
+			INDEX idx_reset_token (token)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+	}
+
+	for _, stmt := range stmts {
+		if _, err := s.DB.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("mysql ddl failed: %w", err)
+		}
+	}
+
+	mysqlCols := []struct {
+		table, col, def string
+	}{
+		{"tenants", "token_version", "INT NOT NULL DEFAULT 0"},
+		{"bookmarks", "standby_url", "VARCHAR(1024) NULL"},
+		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
+		{"bookmarks", "check_status", "INT NOT NULL DEFAULT 0"},
+		{"bookmarks", "last_checked_at", "DATETIME(6) NULL"},
+		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
+		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
+		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},
+		{"site_settings", "show_bottom_dock", "TINYINT(1) NULL"},
+		{"share_links", "access_token", "VARCHAR(64) NULL"},
+		{"share_links", "password_hash", "VARCHAR(256) NULL"},
+	}
+	for _, c := range mysqlCols {
+		var count int
+		err := s.DB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
+			c.table, c.col,
+		).Scan(&count)
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			if _, err := s.DB.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.col, c.def)); err != nil {
+				return fmt.Errorf("mysql add column %s.%s: %w", c.table, c.col, err)
+			}
+		}
+	}
+
+	// Ensure idx_share_access_token exists on upgraded MySQL tables
+	var idxCount int
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'share_links' AND index_name = 'idx_share_access_token'`,
+	).Scan(&idxCount); err == nil && idxCount == 0 {
+		_, _ = s.DB.ExecContext(ctx, `CREATE UNIQUE INDEX idx_share_access_token ON share_links (access_token)`)
+	}
+
+	return nil
+}

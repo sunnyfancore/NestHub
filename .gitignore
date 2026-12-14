@@ -38,9 +38,9 @@ __pycache__/
 .reference/
 
 ## Database backups
-db/
-data/
-backups/
+/db/
+/data/
+/backups/
 .env
 .env.*
 !.env.example

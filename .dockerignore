@@ -6,10 +6,10 @@
 **/dist
 **/wwwroot
 **/AppData
-publish
-data
-db
-backups
+/publish
+/data
+/db
+/backups
 .env
 .env.*
 mysql-migration.env
