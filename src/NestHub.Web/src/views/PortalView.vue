@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@/styles/portal/index.css'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createCategory, deleteCategory, sortCategories, updateCategory } from '@/api/categories'
 import { createLink, deleteLink, sortLinks, updateLink } from '@/api/links'
@@ -8,7 +8,7 @@ import { clickPortalLink, searchPortal } from '@/api/portal'
 import { updateSearchEngine } from '@/api/site'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import UiIcon from '@/components/icons/UiIcon.vue'
-import CommandPalette, { type PaletteCommand, type PaletteLinkEntry } from '@/components/portal/CommandPalette.vue'
+import type { PaletteCommand, PaletteLinkEntry } from '@/components/portal/commandPaletteTypes'
 import PortalSiteIcon from '@/components/portal/PortalSiteIcon.vue'
 import PortalSkeleton from '@/components/portal/PortalSkeleton.vue'
 import { safeIconSource } from '@/components/portal/siteIcons'
@@ -19,7 +19,9 @@ import { usePortalFeedback } from '@/composables/usePortalFeedback'
 import { usePortalResource } from '@/composables/usePortalResource'
 import { usePortalTheme } from '@/composables/usePortalTheme'
 import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
-import { heatScore, indexLink, rankIndexedLinks, type IndexedLink } from '@/lib/pinyin'
+import { heatScore } from '@/lib/linkHeat'
+import type { IndexedLink } from '@/lib/pinyin'
+import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import { sanitizeHtml } from '@/lib/sanitizeHtml'
 import { useAuthStore } from '@/stores/auth'
 import { themeOptions } from '@/themes/registry'
@@ -32,12 +34,14 @@ import type {
   SavePortalLinkRequest,
 } from '@/types/models'
 
+const CommandPalette = defineAsyncComponent(() => import('@/components/portal/CommandPalette.vue'))
+const DesktopWidgets = defineAsyncComponent(() => import('@/components/portal/DesktopWidgets.vue'))
 const LoginDialog = defineAsyncComponent(() => import('@/components/portal/LoginDialog.vue'))
 const PortalCategoryDialog = defineAsyncComponent(() => import('@/components/portal/PortalCategoryDialog.vue'))
 const PortalLinkDialog = defineAsyncComponent(() => import('@/components/portal/PortalLinkDialog.vue'))
 const PortalQrDialog = defineAsyncComponent(() => import('@/components/portal/PortalQrDialog.vue'))
 
-type SearchEngine = 'baidu' | 'google' | 'bing' | 'toutiao' | 'sogou' | 'so360' | 'zhihu' | 'github'
+type SearchEngineOption = { label: string; value: string; urlTemplate: string }
 
 const PUBLIC_TENANT_ID = '00000000-0000-0000-0000-000000000001'
 const SEARCH_ENGINE_KEY = 'nesthub-search-engine'
@@ -93,7 +97,7 @@ const decorReady = ref(false)
 const logoFailed = ref(false)
 const scrolledDown = ref(false)
 const searchKeyword = ref('')
-const searchEngine = ref<SearchEngine>('google')
+const searchEngine = ref<string>('google')
 const searchEngineMenuVisible = ref(false)
 const createMenuVisible = ref(false)
 const searchSuggestionIndex = ref(-1)
@@ -107,7 +111,32 @@ const dockCategoryId = ref('')
 const workspaceViewMode = ref<WorkspaceViewMode>(readWorkspaceView())
 const activeSectionId = ref('')
 const paletteVisible = ref(false)
-const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
+const paletteLoaded = ref(false)
+const paletteRef = ref<{ setQuery: (value: string) => void } | null>(null)
+const pendingPaletteQuery = ref('')
+
+type PinyinModule = typeof import('@/lib/pinyin')
+const pinyinModule = shallowRef<PinyinModule | null>(null)
+let pinyinModulePromise: Promise<PinyinModule> | null = null
+
+function ensurePinyinModule(): Promise<PinyinModule> {
+  if (pinyinModule.value) return Promise.resolve(pinyinModule.value)
+  if (!pinyinModulePromise) {
+    pinyinModulePromise = import('@/lib/pinyin').then((mod) => {
+      pinyinModule.value = mod
+      return mod
+    })
+  }
+  return pinyinModulePromise
+}
+
+watch(paletteRef, (instance) => {
+  if (instance && pendingPaletteQuery.value) {
+    const q = pendingPaletteQuery.value
+    pendingPaletteQuery.value = ''
+    void nextTick(() => instance.setQuery(q))
+  }
+})
 const linkSortMode = ref<LinkSortMode>(readStorage(LINK_SORT_KEY) === 'hot' ? 'hot' : 'default')
 const frequentCollapsed = ref(readStorage(FREQUENT_COLLAPSED_KEY) === '1')
 
@@ -337,23 +366,26 @@ const categoryContextMenuStyle = computed(() =>
   menuPosition(categoryContextMenu.value.x, categoryContextMenu.value.y, categoryMenuSize.value),
 )
 
-const primarySearchEngines: Array<{ label: string; value: SearchEngine }> = [
-  { label: 'Google', value: 'google' },
-  { label: '百度', value: 'baidu' },
-  { label: 'Bing', value: 'bing' },
-  { label: 'GitHub', value: 'github' },
-  { label: '知乎', value: 'zhihu' },
+const builtInSearchEngines: SearchEngineOption[] = [
+  { label: 'Google', value: 'google', urlTemplate: 'https://www.google.com/search?q={q}' },
+  { label: '百度', value: 'baidu', urlTemplate: 'https://www.baidu.com/s?wd={q}' },
+  { label: 'Bing', value: 'bing', urlTemplate: 'https://cn.bing.com/search?q={q}' },
+  { label: 'GitHub', value: 'github', urlTemplate: 'https://github.com/search?q={q}' },
+  { label: '知乎', value: 'zhihu', urlTemplate: 'https://www.zhihu.com/search?type=content&q={q}' },
+  { label: '头条', value: 'toutiao', urlTemplate: 'https://so.toutiao.com/search?keyword={q}' },
+  { label: '搜狗', value: 'sogou', urlTemplate: 'https://www.sogou.com/web?query={q}' },
+  { label: '360', value: 'so360', urlTemplate: 'https://www.so.com/s?q={q}' },
 ]
-const extraSearchEngines: Array<{ label: string; value: SearchEngine }> = [
-  { label: '头条', value: 'toutiao' },
-  { label: '搜狗', value: 'sogou' },
-  { label: '360', value: 'so360' },
-]
-const searchEngines = [...primarySearchEngines, ...extraSearchEngines]
-const searchEngineValues = searchEngines.map((item) => item.value)
+
+const searchEngines = computed<SearchEngineOption[]>(() => {
+  const custom = (portal.value?.site.customSearchEngines ?? [])
+    .filter((item) => item?.id && item?.name && item?.urlTemplate)
+    .map((item) => ({ label: item.name, value: item.id, urlTemplate: item.urlTemplate }))
+  return [...builtInSearchEngines, ...custom]
+})
 
 const currentSearchEngineLabel = computed(() =>
-  searchEngines.find((item) => item.value === searchEngine.value)?.label || 'Google',
+  searchEngines.value.find((item) => item.value === searchEngine.value)?.label || 'Google',
 )
 
 const categoryParents = computed(() =>
@@ -479,20 +511,24 @@ const linkEntries = computed<PaletteLinkEntry[]>(() => {
 })
 
 const linkIndex = computed<IndexedLink<PaletteLinkEntry>[]>(() => {
+  const mod = pinyinModule.value
+  if (!mod) return []
   const now = Date.now()
-  return linkEntries.value.map((entry) => indexLink(entry, entry.link, entry.categoryPath, now))
+  return linkEntries.value.map((entry) => mod.indexLink(entry, entry.link, entry.categoryPath, now))
 })
 
 const hasStandbyLinks = computed(() => linkEntries.value.some(({ link }) => Boolean(link.standbyUrl)))
 
-// 常用速达：仅在已登录的个人视图展示，按「点击数 × 时间衰减」取前 8 个。
+// 常用速达：仅在已登录的个人视图展示，按「点击数 × 时间衰减」取前 8 个（直接用轻量 heatScore，无需加载拼音表）。
 const frequentLinks = computed(() => {
   if (!authStore.isAuthenticated || isPublicView.value) return []
-  return linkIndex.value
+  const now = Date.now()
+  return linkEntries.value
+    .map(({ link }) => ({ link, heat: heatScore(link.clickCount, link.lastVisitedAt, now) }))
     .filter((item) => item.heat > 0)
     .sort((left, right) => right.heat - left.heat)
     .slice(0, 8)
-    .map((item) => item.value.link)
+    .map((item) => item.link)
 })
 
 // Alt+1..9 依次对应置顶书签与常用书签（去重）。
@@ -570,14 +606,18 @@ function activeLinkContainerId(category: PortalCategory) {
 }
 
 function initSearchEngine(data: PortalResponse) {
-  const local = localStorage.getItem(SEARCH_ENGINE_KEY) as SearchEngine | null
-  const saved = data.site.defaultSearchEngine as SearchEngine | undefined
-  if (data.isAuthenticated && !isPublicView.value && saved && searchEngineValues.includes(saved)) {
+  const validValues = [
+    ...builtInSearchEngines.map((item) => item.value),
+    ...(data.site.customSearchEngines ?? []).map((item) => item.id),
+  ]
+  const local = localStorage.getItem(SEARCH_ENGINE_KEY)
+  const saved = data.site.defaultSearchEngine ?? undefined
+  if (data.isAuthenticated && !isPublicView.value && saved && validValues.includes(saved)) {
     searchEngine.value = saved
-  } else if (local && searchEngineValues.includes(local)) {
+  } else if (local && validValues.includes(local)) {
     searchEngine.value = local
   } else {
-    searchEngine.value = saved && searchEngineValues.includes(saved) ? saved : 'google'
+    searchEngine.value = saved && validValues.includes(saved) ? saved : 'google'
     localStorage.removeItem(SEARCH_ENGINE_KEY)
   }
 }
@@ -620,17 +660,10 @@ async function setPublicView(publicView: boolean) {
 
 function openSearchEngine(keyword: string) {
   const q = encodeURIComponent(keyword)
-  const urls: Record<SearchEngine, string> = {
-    baidu: `https://www.baidu.com/s?wd=${q}`,
-    google: `https://www.google.com/search?q=${q}`,
-    bing: `https://cn.bing.com/search?q=${q}`,
-    toutiao: `https://so.toutiao.com/search?keyword=${q}`,
-    sogou: `https://www.sogou.com/web?query=${q}`,
-    so360: `https://www.so.com/s?q=${q}`,
-    zhihu: `https://www.zhihu.com/search?type=content&q=${q}`,
-    github: `https://github.com/search?q=${q}`,
-  }
-  window.open(urls[searchEngine.value], '_blank', 'noopener,noreferrer')
+  const matched = searchEngines.value.find((item) => item.value === searchEngine.value) ?? builtInSearchEngines[0]!
+  const targetUrl = matched.urlTemplate.replace(/\{q\}/g, q)
+  if (!/^https?:\/\//i.test(targetUrl)) return
+  window.open(targetUrl, '_blank', 'noopener,noreferrer')
 }
 
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -647,8 +680,10 @@ async function onSearchInput(event?: Event) {
   searchSuggestionsVisible.value = false
   if (!keyword || (event instanceof InputEvent && event.isComposing)) return
 
-  // 本地零延迟模糊 + 拼音匹配优先；本地无结果时再回落到服务端检索。
-  const local = rankIndexedLinks(keyword, linkIndex.value, 8)
+  // 本地零延迟模糊 + 拼音匹配优先（首次输入时按需加载拼音模块）；本地无结果时再回落到服务端检索。
+  const mod = pinyinModule.value ?? await ensurePinyinModule()
+  if (portalDisposed || requestId !== searchRequestId) return
+  const local = mod.rankIndexedLinks(keyword, linkIndex.value, 8)
   if (local.length) {
     searchSuggestions.value = local.map(({ value }) => ({
       id: value.link.id,
@@ -825,8 +860,16 @@ function toggleLinkSortMode() {
 
 function openPalette(initialQuery = '') {
   closeAllPopovers()
+  paletteLoaded.value = true
+  void ensurePinyinModule()
   paletteVisible.value = true
-  if (initialQuery) void nextTick(() => paletteRef.value?.setQuery(initialQuery))
+  if (initialQuery) {
+    if (paletteRef.value) {
+      void nextTick(() => paletteRef.value?.setQuery(initialQuery))
+    } else {
+      pendingPaletteQuery.value = initialQuery
+    }
+  }
 }
 
 /** 临时预览主题：写入 ?preview 查询参数，不修改站点配置。 */
@@ -945,6 +988,7 @@ async function submitCategory(payload: SavePortalCategoryRequest) {
       void notifySuccess('分类已创建。')
     }
     categoryDialogVisible.value = false
+    notifyPortalDataChanged()
     await loadPortal(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '分类保存失败。')
@@ -959,6 +1003,7 @@ async function removeCategory(category: PortalCategory) {
   try {
     await deleteCategory(category.id, getTargetTenantId())
     void notifySuccess('分类已删除。')
+    notifyPortalDataChanged()
     await loadPortal(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '分类删除失败。')
@@ -990,6 +1035,7 @@ async function submitLink(payload: SavePortalLinkRequest) {
       void notifySuccess('链接已创建。')
     }
     linkDialogVisible.value = false
+    notifyPortalDataChanged()
     await loadPortal(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '链接保存失败。')
@@ -1004,6 +1050,7 @@ async function removeLink(link: PortalLink) {
   try {
     await deleteLink(link.id, getTargetTenantId())
     void notifySuccess('链接已删除。')
+    notifyPortalDataChanged()
     await loadPortal(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '链接删除失败。')
@@ -1223,11 +1270,11 @@ function toggleSearchEngineMenu() {
   searchEngineMenuVisible.value = next
 }
 
-function selectSearchEngine(value: SearchEngine) {
+function selectSearchEngine(value: string) {
   searchEngine.value = value
   searchEngineMenuVisible.value = false
   localStorage.setItem(SEARCH_ENGINE_KEY, value)
-  if (authStore.isAuthenticated && !isPublicView.value) {
+  if (authStore.isAuthenticated && !isPublicView.value && value.length <= 20) {
     updateSearchEngine(value).catch(() => {})
   }
 }
@@ -2311,6 +2358,11 @@ onBeforeUnmount(() => {
               </div>
             </transition>
           </div>
+          <DesktopWidgets
+            v-if="navigationLayout === 'dock' && portal"
+            :synced="Boolean(authStore.isAuthenticated && !isPublicView)"
+            :tenant-id="portal.tenant.id"
+          />
         </section>
         <PortalSkeleton v-if="skeletonVisible && loading && !portal" />
 
@@ -2761,6 +2813,7 @@ onBeforeUnmount(() => {
     </div>
 
     <CommandPalette
+      v-if="paletteLoaded"
       ref="paletteRef"
       v-model="paletteVisible"
       :index="linkIndex"

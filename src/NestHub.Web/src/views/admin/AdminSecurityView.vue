@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Copy, History, KeyRound, Lock, Mail, RefreshCw, Save, Send, ShieldCheck, ShieldOff } from 'lucide-vue-next'
+import { Copy, Fingerprint, History, KeyRound, Lock, Mail, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-vue-next'
 import { getSecurityAuditLogs } from '@/api/admin'
 import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, setupTwoFactor } from '@/api/auth'
+import { deletePasskey, getPasskeyRegisterOptions, listPasskeys, verifyPasskeyRegister } from '@/api/passkeys'
 import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
 import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
-import { toast } from '@/composables/useFeedback'
+import { confirmDialog, toast } from '@/composables/useFeedback'
 import { qrCodeSvg } from '@/lib/qrcode'
 import { copyText } from '@/lib/utils'
+import { createPasskeyCredential, formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
-import type { SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
+import type { PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
 const authStore = useAuthStore()
 
@@ -224,6 +226,9 @@ const ACTION_LABELS: Record<string, string> = {
   share_password_failed: '分享密码错误',
   tenant_active_changed: '变更租户状态',
   tenant_password_reset: '重置租户密码',
+  passkey_registered: '注册通行密钥',
+  passkey_deleted: '删除通行密钥',
+  passkey_login: '通行密钥登录',
 }
 
 /** 将服务端事件标识翻译为中文，兼容大小写与点号写法，未知事件原样展示。 */
@@ -257,8 +262,72 @@ async function loadAuditLogs() {
   }
 }
 
+// ── 通行密钥（Passkey / WebAuthn） ──
+
+const passkeySupported = isPasskeySupported()
+const passkeys = ref<PasskeyItem[]>([])
+const passkeysLoading = ref(false)
+const passkeyName = ref('')
+const passkeyRegistering = ref(false)
+const passkeyDeletingId = ref('')
+
+async function loadPasskeys() {
+  passkeysLoading.value = true
+  try {
+    passkeys.value = await listPasskeys()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '获取通行密钥列表失败。')
+  } finally {
+    passkeysLoading.value = false
+  }
+}
+
+async function handleRegisterPasskey() {
+  if (passkeyRegistering.value) return
+  if (!passkeySupported) {
+    toast.warning('当前浏览器不支持通行密钥（Passkey）。')
+    return
+  }
+  passkeyRegistering.value = true
+  try {
+    const options = await getPasskeyRegisterOptions()
+    const attestation = await createPasskeyCredential(options)
+    const name = passkeyName.value.trim() || undefined
+    await verifyPasskeyRegister({ ...attestation, name })
+    passkeyName.value = ''
+    toast.success('通行密钥已添加，下次登录可直接使用指纹或面容免密登录。')
+    await loadPasskeys()
+  } catch (error) {
+    toast.error(formatPasskeyError(error, '添加通行密钥失败，请确认使用 HTTPS 或 localhost 访问。'))
+  } finally {
+    passkeyRegistering.value = false
+  }
+}
+
+async function handleDeletePasskey(item: PasskeyItem) {
+  if (passkeyDeletingId.value) return
+  const confirmed = await confirmDialog({
+    title: '删除通行密钥',
+    message: `确认删除通行密钥「${item.name || '未命名设备'}」吗？删除后该设备将无法继续免密登录。`,
+    confirmText: '删除',
+    variant: 'danger',
+  })
+  if (!confirmed) return
+  passkeyDeletingId.value = item.id
+  try {
+    await deletePasskey(item.id)
+    toast.success('通行密钥已删除。')
+    await loadPasskeys()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '删除通行密钥失败。')
+  } finally {
+    passkeyDeletingId.value = ''
+  }
+}
+
 onMounted(() => {
   void loadTwoFactor()
+  void loadPasskeys()
   void load()
   void loadAuditLogs()
 })
@@ -308,6 +377,74 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         <UiButton v-else variant="primary" class="shrink-0 max-sm:min-h-10" :disabled="!twoFactor" @click="openSetup">
           <ShieldCheck class="size-4" aria-hidden="true" />开启两步验证
         </UiButton>
+      </div>
+    </section>
+
+    <!-- 通行密钥（Passkey / WebAuthn，所有用户可见） -->
+    <section :class="cardClass" aria-labelledby="passkey-title">
+      <UiSpinner v-if="passkeysLoading && !passkeys.length" overlay label="正在读取通行密钥…" />
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Fingerprint class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="passkey-title" class="text-[15px] font-semibold text-[var(--ui-text)]">通行密钥 (Passkey)</h2>
+            <p :class="hintClass">使用 Windows Hello、Touch ID、Face ID 或硬件安全密钥免密登录，无需输入密码和动态验证码。</p>
+          </div>
+        </div>
+        <UiBadge :variant="passkeys.length ? 'success' : 'default'" dot>{{ passkeys.length ? `已绑定 ${passkeys.length} 个` : '未绑定' }}</UiBadge>
+      </div>
+      <div class="grid gap-4 p-4 sm:p-6">
+        <UiAlert
+          v-if="!passkeySupported"
+          variant="warning"
+          description="当前浏览器或非 HTTPS 环境不支持 WebAuthn 通行密钥，请使用现代浏览器并通过 HTTPS 或 localhost 访问。"
+        />
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <UiInput
+            v-model="passkeyName"
+            :disabled="!passkeySupported || passkeyRegistering"
+            :maxlength="60"
+            placeholder="设备名称（可选，例如：MacBook Touch ID / 办公室电脑）"
+            aria-label="通行密钥设备名称"
+            class="min-w-0 max-sm:h-11 max-sm:text-base sm:flex-1"
+            @enter="handleRegisterPasskey"
+          />
+          <UiButton
+            variant="primary"
+            class="shrink-0 max-sm:min-h-10"
+            :loading="passkeyRegistering"
+            :disabled="!passkeySupported"
+            @click="handleRegisterPasskey"
+          >
+            <Plus v-if="!passkeyRegistering" class="size-4" aria-hidden="true" />添加通行密钥
+          </UiButton>
+        </div>
+
+        <ul v-if="passkeys.length" class="divide-y divide-[var(--ui-border)] rounded-xl border border-[var(--ui-border)]">
+          <li
+            v-for="item in passkeys"
+            :key="item.id"
+            class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+          >
+            <div class="min-w-0">
+              <p class="truncate text-[13px] font-medium text-[var(--ui-text)]">{{ item.name || '未命名通行密钥' }}</p>
+              <p class="mt-0.5 text-xs text-[var(--ui-text-subtle)]">
+                添加于 {{ formatTime(item.createdAt) }}
+                <template v-if="item.lastUsedAt"> · 最近使用 {{ formatTime(item.lastUsedAt) }}</template>
+              </p>
+            </div>
+            <UiButton
+              size="sm"
+              variant="danger-outline"
+              :loading="passkeyDeletingId === item.id"
+              :disabled="Boolean(passkeyDeletingId && passkeyDeletingId !== item.id)"
+              @click="handleDeletePasskey(item)"
+            >
+              <Trash2 v-if="passkeyDeletingId !== item.id" class="size-3.5" aria-hidden="true" />删除
+            </UiButton>
+          </li>
+        </ul>
+        <p v-else-if="!passkeysLoading" :class="hintClass">暂未绑定通行密钥。添加后即可在登录页一键使用指纹、面容或安全密钥登录。</p>
       </div>
     </section>
 

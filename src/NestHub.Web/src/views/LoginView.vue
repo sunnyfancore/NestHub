@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Compass, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-vue-next'
+import { ArrowLeft, Compass, Fingerprint, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-vue-next'
 import { UiButton, UiInput } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
+import { formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const loading = ref(false)
+const passkeyLoading = ref(false)
+const passkeySupported = isPasskeySupported()
 
 const loginForm = ref({
   email: '',
@@ -67,6 +70,20 @@ async function submit() {
     toast.error(error?.response?.data?.message || '请求失败，请稍后重试。')
   } finally {
     loading.value = false
+  }
+}
+
+async function submitPasskey() {
+  if (loading.value || passkeyLoading.value) return
+  passkeyLoading.value = true
+  try {
+    await authStore.loginWithPasskey(loginForm.value.email.trim() || undefined)
+    toast.success('通行密钥登录成功，欢迎回来。')
+    await router.replace(loginDestination())
+  } catch (error) {
+    toast.error(formatPasskeyError(error, '通行密钥登录失败，请重试。'))
+  } finally {
+    passkeyLoading.value = false
   }
 }
 </script>
@@ -166,9 +183,29 @@ async function submit() {
             </UiInput>
           </div>
 
-          <UiButton type="submit" variant="primary" size="lg" class="w-full mt-2" :loading="loading">
+          <UiButton type="submit" variant="primary" size="lg" class="w-full mt-2" :loading="loading" :disabled="passkeyLoading">
             登录
           </UiButton>
+
+          <template v-if="passkeySupported">
+            <div class="relative flex items-center py-1">
+              <span class="flex-1 border-t border-[var(--ui-border)]" />
+              <span class="px-3 text-xs text-[var(--ui-text-subtle)]">或</span>
+              <span class="flex-1 border-t border-[var(--ui-border)]" />
+            </div>
+            <UiButton
+              type="button"
+              variant="outline"
+              size="lg"
+              class="w-full"
+              :loading="passkeyLoading"
+              :disabled="loading"
+              @click="submitPasskey"
+            >
+              <Fingerprint v-if="!passkeyLoading" class="size-4" aria-hidden="true" />
+              使用通行密钥登录
+            </UiButton>
+          </template>
         </form>
 
         <div class="mt-4 border-t border-[var(--ui-border)] pt-2 sm:mt-6 sm:pt-4 flex justify-center">

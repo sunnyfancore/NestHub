@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { Activity, Copy, FolderInput, Import, Layers, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Tag, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { Activity, Copy, FolderInput, ImageOff, Import, Layers, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Tag, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiCheckbox, UiDialog, UiEmpty, UiInput, UiPagination, UiSelect, UiSpinner } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
+import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { batchLinks, getAdminCategories, getAdminLinks, getDuplicateLinks, mergeDuplicateLinks, runLinkHealthCheck } from '@/api/admin'
+import { batchLinks, getAdminCategories, getAdminLinks, getBrokenIcons, getDuplicateLinks, mergeDuplicateLinks, refreshBrokenIcons, runLinkHealthCheck } from '@/api/admin'
 import { createLink, deleteLink, updateLink } from '@/api/links'
 import PortalLinkDialog from '@/components/portal/PortalLinkDialog.vue'
 import type {
   AdminCategoryItem,
   AdminLinkItem,
+  BrokenIconItem,
+  BrokenIconReason,
   DuplicateGroup,
   LinkBatchAction,
   PortalCategoryOption,
@@ -212,6 +215,7 @@ async function applyBatch(action: LinkBatchAction, extra: { categoryId?: string;
     const { affected } = await batchLinks({ ids, action, ...extra }, tenantId)
     if (tenantId !== targetTenantId.value) return false
     toast.success(`已${ACTION_LABEL[action]} ${affected} 条链接。`)
+    notifyPortalDataChanged()
     clearSelection()
     await loadLinks()
     return true
@@ -313,7 +317,67 @@ async function mergeGroups(groups: DuplicateGroup[]) {
   } finally {
     duplicateGroups.value = duplicateGroups.value.filter(group => !merged.has(group.normalizedUrl))
     mergingKey.value = ''
-    if (merged.size) await loadLinks()
+    if (merged.size) {
+      notifyPortalDataChanged()
+      await loadLinks()
+    }
+  }
+}
+
+// ── 破图集中治理 ──
+const brokenVisible = ref(false)
+const brokenLoading = ref(false)
+const brokenItems = ref<BrokenIconItem[]>([])
+const refreshingIconId = ref('')
+
+const BROKEN_REASON_META: Record<BrokenIconReason, { label: string; variant: BadgeVariant }> = {
+  missing: { label: '无图标', variant: 'outline' },
+  invalid: { label: '无效地址', variant: 'warning' },
+  unreachable: { label: '图标不可达', variant: 'danger' },
+}
+
+function brokenReasonMeta(reason: BrokenIconReason) {
+  return BROKEN_REASON_META[reason] ?? { label: reason, variant: 'outline' as BadgeVariant }
+}
+
+async function openBrokenIcons() {
+  brokenVisible.value = true
+  brokenLoading.value = true
+  brokenItems.value = []
+  const tenantId = targetTenantId.value
+  try {
+    const items = await getBrokenIcons(tenantId)
+    if (tenantId !== targetTenantId.value) return
+    brokenItems.value = items
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '检测异常图标失败。')
+  } finally {
+    brokenLoading.value = false
+  }
+}
+
+async function handleRefreshIcons(ids?: string[]) {
+  if (refreshingIconId.value) return
+  const tenantId = targetTenantId.value
+  refreshingIconId.value = ids?.length === 1 ? ids[0]! : '*'
+  try {
+    const result = await refreshBrokenIcons(tenantId, ids)
+    if (tenantId !== targetTenantId.value) return
+    const msg = `图标重抓完成：检测 ${result.checked} 条，更新 ${result.updated} 条，失败 ${result.failed} 条。`
+    if (result.updated > 0) {
+      toast.success(msg)
+      notifyPortalDataChanged()
+      await loadLinks()
+    } else if (result.failed > 0) {
+      toast.warning(msg)
+    } else {
+      toast.info(msg)
+    }
+    brokenItems.value = await getBrokenIcons(tenantId)
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '批量重抓图标失败。')
+  } finally {
+    refreshingIconId.value = ''
   }
 }
 
@@ -372,6 +436,7 @@ async function submit(payload: SavePortalLinkRequest) {
     }
 
     dialogVisible.value = false
+    notifyPortalDataChanged()
     await loadLinks()
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '链接保存失败。')
@@ -390,6 +455,7 @@ async function remove(item: AdminLinkItem) {
   try {
     await deleteLink(item.id, targetTenantId.value)
     toast.success('链接已删除。')
+    notifyPortalDataChanged()
     await loadLinks()
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '链接删除失败。')
@@ -399,6 +465,7 @@ async function remove(item: AdminLinkItem) {
 watch(() => route.path, async () => {
   dialogVisible.value = false
   duplicateVisible.value = false
+  brokenVisible.value = false
   batchDialog.value.open = false
   clearSelection()
   categoriesReady.value = false
@@ -424,6 +491,7 @@ onMounted(async () => {
         <UiButton class="h-10 sm:h-9" @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
         <UiButton class="h-10 sm:h-9" :loading="checking" :disabled="loading" @click="runHealthCheck()"><Activity v-if="!checking" class="size-4" />{{ checking ? '巡检中…' : '立即巡检' }}</UiButton>
         <UiButton class="h-10 sm:h-9" @click="openDuplicates"><Layers class="size-4" />重复检测</UiButton>
+        <UiButton class="h-10 sm:h-9" @click="openBrokenIcons"><ImageOff class="size-4" />破图治理</UiButton>
         <UiButton class="h-10 sm:h-9" :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
@@ -655,6 +723,64 @@ onMounted(async () => {
           :disabled="!!mergingKey"
           @click="mergeGroups(duplicateGroups)"
         >全部合并（{{ duplicateGroups.length }} 组）</UiButton>
+      </template>
+    </UiDialog>
+
+    <UiDialog
+      :open="brokenVisible"
+      title="破图集中治理"
+      description="扫描缺失图标、无效地址或加载失败的链接图标，支持单条或一键批量重抓站点图标。"
+      max-width="720px"
+      :prevent-close="!!refreshingIconId"
+      @update:open="brokenVisible = $event"
+    >
+      <div class="relative min-h-32 space-y-2.5">
+        <UiSpinner v-if="brokenLoading" overlay label="正在检测链接图标…" />
+        <UiEmpty
+          v-if="!brokenLoading && !brokenItems.length"
+          title="所有链接图标正常"
+          description="未发现缺失或无效的链接图标。"
+        />
+        <ul v-else-if="brokenItems.length" class="divide-y divide-[var(--ui-border)] rounded-xl border border-[var(--ui-border)]">
+          <li
+            v-for="item in brokenItems"
+            :key="item.id"
+            class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-sm hover:bg-[var(--ui-hover)]"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="truncate font-medium" :title="item.title">{{ item.title }}</span>
+                <UiBadge :variant="brokenReasonMeta(item.reason).variant" class="shrink-0">
+                  {{ brokenReasonMeta(item.reason).label }}
+                </UiBadge>
+                <UiBadge variant="outline" class="hidden shrink-0 sm:inline-flex">{{ item.categoryName || '未分类' }}</UiBadge>
+              </div>
+              <p class="mt-0.5 truncate text-xs text-[var(--ui-text-subtle)]" :title="item.url">{{ item.url }}</p>
+            </div>
+            <UiButton
+              size="sm"
+              variant="outline"
+              class="h-8 shrink-0"
+              :loading="refreshingIconId === item.id"
+              :disabled="!!refreshingIconId && refreshingIconId !== item.id"
+              @click="handleRefreshIcons([item.id])"
+            >
+              <RefreshCw v-if="refreshingIconId !== item.id" class="size-3.5" aria-hidden="true" />重抓
+            </UiButton>
+          </li>
+        </ul>
+      </div>
+      <template #footer>
+        <UiButton :disabled="!!refreshingIconId" @click="brokenVisible = false">关闭</UiButton>
+        <UiButton
+          v-if="brokenItems.length"
+          variant="primary"
+          :loading="refreshingIconId === '*'"
+          :disabled="!!refreshingIconId"
+          @click="handleRefreshIcons(brokenItems.map(item => item.id))"
+        >
+          <RefreshCw v-if="refreshingIconId !== '*'" class="size-3.5" aria-hidden="true" />一键重抓全部（{{ brokenItems.length }}）
+        </UiButton>
       </template>
     </UiDialog>
   </div>

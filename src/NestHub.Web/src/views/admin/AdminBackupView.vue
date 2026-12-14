@@ -11,9 +11,10 @@ import {
   testBackupWebdav,
   updateBackupConfig,
 } from '@/api/admin'
-import { UiAlert, UiBadge, UiButton, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
+import { UiAlert, UiBadge, UiButton, UiInput, UiSelect, UiSpinner, UiSwitch } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
+import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import type { RestoreMode, RestorePreview, RestoreResult } from '@/types/models'
 
 const authStore = useAuthStore()
@@ -97,6 +98,7 @@ function isLoading(key: 'html' | 'json') {
 const fileInput = ref<HTMLInputElement>()
 const restoreFileName = ref('')
 const restorePayload = ref<unknown>(null)
+const selectedSourceTenantId = ref('')
 const preview = ref<RestorePreview | null>(null)
 const previewing = ref(false)
 const restoring = ref(false)
@@ -105,10 +107,18 @@ const restoreSite = ref(false)
 const restoreResult = ref<RestoreResult | null>(null)
 let previewSequence = 0
 
+const sourceTenantOptions = computed(() =>
+  (preview.value?.availableTenants ?? []).map(item => ({
+    value: item.tenantId,
+    label: `${item.tenantName || item.tenantId}（${item.categoriesCount} 分类 / ${item.linksCount} 链接）`,
+  })),
+)
+
 function resetRestore() {
   ++previewSequence
   restoreFileName.value = ''
   restorePayload.value = null
+  selectedSourceTenantId.value = ''
   preview.value = null
   restoreResult.value = null
   restoreMode.value = 'merge'
@@ -117,13 +127,39 @@ function resetRestore() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
+async function runRestorePreview(parsed: unknown, sourceTenantId?: string) {
+  const sequence = ++previewSequence
+  previewing.value = true
+  restoreResult.value = null
+  try {
+    const result = await previewRestore(parsed, undefined, sourceTenantId || undefined)
+    if (sequence !== previewSequence) return
+    restorePayload.value = parsed
+    preview.value = result
+    selectedSourceTenantId.value = result.selectedTenantId ?? sourceTenantId ?? ''
+    restoreSite.value = false
+  } catch (error: any) {
+    if (sequence !== previewSequence) return
+    toast.error(error?.response?.data?.message || '解析备份失败。')
+  } finally {
+    if (sequence === previewSequence) previewing.value = false
+  }
+}
+
+async function handleSourceTenantChange(tenantId: string) {
+  selectedSourceTenantId.value = tenantId
+  if (!restorePayload.value) return
+  await runRestorePreview(restorePayload.value, tenantId)
+}
+
 /** 读取并解析所选 JSON 文件，随后调用服务端预览。 */
 async function handleRestoreFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  const sequence = ++previewSequence
+  ++previewSequence
   restoreFileName.value = file.name
   restorePayload.value = null
+  selectedSourceTenantId.value = ''
   preview.value = null
   restoreResult.value = null
   if (file.size > 10 * 1024 * 1024) {
@@ -141,23 +177,15 @@ async function handleRestoreFile(event: Event) {
     toast.error('备份文件格式不正确。')
     return
   }
-  previewing.value = true
-  try {
-    const result = await previewRestore(parsed)
-    if (sequence !== previewSequence) return
-    restorePayload.value = parsed
-    preview.value = result
-    restoreSite.value = false
-  } catch (error: any) {
-    if (sequence !== previewSequence) return
-    toast.error(error?.response?.data?.message || '解析备份失败。')
-  } finally {
-    if (sequence === previewSequence) previewing.value = false
-  }
+  await runRestorePreview(parsed)
 }
 
 async function handleRestore() {
   if (!preview.value || !restorePayload.value || restoring.value) return
+  if (preview.value.isMultiTenant && !selectedSourceTenantId.value) {
+    toast.warning('请先选择要恢复的来源租户。')
+    return
+  }
   if (restoreMode.value === 'replace') {
     const confirmed = await confirmDialog({
       title: '覆盖恢复',
@@ -173,7 +201,9 @@ async function handleRestore() {
       mode: restoreMode.value,
       restoreSite: restoreSite.value && preview.value.hasSite,
       backup: restorePayload.value,
+      sourceTenantId: preview.value.isMultiTenant ? selectedSourceTenantId.value || undefined : undefined,
     })
+    notifyPortalDataChanged()
     toast.success('备份已恢复，刷新页面后可查看最新数据。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '恢复失败。')
@@ -384,6 +414,25 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         </div>
 
         <template v-if="preview">
+          <div
+            v-if="preview.isMultiTenant && sourceTenantOptions.length"
+            class="grid gap-2 rounded-xl border border-[var(--ui-accent)]/35 bg-[var(--ui-accent-soft)]/50 p-3.5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span :class="labelClass">检测到全租户自动备份包（共 {{ sourceTenantOptions.length }} 个租户）</span>
+              <UiBadge variant="accent">自动备份</UiBadge>
+            </div>
+            <p :class="hintClass">请选择要提取并恢复到当前空间的来源租户，切换后下方预览统计会同步刷新。</p>
+            <UiSelect
+              :model-value="selectedSourceTenantId"
+              :options="sourceTenantOptions"
+              :disabled="previewing || restoring"
+              placeholder="选择要恢复的来源租户"
+              aria-label="选择来源租户"
+              @update:model-value="handleSourceTenantChange"
+            />
+          </div>
+
           <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div class="min-w-0 rounded-xl bg-[var(--ui-subtle)] px-3 py-2.5">
               <dt :class="hintClass">备份分类</dt><dd class="text-lg font-semibold tabular-nums">{{ preview.categoriesCount }}</dd>

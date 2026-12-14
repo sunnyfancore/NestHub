@@ -1,5 +1,5 @@
 import { http } from '@/api/http'
-import type { PortalResponse, PortalSearchResult } from '@/types/models'
+import type { PortalResponse, PortalSearchResult, PortalWidgetsData } from '@/types/models'
 
 export async function getPortal(publicView?: boolean): Promise<PortalResponse> {
   const params: Record<string, unknown> = {}
@@ -38,4 +38,17 @@ export async function searchPortal(keyword: string, publicView?: boolean): Promi
 
 export async function clickPortalLink(id: string): Promise<void> {
   await http.post(`/portal/links/${id}/click`)
+}
+
+export async function getPortalWidgets(): Promise<PortalWidgetsData> {
+  const { data } = await http.get<PortalWidgetsData>('/portal/widgets')
+  return data
+}
+
+export async function updatePortalWidgets(payload: {
+  noteContent: string
+  todos: PortalWidgetsData['todos']
+}): Promise<PortalWidgetsData> {
+  const { data } = await http.put<PortalWidgetsData>('/portal/widgets', payload)
+  return data
 }

@@ -8,6 +8,7 @@ import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminCategories } from '@/api/admin'
 import { deleteCategory, updateCategory, createCategory, sortCategories } from '@/api/categories'
+import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import PortalCategoryDialog from '@/components/portal/PortalCategoryDialog.vue'
 import type {
   AdminCategoryItem,
@@ -131,6 +132,7 @@ async function submit(payload: SavePortalCategoryRequest) {
       toast.success('分类已创建。')
     }
     dialogVisible.value = false
+    notifyPortalDataChanged()
     await load()
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '分类保存失败。')
@@ -153,6 +155,7 @@ async function remove(item: AdminCategoryItem) {
   try {
     await deleteCategory(item.id, targetTenantId.value)
     toast.success('分类已删除。')
+    notifyPortalDataChanged()
     await load()
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '分类删除失败。')
@@ -187,6 +190,7 @@ function bindSorting(container: HTMLElement, siblings: AdminCategoryItem[], leve
       sorting.value = true
       try {
         await sortCategories(orderedIds, tenantId)
+        notifyPortalDataChanged()
         toast.success(level === 'parent' ? '分类排序已更新。' : '子分类排序已更新。')
       } catch (error: any) {
         toast.error(error?.response?.data?.message || '排序失败。')
@@ -240,6 +244,7 @@ async function handleSortKey(event: KeyboardEvent, item: AdminCategoryItem, leve
   sorting.value = true
   try {
     await sortCategories(orderedIds, tenantId)
+    notifyPortalDataChanged()
     sortAnnouncement.value = `「${item.name}」已移至第 ${target + 1} 位，共 ${siblings.length} 项。`
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '排序失败。')

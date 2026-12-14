@@ -2,12 +2,12 @@
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Check, ImageUp, LayoutPanelTop, Save, Search, Trash2, Type, Undo2 } from 'lucide-vue-next'
-import { getSiteSettings, updateSiteSettings, uploadLogo } from '@/api/site'
+import { Check, Globe, ImageUp, LayoutPanelTop, Plus, Save, Search, Trash2, Type, Undo2 } from 'lucide-vue-next'
+import { getSiteSettings, updateCustomSearchEngines, updateSiteSettings, uploadLogo } from '@/api/site'
 import { UiBadge, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { cn } from '@/lib/utils'
-import type { SaveSiteSettingsRequest } from '@/types/models'
+import type { CustomSearchEngine, SaveSiteSettingsRequest } from '@/types/models'
 
 const route = useRoute()
 const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
@@ -34,6 +34,20 @@ const form = ref<SaveSiteSettingsRequest>({
   logoMode: 'compact',
   showBottomDock: true,
 })
+const customEngines = ref<CustomSearchEngine[]>([])
+const savedEnginesSnapshot = ref('[]')
+const enginesSaving = ref(false)
+const newEngineName = ref('')
+const newEngineTemplate = ref('')
+const enginesDirty = computed(() => ready.value && JSON.stringify(customEngines.value) !== savedEnginesSnapshot.value)
+
+const ENGINE_PRESETS: Array<{ name: string; urlTemplate: string }> = [
+  { name: 'GitHub', urlTemplate: 'https://github.com/search?q={q}' },
+  { name: 'MDN', urlTemplate: 'https://developer.mozilla.org/zh-CN/search?q={q}' },
+  { name: 'npm', urlTemplate: 'https://www.npmjs.com/search?q={q}' },
+  { name: 'Docker Hub', urlTemplate: 'https://hub.docker.com/search?q={q}' },
+  { name: '知乎', urlTemplate: 'https://www.zhihu.com/search?type=content&q={q}' },
+]
 /** 最近一次读取或保存成功的表单快照，用于未保存提示与放弃修改。 */
 const snapshot = ref('')
 const dirty = computed(() => ready.value && JSON.stringify(form.value) !== snapshot.value)
@@ -65,6 +79,8 @@ async function load() {
     const result = await getSiteSettings(targetTenantId.value)
     if (currentRequest !== requestId) return
     form.value = result
+    customEngines.value = (result.customSearchEngines ?? []).map(item => ({ ...item }))
+    savedEnginesSnapshot.value = JSON.stringify(customEngines.value)
     takeSnapshot()
     ready.value = true
   } catch (error: any) {
@@ -134,6 +150,79 @@ async function handleLogoChange(event: Event) {
 
 function removeLogo() {
   form.value.logoUrl = ''
+}
+
+function makeEngineId(name: string): string {
+  // Keep <= 19 chars so it fits default_search_engine VARCHAR(20) and matches ^[a-zA-Z0-9_-]{1,32}$.
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 12)
+  const suffix = Math.random().toString(36).slice(2, 6)
+  return `c-${slug || 'eng'}-${suffix}`
+}
+
+function addCustomEngine(preset?: { name: string; urlTemplate: string }) {
+  const name = (preset ? preset.name : newEngineName.value).trim()
+  const urlTemplate = (preset ? preset.urlTemplate : newEngineTemplate.value).trim()
+  if (!name) {
+    toast.warning('请填写搜索引擎名称。')
+    return
+  }
+  if (!/^https?:\/\//i.test(urlTemplate) || !urlTemplate.includes('{q}')) {
+    toast.warning('搜索地址模板需以 http:// 或 https:// 开头，且包含 {q} 占位符。')
+    return
+  }
+  if (customEngines.value.length >= 20) {
+    toast.warning('最多添加 20 个自定义搜索引擎。')
+    return
+  }
+  if (customEngines.value.some(item => item.urlTemplate === urlTemplate)) {
+    toast.info('该搜索模板已存在。')
+    return
+  }
+  customEngines.value.push({ id: makeEngineId(name), name, urlTemplate })
+  if (!preset) {
+    newEngineName.value = ''
+    newEngineTemplate.value = ''
+  }
+}
+
+function removeCustomEngine(index: number) {
+  customEngines.value.splice(index, 1)
+}
+
+async function saveCustomEngines() {
+  if (!ready.value || enginesSaving.value) return
+  for (const engine of customEngines.value) {
+    if (!engine.name.trim()) {
+      toast.warning('搜索引擎名称不能为空。')
+      return
+    }
+    if (!/^https?:\/\//i.test(engine.urlTemplate.trim()) || !engine.urlTemplate.includes('{q}')) {
+      toast.warning(`「${engine.name}」的搜索地址模板必须以 http(s):// 开头并包含 {q}。`)
+      return
+    }
+  }
+  const tenant = targetTenantId.value
+  enginesSaving.value = true
+  try {
+    const saved = await updateCustomSearchEngines(
+      customEngines.value.map(item => ({
+        id: item.id,
+        name: item.name.trim(),
+        urlTemplate: item.urlTemplate.trim(),
+        icon: item.icon?.trim() || undefined,
+      })),
+      tenant,
+    )
+    localStorage.removeItem(CACHE_KEY)
+    if (tenant !== targetTenantId.value) return
+    customEngines.value = saved.map(item => ({ ...item }))
+    savedEnginesSnapshot.value = JSON.stringify(customEngines.value)
+    toast.success('自定义搜索引擎已保存。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '保存自定义搜索引擎失败。')
+  } finally {
+    enginesSaving.value = false
+  }
 }
 
 watch(targetTenantId, () => { ready.value = false; saving.value = false; uploading.value = false; void load() }, { immediate: true })
@@ -306,5 +395,82 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         </div>
       </div>
     </form>
+
+    <!-- 自定义搜索引擎管理 -->
+    <section v-if="ready" :class="cardClass" aria-labelledby="custom-engines-title">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Globe class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="custom-engines-title" class="text-[15px] font-semibold text-[var(--ui-text)]">自定义搜索引擎</h2>
+            <p :class="hintClass">添加内部 Wiki、代码仓库、文档站或私有搜索入口，前台搜索栏与 Ctrl+K 命令面板均可直接切换使用。</p>
+          </div>
+        </div>
+        <UiBadge :variant="enginesDirty ? 'warning' : 'default'" dot>{{ enginesDirty ? '有未保存更改' : `${customEngines.length} 个` }}</UiBadge>
+      </div>
+
+      <div class="grid gap-4 p-4 sm:p-6">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-[var(--ui-text-subtle)]">快速添加：</span>
+          <button
+            v-for="preset in ENGINE_PRESETS"
+            :key="preset.name"
+            type="button"
+            class="inline-flex items-center gap-1 rounded-full border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--ui-text-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-accent)] cursor-pointer"
+            @click="addCustomEngine(preset)"
+          >
+            <Plus class="size-3" aria-hidden="true" />{{ preset.name }}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-[160px_1fr_auto]">
+          <UiInput v-model="newEngineName" placeholder="名称（如 内网 Wiki）" aria-label="搜索引擎名称" class="h-10 sm:h-9" />
+          <UiInput
+            v-model="newEngineTemplate"
+            placeholder="地址模板（含 {q}，如 https://wiki.local/search?q={q}）"
+            aria-label="搜索地址模板"
+            class="h-10 sm:h-9"
+            @enter="addCustomEngine()"
+          />
+          <UiButton variant="outline" class="h-10 sm:h-9" @click="addCustomEngine()">
+            <Plus class="size-4" aria-hidden="true" />添加
+          </UiButton>
+        </div>
+
+        <ul v-if="customEngines.length" class="divide-y divide-[var(--ui-border)] rounded-xl border border-[var(--ui-border)]">
+          <li
+            v-for="(engine, index) in customEngines"
+            :key="engine.id"
+            class="grid grid-cols-1 gap-2 p-3 sm:grid-cols-[160px_1fr_auto] sm:items-center"
+          >
+            <UiInput v-model="engine.name" aria-label="引擎名称" class="h-9" />
+            <UiInput v-model="engine.urlTemplate" aria-label="地址模板" class="h-9 font-mono text-xs" />
+            <UiButton
+              size="icon"
+              variant="ghost"
+              class="justify-self-end text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]"
+              aria-label="删除搜索引擎"
+              @click="removeCustomEngine(index)"
+            >
+              <Trash2 class="size-4" aria-hidden="true" />
+            </UiButton>
+          </li>
+        </ul>
+        <p v-else :class="hintClass">暂未配置自定义搜索引擎。使用上方「快速添加」或手动填写包含 <code>{q}</code> 占位符的搜索地址。</p>
+      </div>
+
+      <div class="flex justify-end border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">
+        <UiButton
+          variant="primary"
+          size="md"
+          class="h-10 w-full sm:h-9 sm:w-auto"
+          :loading="enginesSaving"
+          :disabled="!enginesDirty"
+          @click="saveCustomEngines"
+        >
+          <Save v-if="!enginesSaving" class="size-4" aria-hidden="true" />保存搜索引擎
+        </UiButton>
+      </div>
+    </section>
   </div>
 </template>

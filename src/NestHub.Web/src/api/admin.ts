@@ -6,9 +6,11 @@ import type {
   AdminThemeOption,
   BackupConfig,
   BackupRunResult,
+  BrokenIconItem,
   DuplicateGroup,
   LinkBatchRequest,
   LinkHealthCheckResult,
+  RefreshIconsResult,
   RestoreMode,
   RestorePreview,
   RestoreResult,
@@ -105,21 +107,47 @@ export async function mergeDuplicateLinks(keepId: string, removeIds: string[], t
   return data
 }
 
-/** 预览 JSON 备份恢复效果，不写入任何数据。 */
-export async function previewRestore(backup: unknown, targetTenantId?: string): Promise<RestorePreview> {
-  const { data } = await http.post<RestorePreview>('/admin/restore/preview', backup, { params: tenantParams(targetTenantId) })
+/** 预览 JSON 备份恢复效果，不写入任何数据。支持单租户和全租户自动备份包。 */
+export async function previewRestore(
+  backup: unknown,
+  targetTenantId?: string,
+  sourceTenantId?: string,
+): Promise<RestorePreview> {
+  const params: Record<string, string> = {}
+  if (targetTenantId) params.targetTenantId = targetTenantId
+  if (sourceTenantId) params.sourceTenantId = sourceTenantId
+  const { data } = await http.post<RestorePreview>('/admin/restore/preview', backup, { params })
   return data
 }
 
 /** 执行 JSON 备份恢复：merge 跳过已存在的链接，replace 先清空当前租户的分类与链接。 */
 export async function restoreBackup(
-  payload: { mode: RestoreMode; restoreSite: boolean; backup: unknown },
+  payload: { mode: RestoreMode; restoreSite: boolean; backup: unknown; sourceTenantId?: string },
   targetTenantId?: string,
 ): Promise<RestoreResult> {
   const { data } = await http.post<RestoreResult>('/admin/restore', payload, {
     params: tenantParams(targetTenantId),
     timeout: 120000,
   })
+  return data
+}
+
+export async function getBrokenIcons(targetTenantId?: string): Promise<BrokenIconItem[]> {
+  const { data } = await http.get<BrokenIconItem[]>('/admin/links/broken-icons', {
+    params: tenantParams(targetTenantId),
+  })
+  return data
+}
+
+export async function refreshBrokenIcons(
+  targetTenantId?: string,
+  linkIds?: string[],
+): Promise<RefreshIconsResult> {
+  const { data } = await http.post<RefreshIconsResult>(
+    '/admin/links/refresh-icons',
+    linkIds?.length ? { linkIds } : {},
+    { params: tenantParams(targetTenantId), timeout: 120000 },
+  )
   return data
 }
 

@@ -5,6 +5,7 @@ import { getAdminCategories, importBookmarks } from '@/api/admin'
 import { UiAlert, UiButton, UiCheckbox, UiSelect } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { cn } from '@/lib/utils'
+import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import type { AdminCategoryItem, BookmarkImportResult } from '@/types/models'
 
 const loading = ref(false)
@@ -94,6 +95,7 @@ async function submit() {
   try {
     const imported = await importBookmarks(categoryId.value || undefined, file.value, skipDuplicates.value)
     result.value = imported
+    if (imported.imported > 0) notifyPortalDataChanged()
     if (imported.imported === 0 && imported.failed > 0) toast.error('书签导入失败，没有书签被成功导入。')
     else if (imported.failed > 0) toast.warning(`已导入 ${imported.imported} 个书签，${imported.failed} 个导入失败。`)
     else if (imported.imported === 0) toast.warning('未在文件中发现可导入的书签。')

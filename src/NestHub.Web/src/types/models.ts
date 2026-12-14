@@ -22,6 +22,13 @@ export interface ProfileResponse {
   tenant: ProfileTenant | null
 }
 
+export interface CustomSearchEngine {
+  id: string
+  name: string
+  urlTemplate: string
+  icon?: string
+}
+
 export interface PortalSite {
   title: string
   subtitle: string
@@ -35,6 +42,7 @@ export interface PortalSite {
   defaultSearchEngine?: string | null
   logoMode?: string
   showBottomDock?: boolean
+  customSearchEngines?: CustomSearchEngine[]
 }
 
 export interface PortalTenant {
@@ -245,6 +253,13 @@ export interface AdminTenant {
 
 // ── Backup / Restore ──
 
+export interface RestoreTenantOption {
+  tenantId: string
+  tenantName: string
+  categoriesCount: number
+  linksCount: number
+}
+
 export interface RestorePreview {
   categoriesCount: number
   linksCount: number
@@ -253,6 +268,9 @@ export interface RestorePreview {
   existingLinks: number
   duplicateLinks: number
   warnings: string[]
+  isMultiTenant?: boolean
+  selectedTenantId?: string
+  availableTenants?: RestoreTenantOption[]
 }
 
 export type RestoreMode = 'merge' | 'replace'
@@ -319,4 +337,48 @@ export interface SecurityAuditLog {
   detail: string | null
   ip: string | null
   createdAt: string
+}
+
+// ── Broken Icons Governance ──
+
+export type BrokenIconReason = 'missing' | 'invalid' | 'unreachable'
+
+export interface BrokenIconItem {
+  id: string
+  categoryId: string
+  categoryName: string
+  title: string
+  url: string
+  iconUrl?: string | null
+  fontIcon?: string | null
+  reason: BrokenIconReason
+}
+
+export interface RefreshIconsResult {
+  checked: number
+  updated: number
+  failed: number
+}
+
+// ── Desktop Startpage Widgets ──
+
+export interface WidgetTodoItem {
+  id: string
+  text: string
+  done: boolean
+}
+
+export interface PortalWidgetsData {
+  noteContent: string
+  todos: WidgetTodoItem[]
+  updatedAt?: string | null
+}
+
+// ── Passkey / WebAuthn ──
+
+export interface PasskeyItem {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt?: string | null
 }

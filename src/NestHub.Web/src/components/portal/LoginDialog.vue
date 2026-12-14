@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowLeft, KeyRound, Lock, Mail } from 'lucide-vue-next'
+import { ArrowLeft, Fingerprint, KeyRound, Lock, Mail } from 'lucide-vue-next'
 import { UiButton, UiDialog, UiInput } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
+import { formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -18,6 +19,8 @@ const emit = defineEmits<{
 const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
+const passkeyLoading = ref(false)
+const passkeySupported = isPasskeySupported()
 
 const loginForm = ref({
   email: '',
@@ -68,6 +71,21 @@ async function submit() {
   }
 }
 
+async function submitPasskey() {
+  if (loading.value || passkeyLoading.value) return
+  passkeyLoading.value = true
+  try {
+    await authStore.loginWithPasskey(loginForm.value.email.trim() || undefined)
+    toast.success('通行密钥登录成功。')
+    emit('update:modelValue', false)
+    emit('success')
+  } catch (error) {
+    toast.error(formatPasskeyError(error, '通行密钥登录失败，请重试。'))
+  } finally {
+    passkeyLoading.value = false
+  }
+}
+
 function goResetPassword() {
   emit('update:modelValue', false)
   router.push('/reset-password')
@@ -80,7 +98,7 @@ function goResetPassword() {
     :title="totpStep ? '两步验证' : '登录'"
     :description="totpStep ? '请输入身份验证器中的 6 位动态验证码，或 8 位恢复码。' : '登录后可管理您的导航分类和链接。'"
     max-width="420px"
-    :prevent-close="loading"
+    :prevent-close="loading || passkeyLoading"
     @update:open="emit('update:modelValue', $event)"
   >
     <form id="portal-login-form" class="space-y-4" @submit.prevent="submit">
@@ -147,12 +165,25 @@ function goResetPassword() {
           <template #prefix><Lock class="size-4" /></template>
         </UiInput>
       </div>
+
+      <UiButton
+        v-if="passkeySupported"
+        type="button"
+        variant="outline"
+        class="w-full"
+        :loading="passkeyLoading"
+        :disabled="loading"
+        @click="submitPasskey"
+      >
+        <Fingerprint v-if="!passkeyLoading" class="size-4" aria-hidden="true" />
+        使用通行密钥（指纹 / 面容）免密登录
+      </UiButton>
       </template>
     </form>
 
     <template #footer>
-      <UiButton variant="outline" :disabled="loading" @click="emit('update:modelValue', false)">取消</UiButton>
-      <UiButton type="submit" form="portal-login-form" variant="primary" :loading="loading">
+      <UiButton variant="outline" :disabled="loading || passkeyLoading" @click="emit('update:modelValue', false)">取消</UiButton>
+      <UiButton type="submit" form="portal-login-form" variant="primary" :loading="loading" :disabled="passkeyLoading">
         {{ totpStep ? '验证并登录' : '登录' }}
       </UiButton>
     </template>

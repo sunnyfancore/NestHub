@@ -1,6 +1,8 @@
 import { isAxiosError } from 'axios'
 import { defineStore } from 'pinia'
 import { getProfile, login, renewToken } from '@/api/auth'
+import { getPasskeyLoginOptions, verifyPasskeyLogin } from '@/api/passkeys'
+import { getPasskeyAssertion } from '@/lib/webauthn'
 import type { AuthResponse, ProfileResponse } from '@/types/models'
 
 export const AUTH_TOKEN_KEY = 'nesthub.token'
@@ -196,6 +198,14 @@ export const useAuthStore = defineStore('auth', {
     async login(credentials: { email: string; password: string; totpCode?: string }) {
       const payload = await login(credentials)
       if (!('token' in payload) || !payload.token) return { requiresTotp: true as const }
+      this.applyAuth(payload)
+      return payload
+    },
+    /** 使用通行密钥（WebAuthn / 指纹 / Face ID / Windows Hello）免密登录。 */
+    async loginWithPasskey(email?: string): Promise<AuthResponse> {
+      const options = await getPasskeyLoginOptions(email)
+      const assertion = await getPasskeyAssertion(options)
+      const payload = await verifyPasskeyLogin(assertion)
       this.applyAuth(payload)
       return payload
     },

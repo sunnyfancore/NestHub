@@ -1,3 +1,6 @@
+import { heatScore } from './linkHeat'
+export { heatScore }
+
 /**
  * 零依赖的拼音首字母表与本地模糊搜索打分器。
  *
@@ -170,23 +173,6 @@ export function scoreKey(query: string, key: SearchKey): number {
     if (compactness >= 0.3) return Math.round(180 + compactness * 200)
   }
   return 0
-}
-
-/**
- * 热度加权：点击数按访问时间衰减（半衰期 14 天），返回 >= 0 的热度值。
- * 无访问时间但有点击时按较低衰减系数估算。
- */
-export function heatScore(clickCount: number, lastVisitedAt?: string | null, now = Date.now()): number {
-  if (!clickCount || clickCount <= 0) return 0
-  let decay = 0.3
-  if (lastVisitedAt) {
-    const visited = Date.parse(lastVisitedAt)
-    if (Number.isFinite(visited)) {
-      const ageDays = Math.max(0, (now - visited) / 86_400_000)
-      decay = Math.max(0.05, Math.pow(0.5, ageDays / 14))
-    }
-  }
-  return clickCount * decay
 }
 
 /** 带权重的可搜索字段。weight 用于区分标题、网址、简介等字段的重要性。 */
