@@ -124,6 +124,10 @@ func (s *Server) Router() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth)
+			r.Get("/2fa/status", s.factorHandler("status"))
+			r.Post("/2fa/setup", s.factorHandler("setup"))
+			r.With(authLoginLimiter.Middleware).Post("/2fa/enable", s.factorHandler("enable"))
+			r.With(authLoginLimiter.Middleware).Post("/2fa/disable", s.factorHandler("disable"))
 			r.Post("/renew", s.handleAuthRenew)
 			r.Post("/change-password", s.handleAuthChangePassword)
 		})
@@ -167,6 +171,15 @@ func (s *Server) Router() http.Handler {
 			r.Get("/links", s.handleAdminLinks)
 			r.Get("/themes", s.handleAdminThemes)
 			r.Post("/import", s.handleAdminImport)
+			r.Route("/backup", func(r chi.Router) {
+				r.Use(RequireSuperAdmin)
+				r.Get("/config", s.backupConfig)
+				r.Put("/config", s.backupConfig)
+				r.Post("/webdav-test", s.backupConfig)
+				r.Post("/run-now", s.runBackup)
+			})
+			r.Post("/restore", s.restore(false))
+			r.Post("/restore/preview", s.restore(true))
 			r.Get("/export", s.handleAdminExport)
 			r.Get("/export-bookmarks", s.handleAdminExportBookmarks)
 		})
@@ -232,6 +245,7 @@ func (s *Server) Router() http.Handler {
 			})
 
 			r.Route("/api/security", func(r chi.Router) {
+				r.Get("/audit-logs", s.auditLogs)
 				r.Get("/smtp", s.handleSmtpGet)
 				r.Put("/smtp", s.handleSmtpUpdate)
 				r.Post("/smtp/test", s.handleSmtpTest)
@@ -463,6 +477,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	res, err := s.authSvc.Login(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if res == nil {
+		writeJSON(w, 200, map[string]bool{"requiresTotp": true})
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -1130,6 +1148,7 @@ func (s *Server) handleSuperTenantsToggleActive(w http.ResponseWriter, r *http.R
 		writeError(w, err)
 		return
 	}
+	s.audit(r, id, "tenant_active_changed")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1148,6 +1167,7 @@ func (s *Server) handleSuperTenantsResetPassword(w http.ResponseWriter, r *http.
 		writeError(w, err)
 		return
 	}
+	s.audit(r, id, "tenant_password_reset")
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -80,7 +81,7 @@ type BackupSiteDTO struct {
 }
 
 type BackupExportDTO struct {
-	Site       BackupSiteDTO          `json:"site"`
+	Site       *BackupSiteDTO         `json:"site"`
 	Categories []AdminCategoryItemDTO `json:"categories"`
 	Links      []AdminLinkItemDTO     `json:"links"`
 }
@@ -110,8 +111,9 @@ type AppInfoDTO struct {
 }
 
 type AdminService struct {
-	store *db.Store
-	cache *cache.PortalCache
+	backupMu sync.Mutex
+	store    *db.Store
+	cache    *cache.PortalCache
 }
 
 func NewAdminService(store *db.Store, portalCache *cache.PortalCache) *AdminService {
@@ -280,10 +282,10 @@ func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext)
 		return nil, err
 	}
 
-	var site BackupSiteDTO
+	var site *BackupSiteDTO
 	if setting != nil {
 		t := setting.Title
-		site = BackupSiteDTO{
+		site = &BackupSiteDTO{
 			Title:               &t,
 			Subtitle:            setting.Subtitle,
 			Description:         setting.Description,

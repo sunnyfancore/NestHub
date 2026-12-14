@@ -1,0 +1,216 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"github.com/google/uuid"
+	"nesthub/internal/models"
+	"strings"
+	"time"
+)
+
+type RestoreRequest struct {
+	Mode        string          `json:"mode"`
+	RestoreSite bool            `json:"restoreSite"`
+	Backup      BackupExportDTO `json:"backup"`
+}
+
+const unfiled = "00000000-0000-0000-0000-000000000000"
+
+func validAsset(v *string) bool {
+	return v == nil || *v == "" || IsSafeShareURL(*v) || strings.HasPrefix(*v, "/uploads/") || strings.HasPrefix(*v, "/api/")
+}
+
+// Traverse from roots to reject cycles and missing parents before any deletion.
+func orderedCategories(b BackupExportDTO) ([]AdminCategoryItemDTO, error) {
+	invalid := BadRequest("备份结构、分类引用或网址无效。")
+	if b.Categories == nil || b.Links == nil || b.Site != nil && !validAsset(b.Site.LogoUrl) {
+		return nil, invalid
+	}
+	ids := map[string]bool{}
+	children := map[string][]AdminCategoryItemDTO{}
+	for _, c := range b.Categories {
+		if strings.TrimSpace(c.ID) == "" || c.ID == unfiled || ids[c.ID] || strings.TrimSpace(c.Name) == "" || RuneLen(c.Name) > 80 {
+			return nil, invalid
+		}
+		ids[c.ID] = true
+		parent := ""
+		if c.ParentID != nil {
+			parent = *c.ParentID
+		}
+		children[parent] = append(children[parent], c)
+	}
+	ordered := children[""]
+	for i := 0; i < len(ordered); i++ {
+		ordered = append(ordered, children[ordered[i].ID]...)
+	}
+	if len(ordered) != len(b.Categories) {
+		return nil, invalid
+	}
+	for _, l := range b.Links {
+		if (l.CategoryID != "" && l.CategoryID != unfiled && !ids[l.CategoryID]) || strings.TrimSpace(l.Title) == "" || RuneLen(l.Title) > 120 || RuneLen(l.Url) > 1024 || !IsSafeShareURL(l.Url) || !validAsset(l.IconUrl) || (l.StandbyUrl != nil && *l.StandbyUrl != "" && !IsSafeShareURL(*l.StandbyUrl)) {
+			return nil, invalid
+		}
+	}
+	return ordered, nil
+}
+
+type folderKey struct{ parent, name string }
+type inventory struct {
+	folders           map[folderKey]string
+	urls              map[string]bool
+	categories, links int
+}
+
+// Drain each cursor before executing another statement on the transaction.
+func (i *inventory) load(ctx context.Context, tx *sql.Tx, id string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,COALESCE(parent_id,''),name FROM folders WHERE tenant_id=?`, id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var k folderKey
+		var fid string
+		if err = rows.Scan(&fid, &k.parent, &k.name); err != nil {
+			rows.Close()
+			return err
+		}
+		i.folders[k] = fid
+		i.categories++
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT url FROM bookmarks WHERE tenant_id=?`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return err
+		}
+		i.urls[normalizedURL(raw)] = true
+		i.links++
+	}
+	return rows.Err()
+}
+
+// Restore previews or restores a single tenant using one consistent inventory.
+func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, req RestoreRequest, preview bool) (any, error) {
+	b := req.Backup
+	cats, err := orderedCategories(b)
+	if err != nil {
+		return nil, err
+	}
+	if !preview && req.Mode != "merge" && req.Mode != "replace" {
+		return nil, BadRequest("恢复模式无效。")
+	}
+	pool := s.store.DB
+	if preview {
+		pool = s.store.Read()
+	}
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	id := tc.TenantID
+	var exists int
+	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM tenants WHERE id=?", id).Scan(&exists); err == sql.ErrNoRows {
+		return nil, NotFound("租户不存在。")
+	} else if err != nil {
+		return nil, err
+	}
+	inv := inventory{folders: map[folderKey]string{}, urls: map[string]bool{}}
+	if preview || req.Mode == "merge" {
+		if err = inv.load(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, query := range []string{"DELETE FROM bookmarks WHERE tenant_id=?", "DELETE FROM folders WHERE tenant_id=?"} {
+			if _, err = tx.ExecContext(ctx, query, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if preview {
+		duplicates := 0
+		for _, l := range b.Links {
+			k := normalizedURL(l.Url)
+			if inv.urls[k] {
+				duplicates++
+			}
+			inv.urls[k] = true
+		}
+		warnings := []string{}
+		if duplicates > 0 {
+			warnings = append(warnings, "合并时将跳过重复链接。")
+		}
+		return map[string]any{"categoriesCount": len(cats), "linksCount": len(b.Links), "hasSite": b.Site != nil, "existingCategories": inv.categories, "existingLinks": inv.links, "duplicateLinks": duplicates, "warnings": warnings}, nil
+	}
+	now := s.store.TimeArg(time.Now().UTC())
+	ids := map[string]string{}
+	created, skipped := 0, 0
+	for _, c := range cats {
+		parent := ""
+		if c.ParentID != nil {
+			parent = ids[*c.ParentID]
+		}
+		key := folderKey{parent, c.Name}
+		if fid := inv.folders[key]; fid != "" && req.Mode == "merge" {
+			ids[c.ID] = fid
+			continue
+		}
+		fid := uuid.NewString()
+		_, err = tx.ExecContext(ctx, `INSERT INTO folders(id,tenant_id,parent_id,name,description,icon,sort_order,created_at,updated_at)
+ VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?)`, fid, id, parent, c.Name, c.Description, c.Icon, c.SortOrder, now, now)
+		if err != nil {
+			return nil, err
+		}
+		ids[c.ID] = fid
+		inv.folders[key] = fid
+		created++
+	}
+	for _, l := range b.Links {
+		k := normalizedURL(l.Url)
+		if req.Mode == "merge" && inv.urls[k] {
+			skipped++
+			continue
+		}
+		inv.urls[k] = true
+		_, err = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,standby_url,description,tags,icon_url,font_icon,is_pinned,sort_order,click_count,check_status,last_checked_at,created_at,updated_at)
+ VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), id, ids[l.CategoryID], l.Title, strings.TrimSpace(l.Url), l.StandbyUrl, l.Description, l.Tags, l.IconUrl, l.FontIcon, l.IsPinned, l.SortOrder, l.ClickCount, l.CheckStatus, s.store.NullableTimeArg(l.LastCheckedAt), now, now)
+		if err != nil {
+			return nil, err
+		}
+	}
+	updated := req.RestoreSite && b.Site != nil
+	if updated {
+		if err = restoreSite(ctx, tx, id, b.Site, now); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.cache.InvalidateTenant(id)
+	RecordAudit(ctx, s.store, id, tc.Email, "json_restore", req.Mode)
+	return map[string]any{"categoriesCreated": created, "linksCreated": len(b.Links) - skipped, "linksSkipped": skipped, "siteUpdated": updated}, nil
+}
+
+func restoreSite(ctx context.Context, tx *sql.Tx, id string, v *BackupSiteDTO, now any) error {
+	var sid string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM site_settings WHERE tenant_id=? ORDER BY updated_at DESC,created_at DESC LIMIT 1`, id).Scan(&sid)
+	if err == sql.ErrNoRows {
+		sid = uuid.NewString()
+		_, err = tx.ExecContext(ctx, `INSERT INTO site_settings(id,tenant_id,title,created_at,updated_at) VALUES(?,?,'NestHub',?,?)`, sid, id, now, now)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
+	return err
+}

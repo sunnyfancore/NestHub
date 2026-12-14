@@ -89,7 +89,7 @@ func ShareHeadersMiddleware(next http.Handler) http.Handler {
 // Restrict credentials before dispatch, including on otherwise public routes.
 func keyAllowed(r *http.Request, tc *models.TenantContext) bool {
 	p := r.URL.Path
-	for _, prefix := range []string{"/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
+	for _, prefix := range []string{"/api/auth/2fa", "/api/admin/restore", "/api/admin/backup", "/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return false
 		}

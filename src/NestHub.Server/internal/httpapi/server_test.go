@@ -888,7 +888,7 @@ func TestAPIKeyAccess(t *testing.T) {
 		if list.Code != 200 || strings.Contains(list.Body.String(), k.PlainKey) || !strings.Contains(list.Body.String(), k.KeyPrefix) {
 			t.Fatal("key list")
 		}
-		for _, p := range []string{path, path + "/" + k.ID, "/api/auth/change-password", "/api/auth/renew", "/api/super/tenants", "/api/security/settings", "/api/system-updates/check", "/api/admin/links?targetTenantId=" + uuid.NewString()} {
+		for _, p := range []string{"/api/auth/2fa/status", "/api/admin/restore/preview", "/api/admin/backup/config", "/api/security/audit-logs", path, path + "/" + k.ID, "/api/auth/change-password", "/api/auth/renew", "/api/super/tenants", "/api/security/settings", "/api/system-updates/check", "/api/admin/links?targetTenantId=" + uuid.NewString()} {
 			if got := doJSON(t, h, "GET", p, k.PlainKey, nil).Code; got != 403 {
 				t.Errorf("%s %d", p, got)
 			}
@@ -1039,4 +1039,261 @@ func TestIconUploadAndDiskHit(t *testing.T) {
 	if img == nil || !bytes.Equal(img.Bytes, data) {
 		t.Fatal("disk cache miss")
 	}
+}
+
+// Verify responses without printing sensitive payloads on failure.
+func expectJSON(t *testing.T, h http.Handler, method, path, jwt string, body any, status int) []byte {
+	t.Helper()
+	rec := doJSON(t, h, method, path, jwt, body)
+	if rec.Code != status {
+		t.Fatalf("%s %s: got %d, want %d", method, path, rec.Code, status)
+	}
+	return rec.Body.Bytes()
+}
+
+func TestRestoreTransaction(t *testing.T) {
+	_, store, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	const path = "/api/admin/restore"
+	parent := "root"
+	title := "恢复后的导航"
+	b := services.BackupExportDTO{Site: &services.BackupSiteDTO{Title: &title}, Categories: []services.AdminCategoryItemDTO{{ID: "child", Name: "子", ParentID: &parent}, {ID: parent, Name: "父"}}, Links: []services.AdminLinkItemDTO{{CategoryID: "child", Title: "链接", Url: "https://example.org/a/"}}}
+	post := func(mode string, status int) string {
+		return string(expectJSON(t, h, "POST", path, jwt, services.RestoreRequest{Mode: mode, Backup: b, RestoreSite: true}, status))
+	}
+	if !strings.Contains(post("replace", 200), `"siteUpdated":true`) {
+		t.Fatal("site")
+	}
+	b.Links[0].Url = "https://EXAMPLE.org/a"
+	preview := expectJSON(t, h, "POST", path+"/preview", jwt, b, 200)
+	if !bytes.Contains(preview, []byte(`"duplicateLinks":1`)) {
+		t.Fatal("preview")
+	}
+	b.Links = append(b.Links, services.AdminLinkItemDTO{Title: "新增", Url: "https://example.org/b"})
+	result := post("merge", 200)
+	for _, part := range []string{`"categoriesCreated":0`, `"linksCreated":1`, `"linksSkipped":1`} {
+		if !strings.Contains(result, part) {
+			t.Fatal(part)
+		}
+	}
+	export := func() []byte { return expectJSON(t, h, "GET", "/api/admin/export", jwt, nil, 200) }
+	before := export()
+	var saved services.BackupExportDTO
+	if json.Unmarshal(before, &saved) != nil || saved.Site == nil || *saved.Site.Title != title || len(saved.Links) != 2 || len(saved.Categories) != 2 {
+		t.Fatal("export")
+	}
+	var fid, pid string
+	for _, c := range saved.Categories {
+		if c.Name == "父" {
+			pid = c.ID
+		}
+	}
+	for _, c := range saved.Categories {
+		if c.ParentID != nil && *c.ParentID == pid {
+			fid = c.ID
+		}
+	}
+	if fid == "" || fid == "child" || pid == parent || saved.Links[0].CategoryID != fid && saved.Links[1].CategoryID != fid {
+		t.Fatal("remap")
+	}
+	if _, err := store.DB.Exec("CREATE TRIGGER fail_restore BEFORE INSERT ON bookmarks BEGIN SELECT RAISE(ABORT,'rollback'); END"); err != nil {
+		t.Fatal(err)
+	}
+	post("replace", 500)
+	if !bytes.Equal(before, export()) {
+		t.Fatal("rollback")
+	}
+	b.Links[0].Url = "javascript:alert(1)"
+	post("replace", 400)
+	expectJSON(t, h, "POST", path+"/preview", jwt, b, 400)
+	b.Categories[1].ParentID = &parent
+	b.Links = []services.AdminLinkItemDTO{}
+	post("replace", 400)
+}
+
+func TestBackupWebDAV(t *testing.T) {
+	_, _, cfg, h, dir := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	const base = "/api/admin/backup/"
+	password := uuid.NewString()
+	calls := make(chan string, 5)
+	dav := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "test" || p != password {
+			w.WriteHeader(401)
+			return
+		}
+		calls <- r.Method + " " + r.URL.Path
+		if r.Method == "PUT" {
+			var archive struct {
+				Tenants map[string]services.BackupExportDTO
+			}
+			if json.NewDecoder(r.Body).Decode(&archive) != nil || len(archive.Tenants) < 2 || archive.Tenants[models.PublicTenantID].Links == nil {
+				t.Error("archive")
+			}
+		}
+	}))
+	defer dav.Close()
+	input := map[string]any{"enabled": true, "intervalHours": 24, "keepLocalCount": 1, "webdavUrl": dav.URL, "webdavPath": "a/b", "webdavUsername": "test", "webdavPassword": password}
+	expectJSON(t, h, "PUT", base+"config", jwt, input, 200)
+	delete(input, "webdavPassword")
+	expectJSON(t, h, "POST", base+"webdav-test", jwt, input, 200)
+	folder := filepath.Join(dir, "backups", "auto")
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(folder, "nesthub-backup-20200101-000000.json")
+	if err := os.WriteFile(old, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		FileName         string
+		UploadedToWebdav bool
+	}
+	if json.Unmarshal(expectJSON(t, h, "POST", base+"run-now", jwt, nil, 200), &res) != nil || !res.UploadedToWebdav {
+		t.Fatal("upload")
+	}
+	for _, want := range []string{"OPTIONS /", "MKCOL /a", "MKCOL /a/b", "PUT /a/b/" + res.FileName} {
+		select {
+		case got := <-calls:
+			if got != want {
+				t.Fatal(got)
+			}
+		default:
+			t.Fatal(want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(folder, res.FileName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("retention")
+	}
+	config := string(expectJSON(t, h, "GET", base+"config", jwt, nil, 200))
+	if strings.Contains(config, password) || !strings.Contains(config, `"lastStatus":"success"`) {
+		t.Fatal("config")
+	}
+	input["intervalHours"] = 0
+	expectJSON(t, h, "PUT", base+"config", jwt, input, 400)
+}
+
+func TestShareViewLimit(t *testing.T) {
+	_, _, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	var folder struct{ ID string }
+	rec := doJSON(t, h, "POST", "/api/categories", jwt, map[string]string{"name": "访问限制"})
+	if json.Unmarshal(rec.Body.Bytes(), &folder) != nil || folder.ID == "" {
+		t.Fatal("category", rec.Code)
+	}
+	req := map[string]any{"categoryId": folder.ID, "maxViews": 0}
+	expectJSON(t, h, "POST", "/api/shares", jwt, req, 400)
+	req["maxViews"] = 3
+	var share services.ShareLinkItemDTO
+	rec = doJSON(t, h, "POST", "/api/shares", jwt, req)
+	if json.Unmarshal(rec.Body.Bytes(), &share) != nil || share.ShareCode == "" {
+		t.Fatal("share", rec.Code)
+	}
+	path := "/api/shares/public/" + share.ShareCode
+	results := make(chan int, 12)
+	for range 12 {
+		go func() { results <- doJSON(t, h, "POST", path+"/access", "", nil).Code }()
+	}
+	success := 0
+	for range 12 {
+		switch status := <-results; status {
+		case 200:
+			success++
+		case 404:
+		default:
+			t.Fatal(status)
+		}
+	}
+	if success != 3 {
+		t.Fatal(success)
+	}
+	expectJSON(t, h, "GET", path, "", nil, 404)
+	var list []services.ShareLinkItemDTO
+	if json.Unmarshal(expectJSON(t, h, "GET", "/api/shares", jwt, nil, 200), &list) != nil || len(list) != 1 || list[0].ViewCount != 3 || list[0].LastViewedAt == nil {
+		t.Fatal("share stats")
+	}
+}
+
+func TestFactorAndAudit(t *testing.T) {
+	_, _, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+	const path = "/api/auth/2fa/"
+	var setup struct{ Secret, OtpauthUrl string }
+	if json.Unmarshal(expectJSON(t, h, "POST", path+"setup", jwt, nil, 200), &setup) != nil || !strings.HasPrefix(setup.OtpauthUrl, "otpauth://totp/NestHub:") {
+		t.Fatal("setup")
+	}
+	code := security.TOTP(setup.Secret, time.Now())
+	var enabled struct{ RecoveryCodes []string }
+	if json.Unmarshal(expectJSON(t, h, "POST", path+"enable", jwt, map[string]string{"code": code}, 200), &enabled) != nil || len(enabled.RecoveryCodes) != 8 {
+		t.Fatal("codes")
+	}
+	expectJSON(t, h, "POST", path+"setup", jwt, nil, 400)
+	login := func(code string, status int) string {
+		return string(expectJSON(t, h, "POST", "/api/auth/login", "", services.LoginRequest{Email: cfg.SuperAdmin.Email, Password: cfg.SuperAdmin.Password, TotpCode: code}, status))
+	}
+	if strings.TrimSpace(login("", 200)) != `{"requiresTotp":true}` {
+		t.Fatal("challenge")
+	}
+	login("bad", 400)
+	if !strings.Contains(login(code, 200), `"token"`) {
+		t.Fatal("token")
+	}
+	recovery := enabled.RecoveryCodes[0]
+	attempts := make(chan int, 2)
+	for range 2 {
+		go func() {
+			attempts <- doJSON(t, h, "POST", "/api/auth/login", "", services.LoginRequest{Email: cfg.SuperAdmin.Email, Password: cfg.SuperAdmin.Password, TotpCode: recovery}).Code
+		}()
+	}
+	a, b := <-attempts, <-attempts
+	if min(a, b) != 200 || max(a, b) != 400 {
+		t.Fatal("concurrent recovery", a, b)
+	}
+	login(recovery, 400)
+	if !bytes.Contains(expectJSON(t, h, "GET", path+"status", jwt, nil, 200), []byte(`"recoveryCodesRemaining":7`)) {
+		t.Fatal("remaining")
+	}
+	expectJSON(t, h, "POST", path+"disable", jwt, map[string]string{"password": cfg.SuperAdmin.Password, "code": enabled.RecoveryCodes[1]}, 200)
+	if !strings.Contains(login("", 200), `"token"`) {
+		t.Fatal("disabled")
+	}
+	events := string(expectJSON(t, h, "GET", "/api/security/audit-logs?limit=50", jwt, nil, 200))
+	for _, event := range []string{"login_success", "login_failed", "2fa_enabled", "2fa_disabled"} {
+		if !strings.Contains(events, event) {
+			t.Fatal(event)
+		}
+	}
+	for _, s := range []string{setup.Secret, recovery, cfg.SuperAdmin.Password} {
+		if strings.Contains(events, s) {
+			t.Fatal("sensitive event")
+		}
+	}
+}
+
+func TestScheduledBackup(t *testing.T) {
+	_, store, _, _, dir := setupTestServer(t)
+	svc := services.NewAdminService(store, cache.NewPortalCache())
+	ctx := context.Background()
+	check := func(due bool) {
+		t.Helper()
+		v, err := svc.RunBackup(ctx, dir, true)
+		if err != nil || (v != nil) != due {
+			t.Fatal("schedule", due, err)
+		}
+	}
+	check(false)
+	_, err := svc.ConfigureBackup(ctx, services.BackupInput{BackupConfig: services.BackupConfig{Enabled: true, Interval: 1, Keep: 2}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	check(false)
+	if _, err = store.DB.Exec("UPDATE backup_settings SET last_run_at=?", store.TimeArg(time.Now().Add(-2*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
 }

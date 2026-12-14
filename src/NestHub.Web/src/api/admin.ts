@@ -4,9 +4,16 @@ import type {
   AdminCategoryItem,
   AdminLinkItem,
   AdminThemeOption,
+  BackupConfig,
+  BackupRunResult,
   DuplicateGroup,
   LinkBatchRequest,
   LinkHealthCheckResult,
+  RestoreMode,
+  RestorePreview,
+  RestoreResult,
+  SaveBackupConfigRequest,
+  SecurityAuditLog,
 } from '@/types/models'
 
 function tenantParams(targetTenantId?: string) {
@@ -95,5 +102,48 @@ export async function mergeDuplicateLinks(keepId: string, removeIds: string[], t
     { keepId, removeIds },
     { params: tenantParams(targetTenantId) },
   )
+  return data
+}
+
+/** 预览 JSON 备份恢复效果，不写入任何数据。 */
+export async function previewRestore(backup: unknown, targetTenantId?: string): Promise<RestorePreview> {
+  const { data } = await http.post<RestorePreview>('/admin/restore/preview', backup, { params: tenantParams(targetTenantId) })
+  return data
+}
+
+/** 执行 JSON 备份恢复：merge 跳过已存在的链接，replace 先清空当前租户的分类与链接。 */
+export async function restoreBackup(
+  payload: { mode: RestoreMode; restoreSite: boolean; backup: unknown },
+  targetTenantId?: string,
+): Promise<RestoreResult> {
+  const { data } = await http.post<RestoreResult>('/admin/restore', payload, {
+    params: tenantParams(targetTenantId),
+    timeout: 120000,
+  })
+  return data
+}
+
+export async function getBackupConfig(): Promise<BackupConfig> {
+  const { data } = await http.get<BackupConfig>('/admin/backup/config')
+  return data
+}
+
+export async function updateBackupConfig(payload: SaveBackupConfigRequest): Promise<{ message: string }> {
+  const { data } = await http.put<{ message: string }>('/admin/backup/config', payload)
+  return data
+}
+
+export async function testBackupWebdav(): Promise<{ message: string }> {
+  const { data } = await http.post<{ message: string }>('/admin/backup/webdav-test', {}, { timeout: 60000 })
+  return data
+}
+
+export async function runBackupNow(): Promise<BackupRunResult> {
+  const { data } = await http.post<BackupRunResult>('/admin/backup/run-now', {}, { timeout: 120000 })
+  return data
+}
+
+export async function getSecurityAuditLogs(limit = 50): Promise<SecurityAuditLog[]> {
+  const { data } = await http.get<SecurityAuditLog[]>('/security/audit-logs', { params: { limit } })
   return data
 }

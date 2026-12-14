@@ -6,6 +6,16 @@ import (
 	"strings"
 )
 
+const backupTable = `CREATE TABLE IF NOT EXISTS backup_settings (
+ id CHAR(36) PRIMARY KEY, enabled INT NOT NULL DEFAULT 0, interval_hours INT NOT NULL DEFAULT 24,
+ keep_local_count INT NOT NULL DEFAULT 7, webdav_url VARCHAR(500), webdav_username VARCHAR(255),
+ webdav_password VARCHAR(512), webdav_path VARCHAR(255), last_run_at DATETIME NULL,
+ last_status VARCHAR(32), last_error VARCHAR(500), updated_at DATETIME
+)`
+const auditTable = `CREATE TABLE IF NOT EXISTS audit_logs (
+ id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NULL, actor_email VARCHAR(180) NULL,
+ action VARCHAR(64) NOT NULL, detail VARCHAR(255) NULL, ip VARCHAR(64) NULL, created_at DATETIME NOT NULL)`
+
 const apiKeysTable = `CREATE TABLE IF NOT EXISTS api_keys (
  id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL, name VARCHAR(80) NOT NULL,
  key_prefix VARCHAR(16) NOT NULL, key_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(64) NOT NULL,
@@ -18,12 +28,25 @@ func (s *Store) AutoSync(ctx context.Context) error {
 	if s.Dialect == DialectSQLite {
 		return s.autoSyncSQLite(ctx)
 	}
-	return s.autoSyncMySQL(ctx)
+	if err := s.autoSyncMySQL(ctx); err != nil {
+		return err
+	}
+	var count int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='audit_logs' AND index_name='idx_audit_created'`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		_, err := s.DB.ExecContext(ctx, `CREATE INDEX idx_audit_created ON audit_logs(created_at)`)
+		return err
+	}
+	return nil
 }
 
 func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	tableStmts := []string{
 		apiKeysTable,
+		backupTable,
+		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,
@@ -151,6 +174,12 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
 		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},
 		{"site_settings", "show_bottom_dock", "INTEGER NULL"},
+		{"tenants", "totp_secret", "VARCHAR(128) NULL"},
+		{"tenants", "totp_enabled", "INT NOT NULL DEFAULT 0"},
+		{"tenants", "totp_recovery_hashes", "TEXT NULL"},
+		{"share_links", "view_count", "INT NOT NULL DEFAULT 0"},
+		{"share_links", "max_views", "INT NULL"},
+		{"share_links", "last_viewed_at", "DATETIME NULL"},
 		{"share_links", "access_token", "VARCHAR(64) NULL"},
 		{"share_links", "password_hash", "VARCHAR(256) NULL"},
 	}
@@ -167,6 +196,7 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	}
 
 	indexStmts := []string{
+		`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs (created_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_folder_tenant_scope ON folders (tenant_id, parent_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bookmark_tenant_scope ON bookmarks (tenant_id, folder_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_site_setting_tenant ON site_settings (tenant_id)`,
@@ -209,6 +239,8 @@ func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (b
 func (s *Store) autoSyncMySQL(ctx context.Context) error {
 	stmts := []string{
 		apiKeysTable,
+		backupTable,
+		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,
@@ -343,6 +375,12 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
 		{"site_settings", "logo_mode", "VARCHAR(20) NULL"},
 		{"site_settings", "show_bottom_dock", "TINYINT(1) NULL"},
+		{"tenants", "totp_secret", "VARCHAR(128) NULL"},
+		{"tenants", "totp_enabled", "INT NOT NULL DEFAULT 0"},
+		{"tenants", "totp_recovery_hashes", "TEXT NULL"},
+		{"share_links", "view_count", "INT NOT NULL DEFAULT 0"},
+		{"share_links", "max_views", "INT NULL"},
+		{"share_links", "last_viewed_at", "DATETIME NULL"},
 		{"share_links", "access_token", "VARCHAR(64) NULL"},
 		{"share_links", "password_hash", "VARCHAR(256) NULL"},
 	}

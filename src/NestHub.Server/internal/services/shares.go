@@ -17,6 +17,9 @@ import (
 )
 
 type ShareLinkItemDTO struct {
+	ViewCount    int        `json:"viewCount"`
+	MaxViews     *int       `json:"maxViews"`
+	LastViewedAt *time.Time `json:"lastViewedAt"`
 	ID           string     `json:"id"`
 	ShareCode    string     `json:"shareCode"`
 	CategoryID   string     `json:"categoryId"`
@@ -28,6 +31,7 @@ type ShareLinkItemDTO struct {
 }
 
 type SaveShareLinkRequest struct {
+	MaxViews     *int       `json:"maxViews"`
 	CategoryID   string     `json:"categoryId"`
 	Password     *string    `json:"password"`
 	Note         *string    `json:"note"`
@@ -92,7 +96,7 @@ func isValidShareToken(code string) bool {
 }
 
 func (s *ShareService) UpgradeLegacy(ctx context.Context) error {
-	rows, err := s.store.DB.QueryContext(ctx,
+	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT id, access_token, password_hash, password FROM share_links WHERE access_token IS NULL OR password IS NOT NULL`,
 	)
 	if err != nil {
@@ -156,8 +160,8 @@ func (s *ShareService) GetList(ctx context.Context, tc *models.TenantContext) ([
 		catNames[f.ID] = f.Name
 	}
 
-	rows, err := s.store.DB.QueryContext(ctx,
-		`SELECT id, category_id, access_token, password_hash, note, expire_at, created_at
+	rows, err := s.store.Read().QueryContext(ctx,
+		`SELECT id, category_id, access_token, password_hash, note, expire_at, created_at, view_count, max_views, last_viewed_at
 		 FROM share_links WHERE tenant_id = ? ORDER BY created_at DESC`,
 		tc.TenantID,
 	)
@@ -170,10 +174,11 @@ func (s *ShareService) GetList(ctx context.Context, tc *models.TenantContext) ([
 	for rows.Next() {
 		var dto ShareLinkItemDTO
 		var token, pwdHash, note sql.NullString
-		var expireRaw, createdRaw any
-		if err := rows.Scan(&dto.ID, &dto.CategoryID, &token, &pwdHash, &note, &expireRaw, &createdRaw); err != nil {
+		var expireRaw, createdRaw, viewed any
+		if err := rows.Scan(&dto.ID, &dto.CategoryID, &token, &pwdHash, &note, &expireRaw, &createdRaw, &dto.ViewCount, &dto.MaxViews, &viewed); err != nil {
 			return nil, err
 		}
+		dto.LastViewedAt = db.NullTimePtr(viewed)
 		dto.ShareCode = token.String
 		dto.CategoryName = catNames[dto.CategoryID]
 		dto.HasPassword = pwdHash.Valid && pwdHash.String != ""
@@ -188,6 +193,9 @@ func (s *ShareService) GetList(ctx context.Context, tc *models.TenantContext) ([
 }
 
 func (s *ShareService) Create(ctx context.Context, req SaveShareLinkRequest, tc *models.TenantContext) (*ShareLinkItemDTO, error) {
+	if req.MaxViews != nil && (*req.MaxViews < 1 || *req.MaxViews > 100000) {
+		return nil, BadRequest("访问次数上限须为 1 到 100000。")
+	}
 	catID, ok := NormalizeUUID(req.CategoryID)
 	if !ok {
 		return nil, BadRequest("分享分类不存在。")
@@ -200,7 +208,7 @@ func (s *ShareService) Create(ctx context.Context, req SaveShareLinkRequest, tc 
 	}
 
 	var catName string
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
 		catID, tc.TenantID,
 	).Scan(&catName)
@@ -251,16 +259,16 @@ func (s *ShareService) Create(ctx context.Context, req SaveShareLinkRequest, tc 
 	note := TrimToNil(req.Note)
 
 	if _, err := s.store.DB.ExecContext(ctx,
-		`INSERT INTO share_links (id, tenant_id, category_id, share_code, access_token, password_hash, password, note, expire_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-		id, tc.TenantID, catID, shortCode, accessToken, pwdHash, note, s.store.NullableTimeArg(expireAt), s.store.TimeArg(now), s.store.TimeArg(now),
+		`INSERT INTO share_links (max_views,id, tenant_id, category_id, share_code, access_token, password_hash, password, note, expire_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+		req.MaxViews, id, tc.TenantID, catID, shortCode, accessToken, pwdHash, note, s.store.NullableTimeArg(expireAt), s.store.TimeArg(now), s.store.TimeArg(now),
 	); err != nil {
 		return nil, err
 	}
 
 	return &ShareLinkItemDTO{
-		ID:           id,
-		ShareCode:    accessToken,
+		ID:       id,
+		MaxViews: req.MaxViews, ShareCode: accessToken,
 		CategoryID:   catID,
 		CategoryName: catName,
 		HasPassword:  pwdHash != nil,
@@ -296,9 +304,9 @@ func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare
 	var sl models.ShareLink
 	var accessToken, pwdHash, note sql.NullString
 	var expireRaw, createdRaw, updatedRaw any
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT id, tenant_id, category_id, share_code, access_token, password_hash, note, expire_at, created_at, updated_at
-		 FROM share_links WHERE access_token = ? LIMIT 1`,
+		 FROM share_links WHERE access_token = ? AND (max_views IS NULL OR view_count < max_views) LIMIT 1`,
 		code,
 	).Scan(&sl.ID, &sl.TenantID, &sl.CategoryID, &sl.ShareCode, &accessToken, &pwdHash, &note, &expireRaw, &createdRaw, &updatedRaw)
 	if err == sql.ErrNoRows {
@@ -317,7 +325,7 @@ func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare
 	}
 
 	var isActiveRaw any
-	err = s.store.DB.QueryRowContext(ctx, `SELECT is_active FROM tenants WHERE id = ? LIMIT 1`, sl.TenantID).Scan(&isActiveRaw)
+	err = s.store.Read().QueryRowContext(ctx, `SELECT is_active FROM tenants WHERE id = ? LIMIT 1`, sl.TenantID).Scan(&isActiveRaw)
 	if err == sql.ErrNoRows || !db.ScanBool(isActiveRaw) {
 		return nil, notFoundErr
 	}
@@ -326,7 +334,7 @@ func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare
 	}
 
 	var catName string
-	err = s.store.DB.QueryRowContext(ctx, `SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`, sl.CategoryID, sl.TenantID).Scan(&catName)
+	err = s.store.Read().QueryRowContext(ctx, `SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`, sl.CategoryID, sl.TenantID).Scan(&catName)
 	if err == sql.ErrNoRows {
 		return nil, notFoundErr
 	}
@@ -448,6 +456,14 @@ func (s *ShareService) Read(ctx context.Context, code string, password *string) 
 		return nil, err
 	}
 
+	// 在最后一次权限检查后原子占用名额，避免并发超限。
+	result, err := s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count=view_count+1,last_viewed_at=? WHERE id=? AND (max_views IS NULL OR view_count<max_views)`, s.store.TimeArg(time.Now().UTC()), res.share.ID)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return nil, NotFound("分享不存在、已过期或已撤销。")
+	}
 	return &PublicShareContentDTO{
 		CategoryName: res.categoryName,
 		ExpireAt:     res.share.ExpireAt,

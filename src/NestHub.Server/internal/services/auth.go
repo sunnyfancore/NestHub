@@ -43,6 +43,7 @@ type AuthResponse struct {
 }
 
 type LoginRequest struct {
+	TotpCode string `json:"totpCode,omitempty"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
@@ -77,12 +78,18 @@ func NewAuthService(store *db.Store, jwtSvc *security.JWTService, emailSvc *Emai
 	}
 }
 
+// Login returns a nil response without error only for the second-factor challenge.
 func (s *AuthService) Login(ctx context.Context, req LoginRequest) (response *AuthResponse, err error) {
 	defer func() {
 		if response == nil {
+			if err == nil {
+				return
+			}
+			RecordAudit(ctx, s.store, "", strings.TrimSpace(req.Email), "login_failed", "")
 			security.Audit(ctx, "login_failed")
 			return
 		}
+		RecordAudit(ctx, s.store, response.Tenant.ID, response.User.Email, "login_success", "")
 		security.Audit(ctx, "login_success", slog.String("tenant_id", response.Tenant.ID))
 	}()
 	email := strings.ToLower(strings.TrimSpace(req.Email))
@@ -109,6 +116,18 @@ func (s *AuthService) Login(ctx context.Context, req LoginRequest) (response *Au
 		return nil, BadRequest("邮箱或密码错误。")
 	}
 
+	f, err := s.factor(ctx, tenant.ID)
+	if err != nil {
+		return nil, err
+	}
+	if f.enabled {
+		if strings.TrimSpace(req.TotpCode) == "" {
+			return nil, nil
+		}
+		if err = s.verifyFactor(ctx, tenant.ID, f, req.TotpCode, false); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now().UTC()
 	if needsRehash {
 		if upgraded, hashErr := security.HashPassword(req.Password); hashErr == nil {
@@ -178,6 +197,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 		return BadRequest("账号状态已变更，请重试。")
 	}
 	s.sessions.Invalidate(tenant.ID)
+	RecordAudit(ctx, s.store, tenant.ID, tenant.Email, "password_changed", "")
 	security.Audit(ctx, "password_changed", slog.String("tenant_id", tenant.ID))
 	return nil
 }
@@ -316,6 +336,7 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, newPasswo
 		return err
 	}
 	s.sessions.Invalidate(userID)
+	RecordAudit(ctx, s.store, userID, "", "password_reset", "")
 	security.Audit(ctx, "password_reset", slog.String("tenant_id", userID))
 	return nil
 }

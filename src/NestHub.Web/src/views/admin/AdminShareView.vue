@@ -27,8 +27,23 @@ function localExpiry(days: number) {
 }
 
 function initialForm() {
-  return { categoryId: '', password: '', note: '', expireAt: localExpiry(7), neverExpires: false }
+  return { categoryId: '', password: '', note: '', expireAt: localExpiry(7), neverExpires: false, maxViews: '' }
 }
+
+/** 访问次数快捷预设，null 表示不限。 */
+const viewPresets = [
+  { label: '不限', value: null },
+  { label: '1 次', value: 1 },
+  { label: '10 次', value: 10 },
+  { label: '50 次', value: 50 },
+] as const
+function selectMaxViews(value: number | null) { form.value.maxViews = value === null ? '' : String(value) }
+function isViewPreset(value: number | null) { return form.value.maxViews === (value === null ? '' : String(value)) }
+function viewProgress(item: ShareLinkItem) {
+  const count = item.viewCount ?? 0
+  return item.maxViews ? `${count} / ${item.maxViews} 次` : `${count} 次`
+}
+function viewsExhausted(item: ShareLinkItem) { return !!item.maxViews && (item.viewCount ?? 0) >= item.maxViews }
 
 const form = ref(initialForm())
 /** 访问密码的内联校验提示，修改密码后自动清除。 */
@@ -82,6 +97,12 @@ async function submit() {
     toast.warning('访问密码至少 6 位。')
     return
   }
+  const maxViewsText = String(form.value.maxViews ?? '').trim()
+  const maxViews = maxViewsText ? Number(maxViewsText) : null
+  if (maxViews !== null && (!Number.isInteger(maxViews) || maxViews < 1 || maxViews > 1000000)) {
+    toast.warning('最大访问次数需为 1 - 1000000 之间的整数，留空表示不限。')
+    return
+  }
   const expiry = new Date(form.value.expireAt)
   if (!form.value.neverExpires && !(expiry.getTime() > Date.now())) {
     toast.warning('请选择未来的过期时间。')
@@ -96,6 +117,7 @@ async function submit() {
       note: form.value.note || undefined,
       expireAt: form.value.neverExpires ? undefined : expiry.toISOString(),
       neverExpires: form.value.neverExpires,
+      maxViews,
     })
     toast.success('分享链接已创建。')
     dialogVisible.value = false
@@ -132,6 +154,7 @@ async function remove(item: ShareLinkItem) {
 async function copy(item: ShareLinkItem) {
   now.value = Date.now()
   if (expired(item)) { toast.warning('分享已过期，请重新创建。'); return }
+  if (viewsExhausted(item)) { toast.warning('分享访问次数已用完，请重新创建。'); return }
   if (await copyText(shareUrl(item))) {
     toast.success(item.hasPassword ? '链接已复制，请单独告知接收者访问密码。' : '分享链接已复制。')
   } else {
@@ -177,6 +200,7 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
               <th scope="col">分类与分享地址</th>
               <th scope="col">状态</th>
               <th scope="col">访问方式</th>
+              <th scope="col">访问次数</th>
               <th scope="col" class="hidden xl:table-cell">创建时间</th>
               <th scope="col">过期时间</th>
               <th scope="col" class="hidden xl:table-cell">备注</th>
@@ -191,13 +215,17 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
               </td>
               <td><UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge></td>
               <td><UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge></td>
+              <td class="text-xs">
+                <p :class="viewsExhausted(row) ? 'font-medium text-[var(--ui-danger)]' : 'font-medium'">{{ viewProgress(row) }}</p>
+                <p class="text-[var(--ui-text-subtle)]" :title="row.lastViewedAt ? date(row.lastViewedAt).toLocaleString() : ''">{{ row.lastViewedAt ? `最近 ${date(row.lastViewedAt).toLocaleString()}` : '尚未访问' }}</p>
+              </td>
               <td class="hidden text-xs text-[var(--ui-text-muted)] xl:table-cell">{{ date(row.createdAt).toLocaleString() }}</td>
               <td class="text-xs">{{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}</td>
               <td class="hidden max-w-48 truncate xl:table-cell" :title="row.note || ''">{{ row.note || '—' }}</td>
               <td>
                 <div class="flex">
                   <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] w-8"><ExternalLink class="size-4" /></a>
-                  <UiButton size="icon" variant="ghost" aria-label="复制分享链接" title="复制分享链接" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" /></UiButton>
+                  <UiButton size="icon" variant="ghost" aria-label="复制分享链接" title="复制分享链接" :disabled="expired(row) || viewsExhausted(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" /></UiButton>
                   <UiButton size="icon" variant="ghost" class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" aria-label="撤销分享" title="撤销分享" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" /></UiButton>
                 </div>
               </td>
@@ -213,17 +241,21 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
             <div class="flex flex-wrap items-center gap-1.5">
               <UiBadge dot :variant="expired(row) ? 'default' : 'success'">{{ expired(row) ? '已过期' : '有效' }}</UiBadge>
               <UiBadge :variant="row.hasPassword ? 'warning' : 'accent'">{{ row.hasPassword ? '密码保护' : '公开链接' }}</UiBadge>
+              <UiBadge v-if="viewsExhausted(row)" variant="danger">次数已用完</UiBadge>
+              <UiBadge v-else-if="row.maxViews === 1" variant="warning">阅后即焚</UiBadge>
             </div>
             <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" class="block break-all text-[13px] text-[var(--ui-accent)] hover:underline" :title="shareUrl(row)">{{ shareUrl(row) }}</a>
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs text-[var(--ui-text-muted)]">
               <dt>创建于</dt><dd class="min-w-0">{{ date(row.createdAt).toLocaleString() }}</dd>
+              <dt>访问</dt><dd class="min-w-0">{{ viewProgress(row) }}</dd>
+              <dt>最近访问</dt><dd class="min-w-0">{{ row.lastViewedAt ? date(row.lastViewedAt).toLocaleString() : '尚未访问' }}</dd>
               <dt>到期</dt><dd class="min-w-0">{{ row.expireAt ? date(row.expireAt).toLocaleString() : '不过期' }}</dd>
               <template v-if="row.note"><dt>备注</dt><dd class="min-w-0 break-all">{{ row.note }}</dd></template>
             </dl>
           </div>
           <div class="grid grid-cols-3 gap-2 border-t border-[var(--ui-border)] p-2">
             <a :href="shareUrl(row)" target="_blank" rel="noopener noreferrer" title="打开分享" aria-label="打开分享" class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-[var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"><ExternalLink class="size-4" />打开</a>
-            <UiButton size="sm" variant="ghost" class="h-10" :disabled="expired(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" />复制</UiButton>
+            <UiButton size="sm" variant="ghost" class="h-10" :disabled="expired(row) || viewsExhausted(row) || removing.includes(row.id)" @click="copy(row)"><Copy class="size-4" />复制</UiButton>
             <UiButton size="sm" variant="ghost" class="h-10 text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]" :loading="removing.includes(row.id)" @click="remove(row)"><Trash2 v-if="!removing.includes(row.id)" class="size-4" />撤销</UiButton>
           </div>
         </article>
@@ -246,6 +278,15 @@ onBeforeUnmount(() => { ++loadSequence; if (expiryTimer) clearInterval(expiryTim
           </div>
           <input id="share-expiry" v-model="form.expireAt" type="datetime-local" :disabled="saving" @input="preset = null"
             class="h-10 w-full min-w-0 rounded-lg sm:h-9 border border-[var(--ui-border)] bg-[var(--ui-bg)] px-3 shadow-2xs focus:border-[var(--ui-accent)] focus:ring-2 focus:ring-[var(--ui-ring)] focus:outline-none" />
+        </div>
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="share-max-views" class="mr-auto font-medium">最大访问次数（可选）</label>
+            <UiButton v-for="item in viewPresets" :key="item.label" size="xs" class="h-10 min-w-14 rounded-full sm:h-7 sm:min-w-0" :disabled="saving"
+              :variant="isViewPreset(item.value) ? 'primary' : 'outline'" :aria-pressed="isViewPreset(item.value)" @click="selectMaxViews(item.value)">{{ item.label }}</UiButton>
+          </div>
+          <UiInput id="share-max-views" class="h-10 sm:h-9" v-model="form.maxViews" type="number" :min="1" :step="1" :disabled="saving" placeholder="留空表示不限次数" />
+          <p class="text-xs text-[var(--ui-text-subtle)]">{{ form.maxViews === '1' ? '阅后即焚：首次访问后链接立即失效。' : '达到次数后链接自动失效。' }}</p>
         </div>
         <div class="space-y-2">
           <label for="share-password" class="block font-medium">访问密码（可选）</label>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Lock, Mail } from 'lucide-vue-next'
+import { ArrowLeft, KeyRound, Lock, Mail } from 'lucide-vue-next'
 import { UiButton, UiDialog, UiInput } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
 
-defineProps<{
+const props = defineProps<{
   modelValue: boolean
 }>()
 
@@ -23,16 +23,41 @@ const loginForm = ref({
   email: '',
   password: '',
 })
+/** 账号开启两步验证后进入验证码步骤。 */
+const totpStep = ref(false)
+const totpCode = ref('')
+
+function backToCredentials() {
+  totpStep.value = false
+  totpCode.value = ''
+}
+
+// 每次重新打开弹窗都从账号密码步骤开始。
+watch(() => props.modelValue, open => { if (open) backToCredentials() })
 
 async function submit() {
   if (loading.value) return
   if (!loginForm.value.email.trim() || !loginForm.value.password) {
     toast.warning('请填写邮箱和密码。')
+    totpStep.value = false
+    return
+  }
+  const code = totpCode.value.replace(/[\s-]/g, '')
+  if (totpStep.value && !/^(\d{6}|[A-Za-z0-9]{8})$/.test(code)) {
+    toast.warning('请输入 6 位动态验证码或 8 位恢复码。')
     return
   }
   loading.value = true
   try {
-    await authStore.login(loginForm.value)
+    const result = await authStore.login({ ...loginForm.value, totpCode: totpStep.value ? code : undefined })
+    if ('requiresTotp' in result) {
+      if (totpStep.value) toast.error('验证码无效，请重试。')
+      totpStep.value = true
+      totpCode.value = ''
+      await nextTick()
+      document.getElementById('portal-login-totp')?.focus()
+      return
+    }
     toast.success('登录成功。')
     emit('update:modelValue', false)
     emit('success')
@@ -52,13 +77,40 @@ function goResetPassword() {
 <template>
   <UiDialog
     :open="modelValue"
-    title="登录"
-    description="登录后可管理您的导航分类和链接。"
+    :title="totpStep ? '两步验证' : '登录'"
+    :description="totpStep ? '请输入身份验证器中的 6 位动态验证码，或 8 位恢复码。' : '登录后可管理您的导航分类和链接。'"
     max-width="420px"
     :prevent-close="loading"
     @update:open="emit('update:modelValue', $event)"
   >
     <form id="portal-login-form" class="space-y-4" @submit.prevent="submit">
+      <template v-if="totpStep">
+        <p class="min-w-0 truncate rounded-lg bg-[var(--ui-subtle)] px-3 py-2 text-[13px] text-[var(--ui-text-muted)]" :title="loginForm.email">
+          {{ loginForm.email }}
+        </p>
+        <div class="space-y-1.5">
+          <label for="portal-login-totp" class="block text-[13px] font-medium text-[var(--ui-text)]">验证码</label>
+          <UiInput
+            id="portal-login-totp"
+            class="[&_input]:font-mono [&_input]:tracking-[0.2em]"
+            v-model="totpCode"
+            autocomplete="one-time-code"
+            :maxlength="12"
+            placeholder="123456"
+          >
+            <template #prefix><KeyRound class="size-4" /></template>
+          </UiInput>
+        </div>
+        <button
+          type="button"
+          :disabled="loading"
+          class="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-[var(--ui-accent-ink)] hover:underline cursor-pointer"
+          @click="backToCredentials"
+        >
+          <ArrowLeft class="size-3.5" />返回修改邮箱或密码
+        </button>
+      </template>
+      <template v-else>
       <div class="space-y-1.5">
         <label for="portal-login-email" class="block text-[13px] font-medium text-[var(--ui-text)]">邮箱</label>
         <UiInput
@@ -95,12 +147,13 @@ function goResetPassword() {
           <template #prefix><Lock class="size-4" /></template>
         </UiInput>
       </div>
+      </template>
     </form>
 
     <template #footer>
       <UiButton variant="outline" :disabled="loading" @click="emit('update:modelValue', false)">取消</UiButton>
       <UiButton type="submit" form="portal-login-form" variant="primary" :loading="loading">
-        登录
+        {{ totpStep ? '验证并登录' : '登录' }}
       </UiButton>
     </template>
   </UiDialog>

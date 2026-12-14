@@ -82,6 +82,12 @@ func main() {
 	}
 	initCancel()
 
+	backupCtx, stopBackup := context.WithCancel(context.Background())
+	backupDone := make(chan struct{})
+	go func() {
+		defer close(backupDone)
+		apiServer.ScheduleBackups(backupCtx)
+	}()
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           apiServer.Router(),
@@ -109,7 +115,12 @@ func main() {
 		log.Printf("Shutdown requested for application update...")
 	}
 
+	stopBackup()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(shutdownCtx)
+	select {
+	case <-backupDone:
+	case <-shutdownCtx.Done():
+	}
 }

@@ -206,6 +206,7 @@ const allSections: NavSection[] = [
       { label: '过滤页面', to: '/admin/transition', icon: Filter },
       { label: '数据备份', to: '/admin/backup', icon: HardDriveDownload },
       { label: '扩展 API', to: '/admin/api', icon: KeyRound },
+      { label: '安全设置', to: '/admin/security', icon: ShieldCheck },
     ],
   },
   {
@@ -216,7 +217,6 @@ const allSections: NavSection[] = [
       { label: '公共分类', to: '/admin/public-categories', icon: Grid2x2 },
       { label: '公共链接', to: '/admin/public-links', icon: Link2 },
       { label: '公共站点', to: '/admin/public-site', icon: Globe },
-      { label: '安全设置', to: '/admin/security', icon: ShieldCheck },
       { label: '应用更新', to: '/admin/updates', icon: RefreshCw },
     ],
   },

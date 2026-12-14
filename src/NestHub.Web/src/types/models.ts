@@ -242,3 +242,81 @@ export interface AdminTenant {
   createdAt: string
   linkCount: number
 }
+
+// ── Backup / Restore ──
+
+export interface RestorePreview {
+  categoriesCount: number
+  linksCount: number
+  hasSite: boolean
+  existingCategories: number
+  existingLinks: number
+  duplicateLinks: number
+  warnings: string[]
+}
+
+export type RestoreMode = 'merge' | 'replace'
+
+export interface RestoreResult {
+  categoriesCreated: number
+  linksCreated: number
+  linksSkipped: number
+  siteUpdated: boolean
+}
+
+export interface BackupConfig {
+  enabled: boolean
+  intervalHours: number
+  keepLocalCount: number
+  webdavUrl: string
+  webdavUsername: string
+  hasWebdavPassword: boolean
+  webdavPath: string
+  lastRunAt: string | null
+  lastStatus: string | null
+  lastError: string | null
+}
+
+/** 保存自动备份配置；webdavPassword 留空表示保持原密码不变。 */
+export interface SaveBackupConfigRequest {
+  enabled: boolean
+  intervalHours: number
+  keepLocalCount: number
+  webdavUrl: string
+  webdavUsername: string
+  webdavPassword?: string
+  webdavPath: string
+}
+
+export interface BackupRunResult {
+  fileName: string
+  uploadedToWebdav: boolean
+  message: string
+}
+
+// ── Two-factor / Audit ──
+
+/** 登录需要第二步验证时服务端返回的响应（不含 token）。 */
+export interface TotpRequiredResponse {
+  requiresTotp: true
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean
+  recoveryCodesRemaining: number
+}
+
+export interface TwoFactorSetup {
+  secret: string
+  otpauthUrl: string
+}
+
+export interface SecurityAuditLog {
+  id: string
+  tenantId: string | null
+  actorEmail: string | null
+  action: string
+  detail: string | null
+  ip: string | null
+  createdAt: string
+}

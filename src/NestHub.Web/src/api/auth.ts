@@ -1,11 +1,13 @@
 import { http } from '@/api/http'
-import type { AuthResponse, ProfileResponse } from '@/types/models'
+import type { AuthResponse, ProfileResponse, TotpRequiredResponse, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
+/** 登录；账号开启两步验证且未携带 totpCode 时返回 requiresTotp 而非令牌。 */
 export async function login(payload: {
   email: string
   password: string
-}): Promise<AuthResponse> {
-  const { data } = await http.post<AuthResponse>('/auth/login', payload)
+  totpCode?: string
+}): Promise<AuthResponse | TotpRequiredResponse> {
+  const { data } = await http.post<AuthResponse | TotpRequiredResponse>('/auth/login', payload)
   return data
 }
 
@@ -29,4 +31,25 @@ export async function requestPasswordReset(email: string): Promise<void> {
 
 export async function confirmPasswordReset(token: string, newPassword: string): Promise<void> {
   await http.post('/auth/confirm-reset', { token, newPassword })
+}
+
+export async function getTwoFactorStatus(): Promise<TwoFactorStatus> {
+  const { data } = await http.get<TwoFactorStatus>('/auth/2fa/status')
+  return data
+}
+
+/** 生成新的待确认 TOTP 密钥，需调用 enableTwoFactor 校验验证码后才生效。 */
+export async function setupTwoFactor(): Promise<TwoFactorSetup> {
+  const { data } = await http.post<TwoFactorSetup>('/auth/2fa/setup')
+  return data
+}
+
+export async function enableTwoFactor(code: string): Promise<{ recoveryCodes: string[] }> {
+  const { data } = await http.post<{ recoveryCodes: string[] }>('/auth/2fa/enable', { code })
+  return data
+}
+
+export async function disableTwoFactor(password: string, code: string): Promise<{ message: string }> {
+  const { data } = await http.post<{ message: string }>('/auth/2fa/disable', { password, code })
+  return data
 }

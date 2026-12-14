@@ -49,7 +49,7 @@ var allTables = []tableCopySpec{
 	},
 }
 
-// CopyAll copies all 8 NestHub tables from src to dst inside transactions, preserving every column verbatim.
+// CopyAll copies NestHub tables from src to dst inside transactions, preserving every column verbatim.
 func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 	if err := dst.AutoSync(ctx); err != nil {
 		return nil, err
@@ -72,7 +72,43 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 	defer writeTx.Rollback()
 
 	counts := make(map[string]int, len(allTables))
-	for _, spec := range allTables {
+	// Older sources may predate 2FA, share quotas and scheduled backups.
+	specs := append([]tableCopySpec(nil), allTables...)
+	for _, spec := range []tableCopySpec{
+		{name: "backup_settings", columns: strings.Fields("id enabled interval_hours keep_local_count webdav_url webdav_username webdav_password webdav_path last_run_at last_status last_error updated_at")},
+		{name: "audit_logs", columns: strings.Fields("id tenant_id actor_email action detail ip created_at")},
+	} {
+		var n int
+		query := "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?"
+		if src.Dialect == DialectMySQL {
+			query = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?"
+		}
+		if err := readTx.QueryRowContext(ctx, query, spec.name).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			specs = append(specs, spec)
+		}
+	}
+	for _, spec := range specs {
+		if spec.name == "tenants" || spec.name == "share_links" {
+			rows, err := readTx.QueryContext(ctx, "SELECT * FROM "+spec.name+" WHERE 1=0")
+			if err != nil {
+				return nil, err
+			}
+			cols, err := rows.Columns()
+			rows.Close()
+			if err != nil {
+				return nil, err
+			}
+			spec.columns = append([]string(nil), spec.columns...)
+			for _, col := range cols {
+				switch col {
+				case "totp_enabled", "totp_secret", "totp_recovery_hashes", "view_count", "max_views", "last_viewed_at":
+					spec.columns = append(spec.columns, col)
+				}
+			}
+		}
 		n, err := copyTable(ctx, readTx, writeTx, dst, spec)
 		if err != nil {
 			return nil, fmt.Errorf("copy table %s: %w", spec.name, err)

@@ -189,9 +189,13 @@ export const useAuthStore = defineStore('auth', {
       this.tenant = payload.tenant ?? null
       persistAuth(this.$state)
     },
-    /** 登录成功后统一更新本地身份。 */
-    async login(credentials: { email: string; password: string }) {
+    /**
+     * 登录成功后统一更新本地身份。
+     * 账号开启两步验证且未提供 totpCode 时返回 { requiresTotp: true }，不改动当前会话状态。
+     */
+    async login(credentials: { email: string; password: string; totpCode?: string }) {
       const payload = await login(credentials)
+      if (!('token' in payload) || !payload.token) return { requiresTotp: true as const }
       this.applyAuth(payload)
       return payload
     },

@@ -33,12 +33,16 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v, err := s.keys.Create(r.Context(), tenant, req)
+		if err == nil {
+			s.audit(r, tenant, "api_key_created")
+		}
 		respond(w, v, err)
 	case "DELETE":
 		if err := s.keys.Revoke(r.Context(), tenant, chi.URLParam(r, "id")); err != nil {
 			writeError(w, err)
 			return
 		}
+		s.audit(r, tenant, "api_key_revoked")
 		w.WriteHeader(204)
 	}
 }

@@ -9,6 +9,11 @@ export interface ShareLinkItem {
   note?: string | null
   expireAt?: string | null
   createdAt: string
+  /** 已访问次数。 */
+  viewCount?: number
+  /** 最大访问次数，null 表示不限。 */
+  maxViews?: number | null
+  lastViewedAt?: string | null
 }
 
 export interface SaveShareLinkRequest {
@@ -17,6 +22,8 @@ export interface SaveShareLinkRequest {
   password?: string
   note?: string
   expireAt?: string | null
+  /** 最大访问次数，null 表示不限，1 即阅后即焚。 */
+  maxViews?: number | null
 }
 
 export async function getShareLinks(): Promise<ShareLinkItem[]> {
