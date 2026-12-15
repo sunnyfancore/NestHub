@@ -40,6 +40,13 @@
         <label for="description">描述</label><textarea id="description" maxlength="500" rows="2" placeholder="记下收藏这页的理由"></textarea>
         <label for="tags">标签</label><input id="tags" maxlength="255" placeholder="多个标签用逗号分隔">
       </details>
+      <details id="batchTabsBox" class="extra-options">
+        <summary>一键收拢本窗全部标签页</summary>
+        <label for="batchCategoryName">新分组名（留空则保存到上方所选分类）</label>
+        <input id="batchCategoryName" maxlength="80" placeholder="例如：调研资料 2026-12-15">
+        <button id="collectAllTabs" type="button" class="secondary-button">收拢当前窗口全部标签页</button>
+        <small>按需申请标签页权限，自动跳过浏览器内部页与重复链接。</small>
+      </details>
       <label class="inline"><input id="pinned" type="checkbox">置顶到我的导航</label>
     </div>
     <div id="pendingBox" class="pending-box" hidden>
@@ -84,6 +91,16 @@
         <button id="removeProfile" type="button" class="secondary-button compact-btn">移除</button>
       </div>
     </div>
+    <details id="bookmarkSyncBox" class="extra-options">
+      <summary>浏览器书签同步（可选权限）</summary>
+      <button id="loadChromeBookmarks" type="button" class="secondary-button">读取 Chrome 书签夹</button>
+      <div id="chromeFolderRow" class="profile-row" hidden>
+        <select id="chromeFolderSelect"></select>
+        <button id="importChromeFolder" type="button" class="secondary-button compact-btn">导入</button>
+      </div>
+      <button id="exportToChromeBookmarks" type="button" class="secondary-button">镜像当前空间到 Chrome 书签</button>
+      <small>首次点击时按需申请书签权限，导入自动去重；镜像仅写入独立「NestHub 导航」文件夹，不改动你的其他书签。</small>
+    </details>
     <button id="saveStartup" type="button" class="primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>
   </section>
   <footer>你的收藏，只发送到你连接的 NestHub</footer>

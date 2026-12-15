@@ -155,14 +155,15 @@ test('unsafe, remote plaintext HTTP, or self-looping URLs are rejected while loo
   assert.deepEqual(local.replaced, ['http://localhost:5173/']);
 });
 
-test('manifest 1.9.1 keeps the new-tab override, saved corner icons, context menus and the nh omnibox keyword', () => {
+test('manifest 2.0.0 keeps the new-tab override, saved corner icons, context menus, optional bookmarks and the nh omnibox keyword', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../nesthub/manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '1.9.1');
+  assert.equal(manifest.version, '2.0.0');
   assert.equal(manifest.chrome_url_overrides.newtab, 'newtab.html');
   assert.deepEqual(manifest.omnibox, { keyword: 'nh' });
   assert.ok(manifest.permissions.includes('contextMenus'));
   assert.ok(!manifest.permissions.includes('tabs'), 'tabs stays optional for the opt-in saved badge and startup');
-  assert.deepEqual(manifest.optional_permissions, ['tabs']);
+  assert.ok(!manifest.permissions.includes('bookmarks'), 'bookmarks stays optional for opt-in sync');
+  assert.deepEqual(manifest.optional_permissions, ['tabs', 'bookmarks']);
   for (const file of [
     'background.js', 'popup.html', 'popup.js', 'popup.css', 'themes.css', 'newtab.html', 'newtab.js', 'floating.js', 'site-sync.js',
     'icons/icon-saved-16.png', 'icons/icon-saved-32.png', 'icons/icon-saved-48.png', 'icons/icon-saved-128.png'

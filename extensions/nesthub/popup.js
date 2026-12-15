@@ -882,6 +882,178 @@ $('removeProfile')?.addEventListener('click', () => {
   const value = $('profileSelect')?.value;
   return value ? removeSiteProfile(value).catch(fail) : undefined;
 });
+
+// ── v2.0.0: Batch-collect current window tabs & optional Chrome bookmarks sync ──
+let batchBusy = false;
+let chromeBookmarkFolders = [];
+async function ensureOptionalPermission(permissionName, denyMessage) {
+  const query = { permissions: [permissionName] };
+  const has = typeof chrome.permissions?.contains === 'function'
+    ? await chrome.permissions.contains(query).catch(() => false)
+    : false;
+  if (has) return true;
+  if (!await chrome.permissions.request(query)) throw new Error(denyMessage);
+  return true;
+}
+async function collectCurrentWindowTabs() {
+  if (batchBusy || saving || switchingProfile) return;
+  if (!connection?.token || !targetTenantId) throw new Error('请先连接导航站点。');
+  batchBusy = true;
+  if ($('collectAllTabs')) $('collectAllTabs').disabled = true;
+  try {
+    await ensureOptionalPermission('tabs', '需要允许标签页权限才能收拢当前窗口的全部网页。');
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const siteOrigin = connection.site;
+    const seen = new Set();
+    const links = [];
+    for (const tab of Array.isArray(tabs) ? tabs : []) {
+      const url = normalizeLinkUrl(tab?.url);
+      if (!url || seen.has(url)) continue;
+      try {
+        if (new URL(url).origin === siteOrigin) continue;
+      } catch { continue; }
+      seen.add(url);
+      const iconUrl = tab.favIconUrl && /^https?:\/\//i.test(tab.favIconUrl) && tab.favIconUrl.length <= 1024 ? tab.favIconUrl : null;
+      links.push({ title: String(tab.title || url).trim().slice(0, 120) || url, url, iconUrl, description: '', tags: '' });
+      if (links.length >= 100) break;
+    }
+    if (!links.length) throw new Error('当前窗口没有可收拢的网页标签。');
+    const newCategoryName = ($('batchCategoryName')?.value || '').trim().slice(0, 80);
+    const categoryId = newCategoryName ? '' : ($('category')?.value || '');
+    if (!newCategoryName && !categoryId) throw new Error('请选择目标分类或输入新分组名。');
+    const result = await api(
+      `admin/links/batch-create?targetTenantId=${encodeURIComponent(targetTenantId)}`,
+      { categoryId: categoryId || undefined, newCategoryName: newCategoryName || undefined, links },
+      'POST'
+    );
+    if ($('batchCategoryName')) $('batchCategoryName').value = '';
+    chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
+    if (newCategoryName) await loadCategories().catch(() => {});
+    status(`已收拢 ${result?.created ?? 0} 个标签页到「${result?.categoryName || newCategoryName || '目标分类'}」${result?.skipped ? `，跳过重复 ${result.skipped} 个` : ''}。`);
+  } finally {
+    batchBusy = false;
+    if ($('collectAllTabs')) $('collectAllTabs').disabled = false;
+  }
+}
+function flattenBookmarkFolders(nodes, prefix = '', out = []) {
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    if (!node) continue;
+    const title = String(node.title || '').trim();
+    const nextPrefix = title ? (prefix ? `${prefix} / ${title}` : title) : prefix;
+    if (Array.isArray(node.children)) {
+      const links = [];
+      for (const child of node.children) {
+        const url = normalizeLinkUrl(child?.url);
+        if (url) links.push({ title: String(child.title || url).trim().slice(0, 120) || url, url });
+      }
+      if (links.length) out.push({ id: String(node.id), name: title || '未命名书签夹', path: nextPrefix || '书签栏', links });
+      flattenBookmarkFolders(node.children, nextPrefix, out);
+    }
+  }
+  return out;
+}
+async function loadChromeBookmarkFolders() {
+  if (batchBusy) return;
+  if (!connection?.token || !targetTenantId) throw new Error('请先连接导航站点。');
+  await ensureOptionalPermission('bookmarks', '需要允许书签权限才能读取 Chrome 书签。');
+  if (!chrome.bookmarks?.getTree) throw new Error('当前浏览器不支持书签接口。');
+  const tree = await chrome.bookmarks.getTree();
+  chromeBookmarkFolders = flattenBookmarkFolders(tree);
+  const select = $('chromeFolderSelect');
+  const row = $('chromeFolderRow');
+  if (!select || !row) return;
+  select.replaceChildren();
+  if (!chromeBookmarkFolders.length) {
+    row.hidden = true;
+    status('未在 Chrome 书签中找到可导入的网页链接。', true);
+    return;
+  }
+  for (const folder of chromeBookmarkFolders) {
+    const option = document.createElement('option');
+    option.value = folder.id;
+    option.textContent = `${folder.path}（${folder.links.length} 条）`;
+    select.append(option);
+  }
+  row.hidden = false;
+  status(`已读取 ${chromeBookmarkFolders.length} 个 Chrome 书签夹，选择后点击「导入」。`);
+}
+async function importSelectedChromeFolder() {
+  if (batchBusy) return;
+  if (!connection?.token || !targetTenantId) throw new Error('请先连接导航站点。');
+  const folderId = $('chromeFolderSelect')?.value;
+  const folder = chromeBookmarkFolders.find(f => f.id === folderId);
+  if (!folder || !folder.links.length) throw new Error('请先读取并选择一个 Chrome 书签夹。');
+  batchBusy = true;
+  if ($('importChromeFolder')) $('importChromeFolder').disabled = true;
+  try {
+    let created = 0;
+    let skipped = 0;
+    let categoryId = '';
+    for (let i = 0; i < folder.links.length; i += 100) {
+      const chunk = folder.links.slice(i, i + 100);
+      const res = await api(
+        `admin/links/batch-create?targetTenantId=${encodeURIComponent(targetTenantId)}`,
+        categoryId ? { categoryId, links: chunk } : { newCategoryName: folder.name.slice(0, 80), links: chunk },
+        'POST'
+      );
+      if (res?.categoryId) categoryId = res.categoryId;
+      created += Number(res?.created || 0);
+      skipped += Number(res?.skipped || 0);
+    }
+    chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
+    await loadCategories().catch(() => {});
+    status(`已导入「${folder.name}」：新增 ${created} 条，跳过重复 ${skipped} 条。`);
+  } finally {
+    batchBusy = false;
+    if ($('importChromeFolder')) $('importChromeFolder').disabled = false;
+  }
+}
+async function exportSpaceToChromeBookmarks() {
+  if (batchBusy) return;
+  if (!connection?.token || !targetTenantId) throw new Error('请先连接导航站点。');
+  batchBusy = true;
+  if ($('exportToChromeBookmarks')) $('exportToChromeBookmarks').disabled = true;
+  try {
+    await ensureOptionalPermission('bookmarks', '需要允许书签权限才能镜像到 Chrome 书签。');
+    if (!chrome.bookmarks?.getTree || !chrome.bookmarks?.create) throw new Error('当前浏览器不支持书签接口。');
+    const portal = await api('portal?publicView=false');
+    const spaceTitle = `NestHub 导航 · ${(portal?.tenant?.name || '我的空间').slice(0, 40)}`;
+    const tree = await chrome.bookmarks.getTree();
+    const roots = Array.isArray(tree?.[0]?.children) ? tree[0].children : [];
+    const hostFolder = roots.find(n => n.id === '2') || roots.find(n => n.id === '1') || roots[0];
+    if (!hostFolder?.id) throw new Error('未找到可用的 Chrome 书签根目录。');
+    const existingChildren = await chrome.bookmarks.getChildren(hostFolder.id).catch(() => []);
+    const oldMirror = existingChildren.find(child => !child.url && child.title === spaceTitle);
+    if (oldMirror && typeof chrome.bookmarks.removeTree === 'function') {
+      await chrome.bookmarks.removeTree(oldMirror.id);
+    }
+    const mirrorRoot = await chrome.bookmarks.create({ parentId: hostFolder.id, title: spaceTitle });
+    let total = 0;
+    const writeCategories = async (categories, parentId, depth = 0) => {
+      if (!Array.isArray(categories) || depth > 8) return;
+      for (const cat of categories) {
+        if (!cat?.name) continue;
+        const folderNode = await chrome.bookmarks.create({ parentId, title: String(cat.name).slice(0, 80) });
+        for (const link of Array.isArray(cat.links) ? cat.links : []) {
+          const url = normalizeLinkUrl(link?.url);
+          if (!url) continue;
+          await chrome.bookmarks.create({ parentId: folderNode.id, title: String(link.title || url).slice(0, 120), url });
+          total += 1;
+        }
+        await writeCategories(cat.children, folderNode.id, depth + 1);
+      }
+    };
+    await writeCategories(portal?.categories, mirrorRoot.id, 0);
+    status(`已镜像 ${total} 条书签到 Chrome 书签「${spaceTitle}」。`);
+  } finally {
+    batchBusy = false;
+    if ($('exportToChromeBookmarks')) $('exportToChromeBookmarks').disabled = false;
+  }
+}
+$('collectAllTabs')?.addEventListener('click', () => collectCurrentWindowTabs().catch(fail));
+$('loadChromeBookmarks')?.addEventListener('click', () => loadChromeBookmarkFolders().catch(fail));
+$('importChromeFolder')?.addEventListener('click', () => importSelectedChromeFolder().catch(fail));
+$('exportToChromeBookmarks')?.addEventListener('click', () => exportSpaceToChromeBookmarks().catch(fail));
 if (typeof window !== 'undefined') window.addEventListener('online', () => { flushPendingQueue(false).catch(() => {}); });
 $('url').addEventListener('input', updateDuplicate);
 /** Ctrl/Cmd+Enter submits from any field; plain Enter keeps its default (newline in the description). */

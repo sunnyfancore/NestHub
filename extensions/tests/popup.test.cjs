@@ -46,9 +46,13 @@ async function setup(unauthorized = false, sourceTab = false, initialStorage = {
         remove: async keys => keys.forEach(key => delete storage[key])
       } },
       tabs: {
-        query: async query => query.url ? [{ id: 9, url: 'https://nest.example/' }] : [{ id: 3, title: 'Example', url: 'https://example.com/', favIconUrl: 'https://example.com/branding/icon.png' }],
+        query: async query => {
+          if (typeof options.tabsQuery === 'function') return options.tabsQuery(query);
+          return query.url ? [{ id: 9, url: 'https://nest.example/' }] : [{ id: 3, title: 'Example', url: 'https://example.com/', favIconUrl: 'https://example.com/branding/icon.png' }];
+        },
         get: async id => { assert.equal(id, 7); return { title: 'Source page', url: 'https://source.example/' }; }
       },
+      bookmarks: options.bookmarks || undefined,
       permissions: {
         contains: async value => typeof options.permissionsContains === 'function' ? options.permissionsContains(value) : permissionsGranted,
         request: async value => { permissionRequests.push(value); return permissionsGranted; }
@@ -1204,4 +1208,88 @@ test('v1.9.0 audit legacy migration edge cases: lossless overflow merge, reconne
   const afterSameUrl = app4.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
   assert.ok(afterSameUrl.some(item => item.idempotencyKey === 'legacy-20-00' && item.migrated === true), 'same-URL new enqueue must not drop migrated legacy item');
   assert.ok(afterSameUrl.some(item => item.payload.url === 'https://legacy0.example/' && !item.migrated), 'new same-URL item is also queued');
+});
+
+test('v2.0.0 batch-collect current window tabs filters internal/self pages and posts to batch-create', async () => {
+  let batchBody = null;
+  const app = await setup(false, false, {}, true, {
+    permissionsContains: () => false,
+    tabsQuery: query => query.active
+      ? [{ id: 1, title: 'Page A', url: 'https://a.example/' }]
+      : [
+          { id: 1, title: 'Page A', url: 'https://a.example/', favIconUrl: 'https://a.example/favicon.ico' },
+          { id: 2, title: 'Duplicate A', url: 'https://a.example/' },
+          { id: 3, title: 'NestHub Self', url: 'https://nest.example/admin' },
+          { id: 4, title: 'Chrome Settings', url: 'chrome://settings' },
+          { id: 5, title: 'Page B', url: 'https://b.example/docs' }
+        ],
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (url.includes('/api/admin/links/batch-create')) {
+        batchBody = JSON.parse(init.body);
+        return { status: 200, body: { categoryId: 'new-cat', categoryName: '调研资料', created: 2, skipped: 0 } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  app.element('batchCategoryName').value = '调研资料';
+  await app.element('collectAllTabs').handlers.click();
+  assert.equal(app.permissionRequests.length, 1);
+  assert.deepEqual(Array.from(app.permissionRequests[0].permissions), ['tabs']);
+  assert.equal(batchBody.newCategoryName, '调研资料');
+  assert.equal(batchBody.links.length, 2, 'must deduplicate and skip self origin & chrome:// tabs');
+  assert.deepEqual(batchBody.links.map(l => l.url), ['https://a.example/', 'https://b.example/docs']);
+  assert.match(app.element('status').textContent, /已收拢 2 个标签页/);
+});
+
+test('v2.0.0 optional Chrome bookmarks import and mirror export keep unrelated bookmarks untouched', async () => {
+  let batchBody = null;
+  const createdBookmarks = [];
+  const removedTrees = [];
+  let nextBmId = 100;
+  const bookmarksMock = {
+    getTree: async () => [{
+      id: '0', title: '',
+      children: [
+        { id: '1', title: '书签栏', children: [{ id: '10', title: '前端工具', children: [{ id: '11', title: 'Vue', url: 'https://vuejs.org/' }, { id: '12', title: 'JS', url: 'javascript:void(0)' }] }] },
+        { id: '2', title: '其他书签', children: [{ id: '20', title: 'NestHub 导航 · 我的空间', children: [] }, { id: '21', title: '个人保留', url: 'https://keep.example/' }] }
+      ]
+    }],
+    getChildren: async id => id === '2' ? [{ id: '20', title: 'NestHub 导航 · 我的空间' }, { id: '21', title: '个人保留', url: 'https://keep.example/' }] : [],
+    removeTree: async id => { removedTrees.push(id); },
+    create: async node => { const created = { id: String(++nextBmId), ...node }; createdBookmarks.push(created); return created; }
+  };
+  const app = await setup(false, false, {}, true, {
+    permissionsContains: () => false,
+    bookmarks: bookmarksMock,
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) {
+        return {
+          status: 200,
+          body: {
+            ...portalBody(),
+            categories: [{ id: 'c1', name: '常用', links: [{ title: 'GitHub', url: 'https://github.com/' }], children: [] }]
+          }
+        };
+      }
+      if (url.includes('/api/admin/links/batch-create')) {
+        batchBody = JSON.parse(init.body);
+        return { status: 200, body: { categoryId: 'c-imp', categoryName: '前端工具', created: 1, skipped: 0 } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  await app.element('loadChromeBookmarks').handlers.click();
+  assert.equal(app.element('chromeFolderRow').hidden, false);
+  assert.equal(app.element('chromeFolderSelect').options.length, 2);
+  app.element('chromeFolderSelect').value = '10';
+  await app.element('importChromeFolder').handlers.click();
+  assert.equal(batchBody.newCategoryName, '前端工具');
+  assert.deepEqual(batchBody.links.map(l => l.url), ['https://vuejs.org/'], 'non-http bookmarks must be filtered out');
+
+  await app.element('exportToChromeBookmarks').handlers.click();
+  assert.deepEqual(removedTrees, ['20'], 'only the dedicated NestHub mirror folder is replaced');
+  assert.ok(createdBookmarks.some(b => b.title === 'NestHub 导航 · 我的空间' && b.parentId === '2'));
+  assert.ok(createdBookmarks.some(b => b.url === 'https://github.com/'));
+  assert.match(app.element('status').textContent, /已镜像 1 条书签/);
 });
