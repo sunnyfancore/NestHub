@@ -1164,4 +1164,36 @@ test('v1.9.0 audit legacy migration edge cases: lossless overflow merge, reconne
   await app3.element('disconnect').handlers.click();
   assert.equal(app3.storage.pendingSaves, undefined);
   assert.equal(app3.storage.pendingQueues?.['https://work.example\ntenant-b\n1']?.length, 1, 'disconnecting A must preserve migrated legacy queue of B');
+
+  // 4. 20 new + 20 legacy = 40 migrated items, then enqueue 1 more while offline -> all 20 legacy items + new item survive!
+  const legacyTwenty = Array.from({ length: 20 }, (_, i) => ({
+    idempotencyKey: `legacy-20-${String(i).padStart(2, '0')}`,
+    targetTenant: 'tenant-id',
+    payload: { categoryId: 'category-id', title: `Leg ${i}`, url: `https://legacy${i}.example/` },
+    categoryName: '工具',
+    createdAt: 200 + i
+  }));
+  const app4 = await setup(false, false, {
+    connection: { site: 'https://nest.example', token: 'test-token', tenantId: 'tenant-id', sessionVersion: 1 },
+    pendingQueues: { 'https://nest.example\ntenant-id\n1': twentyItems },
+    pendingSaves: { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, items: legacyTwenty }
+  }, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (init.method === 'POST' && url.includes('/api/links')) return { status: 503, body: { message: 'offline' } };
+      return { status: 200, body: {} };
+    }
+  });
+  for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve));
+  const beforeQueue = app4.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
+  assert.equal(beforeQueue.length, 40, '20 new + 20 legacy must migrate losslessly to 40 items');
+  app4.element('url').value = 'https://extra-41.example/';
+  app4.element('title').value = 'Extra 41';
+  await app4.element('saveForm').handlers.submit({ preventDefault() {} });
+  const afterQueue = app4.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
+  const afterKeys = new Set(afterQueue.map(item => item.idempotencyKey));
+  for (let i = 0; i < 20; i++) {
+    assert.ok(afterKeys.has(`legacy-20-${String(i).padStart(2, '0')}`), `migrated legacy item ${i} must never be evicted by new enqueue`);
+  }
+  assert.ok(afterQueue.some(item => item.payload.url === 'https://extra-41.example/'), 'newly enqueued item must be preserved');
 });

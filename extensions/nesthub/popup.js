@@ -379,7 +379,7 @@ async function loadPendingQueuesMap() {
       for (const item of legacyItems) {
         if (!seen.has(item.idempotencyKey)) {
           seen.add(item.idempotencyKey);
-          merged.push(item);
+          merged.push({ ...item, migrated: true });
         }
       }
       // Preserve every migrated legacy item losslessly even when the new queue is already at capacity.
@@ -447,8 +447,10 @@ async function enqueuePendingSave(selected, targetTenant, payload, categoryName,
       categoryName,
       createdAt: Date.now()
     };
-    const limit = existing.length > maxPendingSaves ? Math.min(existing.length + 1, maxPendingSaves * 2) : maxPendingSaves;
-    const bounded = [nextItem, ...existing].slice(0, limit);
+    // Cap newly queued items to maxPendingSaves while keeping all migrated legacy items intact until synced.
+    const fresh = [nextItem, ...existing.filter(item => !item.migrated)].slice(0, maxPendingSaves);
+    const migrated = existing.filter(item => item.migrated);
+    const bounded = [...fresh, ...migrated];
     queues[key] = bounded;
     await persistPendingQueuesMap(queues);
     renderPendingQueue(bounded);
