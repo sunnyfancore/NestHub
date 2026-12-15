@@ -45,16 +45,25 @@ let sourcePageUrl = '';
 let sourcePageIcon = null;
 let targetTenantId = null;
 let savedUrl = null;
+let editingLinkId = null;
 let connecting = false;
 let saving = false;
+let flushingPending = false;
 let categoryRequest = 0;
 let sessionNotice = '';
 /** Normalized URL -> category name of links already in the current space (portal snapshot plus recent saves). */
 const knownLinks = new Map();
+/** Normalized URL -> editable metadata ({ id, categoryId, categoryName, title, description, tags, isPinned }). */
+const knownLinkMeta = new Map();
 /** Category id -> plain name of the rendered category options. */
 const categoryNames = new Map();
 const maxIndexedLinks = 3000;
 const maxRecentSaves = 30;
+const maxPendingSaves = 20;
+const maxSiteProfiles = 6;
+const makeIdempotencyKey = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID() : `nh-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+const isNetworkFailure = error => error?.name === 'TimeoutError' || error?.message === 'Failed to fetch' || error?.retryable === true;
 const sessionChangedMessage = '登录账号或空间已变化，未保存到新空间，请确认分类后再收藏。';
 function status(message, error = false) {
   $('status').textContent = message;
@@ -107,7 +116,13 @@ function portalLinkIndex(portal) {
     if (!url || Object.hasOwn(links, url)) return;
     const name = (typeof categoryName === 'string' && categoryName ? categoryName : typeof link.categoryName === 'string' ? link.categoryName : '').slice(0, 80);
     links[url] = name;
-    entries.push({ t: typeof link.title === 'string' ? link.title.slice(0, 120) : '', u: url, c: name });
+    const entry = { t: typeof link.title === 'string' ? link.title.slice(0, 120) : '', u: url, c: name };
+    if (typeof link.id === 'string' && link.id) entry.id = link.id;
+    if (typeof link.categoryId === 'string' && link.categoryId) entry.cid = link.categoryId;
+    if (typeof link.description === 'string' && link.description) entry.d = link.description.slice(0, 500);
+    if (typeof link.tags === 'string' && link.tags) entry.tags = link.tags.slice(0, 255);
+    if (link.isPinned === true) entry.pin = true;
+    entries.push(entry);
   };
   const walk = (categories, depth) => {
     if (!Array.isArray(categories) || depth > 20) return;
@@ -128,20 +143,62 @@ const indexMatches = (index, selected) => Boolean(index && selected) && index.si
 /** Rebuilds the in-memory duplicate index from stored entries of the active session; foreign entries are ignored. */
 function loadKnownLinks(selected, linkIndex, recentSaves) {
   knownLinks.clear();
-  if (indexMatches(linkIndex, selected) && linkIndex.links && typeof linkIndex.links === 'object')
-    for (const [url, name] of Object.entries(linkIndex.links)) if (typeof name === 'string') knownLinks.set(url, name);
+  knownLinkMeta.clear();
+  if (indexMatches(linkIndex, selected)) {
+    if (linkIndex.links && typeof linkIndex.links === 'object') {
+      for (const [url, name] of Object.entries(linkIndex.links)) if (typeof name === 'string') knownLinks.set(url, name);
+    }
+    if (Array.isArray(linkIndex.entries)) {
+      for (const item of linkIndex.entries) {
+        if (typeof item?.u === 'string' && typeof item?.id === 'string' && item.id) {
+          knownLinkMeta.set(item.u, {
+            id: item.id,
+            categoryId: typeof item.cid === 'string' ? item.cid : '',
+            categoryName: typeof item.c === 'string' ? item.c : '',
+            title: typeof item.t === 'string' ? item.t : '',
+            description: typeof item.d === 'string' ? item.d : '',
+            tags: typeof item.tags === 'string' ? item.tags : '',
+            isPinned: item.pin === true
+          });
+        }
+      }
+    }
+  }
   if (indexMatches(recentSaves, selected) && Array.isArray(recentSaves.items))
     for (const item of recentSaves.items) if (typeof item?.url === 'string' && typeof item.categoryName === 'string') knownLinks.set(item.url, item.categoryName);
+  updateDuplicate();
+}
+function setEditMode(meta) {
+  editingLinkId = meta?.id || null;
+  const saveLabel = $('saveLabel');
+  if (saveLabel) saveLabel.textContent = editingLinkId ? '更新已有收藏' : '添加到 NestHub';
+  if ($('cancelEdit')) $('cancelEdit').hidden = !editingLinkId;
+  if (meta) {
+    if (meta.title) $('title').value = meta.title;
+    if (meta.categoryId && [...$('category').options].some(option => option.value === meta.categoryId)) $('category').value = meta.categoryId;
+    $('description').value = meta.description || '';
+    $('tags').value = meta.tags || '';
+    $('pinned').checked = Boolean(meta.isPinned);
+    status('已载入已有收藏，修改后点击「更新已有收藏」保存。');
+  }
   updateDuplicate();
 }
 /** Shows a calm "already saved" badge while #url matches a known link of the connected space. */
 function updateDuplicate() {
   const url = connection && targetTenantId ? normalizeLinkUrl($('url').value) : null;
   const category = url ? knownLinks.get(url) : undefined;
+  const meta = url ? knownLinkMeta.get(url) : undefined;
   const badge = $('duplicate');
   badge.hidden = category === undefined;
   badge.textContent = category === undefined ? '' : category ? `已收藏至「${category}」` : '已收藏过此网址';
   badge.title = category === undefined ? '' : `${badge.textContent}，仍可再次保存一份。`;
+  if (editingLinkId && (!meta || meta.id !== editingLinkId)) {
+    editingLinkId = null;
+    if ($('saveLabel')) $('saveLabel').textContent = '添加到 NestHub';
+    if ($('cancelEdit')) $('cancelEdit').hidden = true;
+  }
+  if ($('editExisting')) $('editExisting').hidden = !meta || Boolean(editingLinkId);
+  if ($('cancelEdit')) $('cancelEdit').hidden = !editingLinkId;
 }
 /** Records a successful save for this session (bounded, most recent first) so reopening the popup still flags it. */
 async function rememberSave(selected, url, categoryName, title = '') {
@@ -165,7 +222,11 @@ function resetConnectionView() {
   connection = null;
   targetTenantId = null;
   savedUrl = null;
+  editingLinkId = null;
   knownLinks.clear();
+  knownLinkMeta.clear();
+  if ($('saveLabel')) $('saveLabel').textContent = '添加到 NestHub';
+  if ($('pendingBox')) $('pendingBox').hidden = true;
   $('save').disabled = true;
   $('token').value = '';
   showConnection();
@@ -174,13 +235,13 @@ async function disconnect() {
   resetConnectionView();
   // An explicit disconnect pauses automatic reconnection until the user connects again.
   await chrome.storage.local.set({ autoConnectPaused: true });
-  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken', 'linkIndex', 'recentSaves']);
+  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken', 'linkIndex', 'recentSaves', 'pendingSaves']);
   resetConnectionView();
 }
-async function request(path, body, method, selected) {
+async function request(path, body, method, selected, extraHeaders = {}) {
   const response = await fetch(`${selected.site}/api/${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(selected.token ? { Authorization: `Bearer ${selected.token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(selected.token ? { Authorization: `Bearer ${selected.token}` } : {}), ...extraHeaders },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(15000),
     credentials: 'omit',
@@ -222,20 +283,144 @@ async function recoverSession(selected) {
  * Calls the NestHub API. For the saved connection a lost session triggers one recovery and at most one retry;
  * writes are not replayed when the recovered session belongs to another account or space.
  */
-async function api(path, body, method = body === undefined ? 'GET' : 'POST', selected = connection) {
+async function api(path, body, method = body === undefined ? 'GET' : 'POST', selected = connection, extraHeaders = {}) {
   if (!selected?.site) throw new Error('请先连接导航站点。');
-  let result = await request(path, body, method, selected);
+  let result = await request(path, body, method, selected, extraHeaders);
   if (lostSession(path, result)) {
     if (selected.candidate) throw new Error('令牌无效或已过期，请确认站点与令牌是否匹配。');
     const recovered = await recoverSession(selected);
     if (!sameSession(selected, recovered) && method !== 'GET') throw Object.assign(new Error(sessionChangedMessage), { sessionChanged: true });
-    result = await request(path, body, method, recovered);
+    result = await request(path, body, method, recovered, extraHeaders);
     if (lostSession(path, result)) throw new Error('登录状态已失效，请重新连接 NestHub。');
   }
   const { response, data } = result;
   if (response.status === 404 && path === 'site/theme') throw new Error('当前网站版本尚不支持主题同步，请更新网站后重试。');
   if (!response.ok) throw new Error(data?.message || Object.values(data?.errors || {}).flat().join('；') || `请求失败（${response.status}）`);
   return data;
+}
+
+// ── v1.9.0: Offline pending queue & multi-site profile switcher ──
+async function readPendingQueue(selected = connection) {
+  if (!selected) return [];
+  const { pendingSaves } = await chrome.storage.local.get('pendingSaves');
+  if (!indexMatches(pendingSaves, selected) || !Array.isArray(pendingSaves.items)) return [];
+  return pendingSaves.items.filter(item => item && typeof item.idempotencyKey === 'string' && item.payload && typeof item.payload.url === 'string');
+}
+async function writePendingQueue(selected, items) {
+  if (!selected) return;
+  if (!items.length) {
+    await chrome.storage.local.remove(['pendingSaves']);
+  } else {
+    await chrome.storage.local.set({ pendingSaves: { ...sessionIdentity(selected), items: items.slice(0, maxPendingSaves) } });
+  }
+  renderPendingQueue(items);
+}
+function renderPendingQueue(items) {
+  const box = $('pendingBox');
+  if (!box) return;
+  box.hidden = !items.length || !connection;
+  if ($('pendingLabel')) $('pendingLabel').textContent = `待同步离线收藏（${items.length} 条）`;
+}
+async function enqueuePendingSave(selected, targetTenant, payload, categoryName) {
+  const items = await readPendingQueue(selected);
+  const filtered = items.filter(item => item.payload.url !== payload.url);
+  filtered.unshift({ idempotencyKey: makeIdempotencyKey(), targetTenant, payload, categoryName, createdAt: Date.now() });
+  await writePendingQueue(selected, filtered);
+}
+async function flushPendingQueue(manual = false) {
+  if (flushingPending || !connection?.token) return 0;
+  const selected = connection;
+  const items = await readPendingQueue(selected);
+  renderPendingQueue(items);
+  if (!items.length) return 0;
+  flushingPending = true;
+  let synced = 0;
+  const remaining = [];
+  try {
+    for (const item of items) {
+      if (!connection || !sameSession(connection, selected)) { remaining.push(item); continue; }
+      try {
+        await api(`links?targetTenantId=${encodeURIComponent(item.targetTenant || selected.tenantId)}`, item.payload, 'POST', selected, { 'X-Idempotency-Key': item.idempotencyKey });
+        synced += 1;
+        try { await rememberSave(selected, item.payload.url, item.categoryName || '', item.payload.title || ''); } catch { /* best effort */ }
+      } catch (error) {
+        if (isNetworkFailure(error)) remaining.push(item);
+        // Permanent validation/conflict error drops the broken entry on manual retry or keeps it if network failed.
+        else if (!manual) remaining.push(item);
+      }
+    }
+    if (connection && sameSession(connection, selected)) await writePendingQueue(selected, remaining);
+    if (synced > 0) {
+      chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
+      if (manual) status(`已同步 ${synced} 条离线收藏${remaining.length ? `，剩余 ${remaining.length} 条待重试` : ''}。`);
+    } else if (manual && remaining.length) {
+      status('离线收藏重试失败，请检查网络连接后再试。', true);
+    }
+    return synced;
+  } finally {
+    flushingPending = false;
+  }
+}
+
+async function saveSiteProfile(selected, tenantName) {
+  if (!selected?.site || !selected?.token) return;
+  const { siteProfiles } = await chrome.storage.local.get('siteProfiles');
+  const existing = Array.isArray(siteProfiles) ? siteProfiles.filter(p => p && typeof p.site === 'string' && validToken(p.token)) : [];
+  const next = [{
+    site: selected.site,
+    tenantId: selected.tenantId || null,
+    tenantName: typeof tenantName === 'string' && tenantName ? tenantName : selected.site,
+    token: selected.token,
+    authMode: selected.authMode,
+    source: selected.source,
+    expiresAtUtc: selected.expiresAtUtc || null
+  }, ...existing.filter(p => !(p.site === selected.site && (p.tenantId || null) === (selected.tenantId || null)))].slice(0, maxSiteProfiles);
+  await chrome.storage.local.set({ siteProfiles: next });
+  renderSiteProfiles(next);
+}
+function renderSiteProfiles(profiles) {
+  const section = $('profilesSection');
+  const select = $('profileSelect');
+  if (!section || !select) return;
+  const list = Array.isArray(profiles) ? profiles.filter(p => p && typeof p.site === 'string' && validToken(p.token)) : [];
+  section.hidden = list.length < 2;
+  select.replaceChildren();
+  for (const profile of list) {
+    const option = document.createElement('option');
+    option.value = `${profile.site}\0${profile.tenantId || ''}`;
+    const active = connection && connection.site === profile.site && (connection.tenantId || null) === (profile.tenantId || null);
+    option.textContent = `${profile.tenantName || profile.site} (${new URL(profile.site).host})${active ? ' · 当前' : ''}`;
+    select.append(option);
+  }
+}
+async function switchSiteProfile(key) {
+  const { siteProfiles, connection: stored } = await chrome.storage.local.get(['siteProfiles', 'connection']);
+  const list = Array.isArray(siteProfiles) ? siteProfiles : [];
+  const target = list.find(p => `${p.site}\0${p.tenantId || ''}` === key);
+  if (!target || !validToken(target.token)) return;
+  const next = normalizeConnection({
+    ...target,
+    sessionVersion: (normalizeConnection(stored)?.sessionVersion || 0) + 1
+  });
+  if (!next) return;
+  await chrome.storage.local.set({ connection: next, site: next.site, startupUrl: `${next.site}/` });
+  await chrome.storage.local.remove(['categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'autoConnectPaused']);
+  connection = next;
+  savedUrl = null;
+  editingLinkId = null;
+  $('site').value = next.site;
+  $('startupAddress').textContent = `导航地址：${next.site}`;
+  renderSiteProfiles(list);
+  await loadCategories();
+  status(`已切换到「${target.tenantName || target.site}」。`);
+}
+async function removeSiteProfile(key) {
+  const { siteProfiles } = await chrome.storage.local.get('siteProfiles');
+  const list = Array.isArray(siteProfiles) ? siteProfiles : [];
+  const remaining = list.filter(p => `${p.site}\0${p.tenantId || ''}` !== key);
+  await chrome.storage.local.set({ siteProfiles: remaining });
+  renderSiteProfiles(remaining);
+  status('已从保存站点列表移除。');
 }
 function validCategories(options) {
   return Array.isArray(options) && options.every(item => item && typeof item.id === 'string' && typeof item.name === 'string' && Number.isInteger(item.level) && item.level >= 0 && item.level <= 20);
@@ -330,11 +515,13 @@ async function connectWithToken(site, token, source = 'manual', expiresAtUtc = n
   // Persist the validated connection before displaying success. Popup closure cannot lose it.
   const linkIndex = { ...sessionIdentity(candidate), ...portalLinkIndex(portal) };
   await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal), linkIndex });
-  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
+  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves', 'pendingSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
   ++categoryRequest;
   connection = candidate;
   renderCategories(portal);
   loadKnownLinks(candidate, linkIndex, null);
+  saveSiteProfile(candidate, portal.tenant.name).catch(() => {});
+  renderPendingQueue([]);
   $('site').value = site.origin;
   $('startupAddress').textContent = `导航地址：${site.origin}`;
   $('token').value = '';
@@ -398,31 +585,77 @@ $('saveForm').addEventListener('submit', async event => {
   if (saving) return;
   saving = true;
   $('save').disabled = true;
+  let queuedPayload = null;
+  const activeConnection = connection;
+  const activeTenantId = targetTenantId;
   try {
-    if (!connection?.token || !targetTenantId || !$('category').value) throw new Error('请先连接站点并选择分类。');
+    if (!activeConnection?.token || !activeTenantId || !$('category').value) throw new Error('请先连接站点并选择分类。');
     const url = new URL($('url').value.trim());
     const title = $('title').value.trim();
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('只能收藏 HTTP 或 HTTPS 网页。');
     if (!title) throw new Error('请填写标题。');
-    if (savedUrl === url.href) throw new Error('本次已保存此地址。');
-    await api(`links?targetTenantId=${encodeURIComponent(targetTenantId)}`, {
-      categoryId: $('category').value, title, url: url.href,
+    const categoryId = $('category').value;
+    const payload = {
+      categoryId, title, url: url.href,
       iconUrl: url.href === sourcePageUrl ? sourcePageIcon : null,
       description: $('description').value.trim(), tags: $('tags').value.trim(), isPinned: $('pinned').checked
-    });
-    savedUrl = url.href;
-    // Notification failure must not turn a successful server save into an error.
-    chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
-    const categoryId = $('category').value;
-    try { await chrome.storage.local.set({ lastCategory: categoryId }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
-    try { await rememberSave(connection, url.href, categoryNames.get(categoryId) || '', title); } catch { /* The duplicate hint is best effort. */ }
-    status('收藏成功，已添加到 NestHub。');
+    };
+    if (editingLinkId) {
+      await api(`links/${encodeURIComponent(editingLinkId)}?targetTenantId=${encodeURIComponent(activeTenantId)}`, payload, 'PUT');
+      const updatedId = editingLinkId;
+      editingLinkId = null;
+      if ($('saveLabel')) $('saveLabel').textContent = '添加到 NestHub';
+      if ($('cancelEdit')) $('cancelEdit').hidden = true;
+      knownLinkMeta.set(url.href, {
+        id: updatedId, categoryId, categoryName: categoryNames.get(categoryId) || '',
+        title, description: payload.description, tags: payload.tags, isPinned: payload.isPinned
+      });
+      chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
+      try { await rememberSave(activeConnection, url.href, categoryNames.get(categoryId) || '', title); } catch { /* best effort */ }
+      status('收藏已更新。');
+    } else {
+      if (savedUrl === url.href) throw new Error('本次已保存此地址。');
+      queuedPayload = { payload, categoryName: categoryNames.get(categoryId) || '' };
+      await api(`links?targetTenantId=${encodeURIComponent(activeTenantId)}`, payload, 'POST', activeConnection, { 'X-Idempotency-Key': makeIdempotencyKey() });
+      savedUrl = url.href;
+      // Notification failure must not turn a successful server save into an error.
+      chrome.runtime.sendMessage({ type: 'bookmark-saved' }).catch(() => {});
+      try { await chrome.storage.local.set({ lastCategory: categoryId }); } catch { /* A successful server save must never be reported as failed due to a local preference. */ }
+      try { await rememberSave(activeConnection, url.href, categoryNames.get(categoryId) || '', title); } catch { /* The duplicate hint is best effort. */ }
+      status('收藏成功，已添加到 NestHub。');
+    }
   } catch (error) {
-    // The bookmark was not saved: show the categories of the new space and let the user confirm again.
-    if (error.sessionChanged) { saving = false; await loadCategories().catch(() => {}); }
-    fail(error);
+    if (queuedPayload && activeConnection && isNetworkFailure(error)) {
+      try {
+        await enqueuePendingSave(activeConnection, activeTenantId, queuedPayload.payload, queuedPayload.categoryName);
+        status('网络不可达，已加入离线待同步队列，恢复网络后将自动重试。', true);
+      } catch {
+        fail(error);
+      }
+    } else {
+      // The bookmark was not saved: show the categories of the new space and let the user confirm again.
+      if (error.sessionChanged) { saving = false; await loadCategories().catch(() => {}); }
+      fail(error);
+    }
   } finally { saving = false; $('save').disabled = !connection || !targetTenantId || !$('category').options.length; }
 });
+$('editExisting')?.addEventListener('click', () => {
+  const url = normalizeLinkUrl($('url').value);
+  const meta = url ? knownLinkMeta.get(url) : null;
+  if (meta) setEditMode(meta);
+});
+$('cancelEdit')?.addEventListener('click', () => setEditMode(null));
+$('retryPending')?.addEventListener('click', () => flushPendingQueue(true).catch(fail));
+$('clearPending')?.addEventListener('click', () => writePendingQueue(connection, []).catch(fail));
+$('switchProfile')?.addEventListener('click', () => {
+  const value = $('profileSelect')?.value;
+  return value ? switchSiteProfile(value).catch(fail) : undefined;
+});
+$('removeProfile')?.addEventListener('click', () => {
+  const value = $('profileSelect')?.value;
+  return value ? removeSiteProfile(value).catch(fail) : undefined;
+});
+if (typeof window !== 'undefined') window.addEventListener('online', () => { flushPendingQueue(false).catch(() => {}); });
 $('url').addEventListener('input', updateDuplicate);
 /** Ctrl/Cmd+Enter submits from any field; plain Enter keeps its default (newline in the description). */
 $('saveForm').addEventListener('keydown', event => {
@@ -598,7 +831,7 @@ chrome.runtime.onMessage?.addListener(message => {
 async function init() {
   // Keep the access token unavailable to content scripts.
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  const settings = await chrome.storage.local.get(['connection', 'site', 'startupUrl', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'theme', 'openOnStartup', 'openOnNewTab', 'showSavedBadge', 'draftToken']);
+  const settings = await chrome.storage.local.get(['connection', 'site', 'startupUrl', 'floatingEnabled', 'categoryCache', 'lastCategory', 'linkIndex', 'recentSaves', 'pendingSaves', 'siteProfiles', 'theme', 'openOnStartup', 'openOnNewTab', 'showSavedBadge', 'draftToken']);
   // Unvalidated tokens are no longer persisted; drop the value older versions saved.
   if (settings.draftToken !== undefined) chrome.storage.local.remove(['draftToken']).catch(() => {});
   const theme = resolveTheme(settings.theme);
@@ -623,6 +856,9 @@ async function init() {
   const saved = normalizeConnection(settings.connection);
   if (saved) {
     await openConnection(saved, settings.categoryCache, settings.lastCategory, settings);
+    renderSiteProfiles(settings.siteProfiles);
+    renderPendingQueue(await readPendingQueue(saved));
+    flushPendingQueue(false).catch(() => {});
     const expires = Date.parse(saved.expiresAtUtc ?? '');
     // Proactive renewal runs in the background; the popup follows through the session-updated broadcast.
     if (saved.authMode === 'session' && Number.isFinite(expires) && expires - Date.now() < 7 * 86400000)

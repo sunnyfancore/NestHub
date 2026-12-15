@@ -30,7 +30,7 @@
     <div class="form-body">
       <div class="collection-fields">
         <label for="title">网页标题</label><input id="title" maxlength="120" required>
-        <div class="field-heading"><label for="url">网页地址</label><span id="duplicate" class="duplicate-badge" role="status" hidden></span></div>
+        <div class="field-heading"><label for="url">网页地址</label><span class="duplicate-wrap"><span id="duplicate" class="duplicate-badge" role="status" hidden></span><button id="editExisting" class="inline-link-btn" type="button" hidden>编辑已有</button><button id="cancelEdit" class="inline-link-btn" type="button" hidden>取消编辑</button></span></div>
         <input id="url" type="url" maxlength="1024" required>
         <div class="field-heading category-heading"><label for="category">保存到分类</label><button id="refresh" type="button" title="强制从 NestHub 获取最新分类">刷新分类</button></div>
         <select id="category" required></select>
@@ -42,7 +42,11 @@
       </details>
       <label class="inline"><input id="pinned" type="checkbox">置顶到我的导航</label>
     </div>
-    <div class="save-actions"><button class="primary-button" id="save" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>添加到 NestHub<kbd id="saveShortcut" class="shortcut-hint" aria-hidden="true">Ctrl+↵</kbd></button></div>
+    <div id="pendingBox" class="pending-box" hidden>
+      <span id="pendingLabel" class="pending-label"></span>
+      <span class="pending-actions"><button id="retryPending" type="button" class="inline-link-btn">立即重试</button><button id="clearPending" type="button" class="inline-link-btn">清空</button></span>
+    </div>
+    <div class="save-actions"><button class="primary-button" id="save" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg><span id="saveLabel">添加到 NestHub</span><kbd id="saveShortcut" class="shortcut-hint" aria-hidden="true">Ctrl+↵</kbd></button></div>
   </form>
   <section class="panel theme-picker" aria-label="导航与插件主题">
     <h2 class="panel-title">主题</h2>
@@ -72,6 +76,14 @@
     <label class="inline"><input id="floating" type="checkbox">在网页上显示贴边收藏按钮</label>
     <label class="inline"><input id="savedBadge" type="checkbox">已收藏网页显示 ✓ 徽标</label>
     <small>默认关闭。开启后需授权标签页权限，仅在本地比对当前网址与已缓存书签，不上传浏览记录，也不影响网页跳转。拖动贴边按钮可调整位置；修改以上选项后统一保存，首次启用时合并请求权限。</small>
+    <div id="profilesSection" class="profiles-section" hidden>
+      <label for="profileSelect">已保存站点（快速切换）</label>
+      <div class="profile-row">
+        <select id="profileSelect"></select>
+        <button id="switchProfile" type="button" class="secondary-button compact-btn">切换</button>
+        <button id="removeProfile" type="button" class="secondary-button compact-btn">移除</button>
+      </div>
+    </div>
     <button id="saveStartup" type="button" class="primary-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round"/></svg>保存插件设置</button>
   </section>
   <footer>你的收藏，只发送到你连接的 NestHub</footer>

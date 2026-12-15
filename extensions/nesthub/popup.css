@@ -124,4 +124,16 @@ html.embedded body{height:100dvh;padding-top:24px}
 .embedded-close{position:absolute;right:8px;top:4px;z-index:3;width:24px;height:24px;border-radius:6px;color:var(--muted);font-size:18px;line-height:1}
 .embedded-close:hover{background:var(--sunken);color:var(--ink)}
 
+.duplicate-wrap{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.inline-link-btn{background:none;border:0;padding:0;font:inherit;font-size:11.5px;font-weight:600;color:var(--accent-ink,var(--accent));cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.inline-link-btn:hover{opacity:.82}
+.inline-link-btn[hidden]{display:none}
+.pending-box{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle,rgba(127,127,127,.08));font-size:12px}
+.pending-box[hidden]{display:none}
+.pending-actions{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}
+.profiles-section{display:grid;gap:6px;padding:8px 0 4px;border-top:1px solid var(--border)}
+.profiles-section[hidden]{display:none}
+.profile-row{display:flex;align-items:center;gap:6px}
+.profile-row select{flex:1;min-width:0}
+.compact-btn{width:auto!important;padding:6px 10px!important;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.primary-button:active:not(:disabled){transform:none}}

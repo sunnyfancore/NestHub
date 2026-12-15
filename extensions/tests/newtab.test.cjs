@@ -155,9 +155,9 @@ test('unsafe, remote plaintext HTTP, or self-looping URLs are rejected while loo
   assert.deepEqual(local.replaced, ['http://localhost:5173/']);
 });
 
-test('manifest 1.8.0 keeps the new-tab override and adds context menus and the nh omnibox keyword', () => {
+test('manifest 1.9.0 keeps the new-tab override and adds context menus and the nh omnibox keyword', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../nesthub/manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '1.8.0');
+  assert.equal(manifest.version, '1.9.0');
   assert.equal(manifest.chrome_url_overrides.newtab, 'newtab.html');
   assert.deepEqual(manifest.omnibox, { keyword: 'nh' });
   assert.ok(manifest.permissions.includes('contextMenus'));

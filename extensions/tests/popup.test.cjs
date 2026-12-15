@@ -766,3 +766,93 @@ test('a pasted long-lived nh_ API key connects as an API key and the form explai
   assert.equal(storage.connection.source, 'manual');
   assert.equal(storage.connection.expiresAtUtc, null);
 });
+
+test('v1.9.0 duplicate bookmark can be edited inline via PUT /api/links/{id}', async () => {
+  let putRequest = null;
+  const app = await setup(false, false, {}, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) {
+        return {
+          status: 200,
+          body: {
+            ...portalBody(),
+            categories: [{
+              id: 'category-id', name: '工具',
+              links: [{ id: 'link-42', categoryId: 'category-id', title: 'Old Title', url: 'https://example.com/', description: 'Old desc', tags: 'dev', isPinned: true }],
+              children: []
+            }]
+          }
+        };
+      }
+      if (init.method === 'PUT' && url.includes('/api/links/link-42')) {
+        putRequest = { url, body: JSON.parse(init.body) };
+        return { status: 200, body: { id: 'link-42' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  assert.equal(app.element('editExisting').hidden, false);
+  await app.element('editExisting').handlers.click();
+  assert.equal(app.element('title').value, 'Old Title');
+  assert.equal(app.element('tags').value, 'dev');
+  assert.equal(app.element('pinned').checked, true);
+  assert.equal(app.element('saveLabel').textContent, '更新已有收藏');
+
+  app.element('title').value = 'Updated Title';
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.ok(putRequest, 'submitted PUT request for existing link');
+  assert.equal(putRequest.body.title, 'Updated Title');
+  assert.match(app.element('status').textContent, /已更新/);
+});
+
+test('v1.9.0 network failure enqueues offline pending save and retries with stable X-Idempotency-Key', async () => {
+  let failPost = true;
+  const idempotencyKeys = [];
+  const app = await setup(false, false, {}, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (init.method === 'POST' && url.includes('/api/links')) {
+        if (failPost) throw new TypeError('Failed to fetch');
+        idempotencyKeys.push(init.headers['X-Idempotency-Key']);
+        return { status: 200, body: { id: 'saved-1' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.storage.pendingSaves.items.length, 1);
+  assert.equal(app.element('pendingBox').hidden, false);
+  assert.match(app.element('status').textContent, /离线待同步队列/);
+
+  const queuedKey = app.storage.pendingSaves.items[0].idempotencyKey;
+  assert.ok(queuedKey && queuedKey.length >= 8);
+
+  failPost = false;
+  await app.element('retryPending').handlers.click();
+  assert.equal(idempotencyKeys.length, 1);
+  assert.equal(idempotencyKeys[0], queuedKey, 'retried offline save preserves its idempotency key');
+  assert.equal(app.storage.pendingSaves, undefined);
+  assert.equal(app.element('pendingBox').hidden, true);
+});
+
+test('v1.9.0 multi-site profile switcher switches connection and isolates caches', async () => {
+  const siteProfiles = [
+    { site: 'https://nest.example', tenantId: 'tenant-id', tenantName: '空间 A', token: 'tok-a', authMode: 'apiKey', source: 'manual', expiresAtUtc: null },
+    { site: 'https://work.example', tenantId: 'tenant-b', tenantName: '公司空间', token: 'tok-b', authMode: 'apiKey', source: 'manual', expiresAtUtc: null }
+  ];
+  const app = await setup(false, false, { siteProfiles }, true, {
+    respond: url => {
+      if (url.startsWith('https://work.example/api/portal')) {
+        return { status: 200, body: { isAuthenticated: true, canEdit: true, tenant: { id: 'tenant-b', name: '公司空间' }, editor: { categoryOptions: [{ id: 'cat-b', name: '内网', level: 0 }] } } };
+      }
+      return { status: 200, body: portalBody() };
+    }
+  });
+  assert.equal(app.element('profilesSection').hidden, false);
+  app.element('profileSelect').value = 'https://work.example\0tenant-b';
+  await app.element('switchProfile').handlers.click();
+  assert.equal(app.storage.connection.site, 'https://work.example');
+  assert.equal(app.storage.connection.tenantId, 'tenant-b');
+  assert.equal(app.element('spaceName').textContent, '公司空间');
+  assert.equal(app.element('category').value, 'cat-b');
+});
