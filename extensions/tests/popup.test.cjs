@@ -1196,4 +1196,12 @@ test('v1.9.0 audit legacy migration edge cases: lossless overflow merge, reconne
     assert.ok(afterKeys.has(`legacy-20-${String(i).padStart(2, '0')}`), `migrated legacy item ${i} must never be evicted by new enqueue`);
   }
   assert.ok(afterQueue.some(item => item.payload.url === 'https://extra-41.example/'), 'newly enqueued item must be preserved');
+
+  // 5. Enqueuing a new offline save with the SAME URL as a migrated legacy item must NOT overwrite or drop the migrated item
+  app4.element('url').value = 'https://legacy0.example/';
+  app4.element('title').value = 'Duplicate Same URL';
+  await app4.element('saveForm').handlers.submit({ preventDefault() {} });
+  const afterSameUrl = app4.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
+  assert.ok(afterSameUrl.some(item => item.idempotencyKey === 'legacy-20-00' && item.migrated === true), 'same-URL new enqueue must not drop migrated legacy item');
+  assert.ok(afterSameUrl.some(item => item.payload.url === 'https://legacy0.example/' && !item.migrated), 'new same-URL item is also queued');
 });

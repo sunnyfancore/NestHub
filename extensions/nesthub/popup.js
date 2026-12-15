@@ -439,7 +439,7 @@ async function enqueuePendingSave(selected, targetTenant, payload, categoryName,
     if (!selected || !connection || !sameSession(connection, selected)) return false;
     const key = pendingQueueKey(selected);
     const queues = await loadPendingQueuesMap();
-    const existing = sanitizePendingItems(queues[key]).filter(item => item.payload.url !== payload.url);
+    const all = sanitizePendingItems(queues[key]);
     const nextItem = {
       idempotencyKey: idempotencyKey || makeIdempotencyKey(),
       targetTenant,
@@ -447,9 +447,9 @@ async function enqueuePendingSave(selected, targetTenant, payload, categoryName,
       categoryName,
       createdAt: Date.now()
     };
-    // Cap newly queued items to maxPendingSaves while keeping all migrated legacy items intact until synced.
-    const fresh = [nextItem, ...existing.filter(item => !item.migrated)].slice(0, maxPendingSaves);
-    const migrated = existing.filter(item => item.migrated);
+    // Deduplicate and cap only non-migrated items; keep all migrated legacy items untouched until synced.
+    const fresh = [nextItem, ...all.filter(item => !item.migrated && item.payload.url !== payload.url)].slice(0, maxPendingSaves);
+    const migrated = all.filter(item => item.migrated);
     const bounded = [...fresh, ...migrated];
     queues[key] = bounded;
     await persistPendingQueuesMap(queues);
