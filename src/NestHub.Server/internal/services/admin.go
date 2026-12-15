@@ -32,6 +32,7 @@ type AdminCategoryItemDTO struct {
 }
 
 type AdminLinkItemDTO struct {
+	LastVisitedAt *time.Time `json:"lastVisitedAt"`
 	CheckStatus   int        `json:"checkStatus"`
 	LastCheckedAt *time.Time `json:"lastCheckedAt"`
 	ID            string     `json:"id"`
@@ -66,24 +67,31 @@ type BookmarkImportResultDTO struct {
 }
 
 type BackupSiteDTO struct {
-	Title               *string `json:"title"`
-	Subtitle            *string `json:"subtitle"`
-	Description         *string `json:"description"`
-	LogoText            *string `json:"logoText"`
-	LogoUrl             *string `json:"logoUrl"`
-	SearchPlaceholder   *string `json:"searchPlaceholder"`
-	FooterText          *string `json:"footerText"`
-	ThemeName           *string `json:"themeName"`
-	MobileThemeName     *string `json:"mobileThemeName"`
-	DefaultSearchEngine *string `json:"defaultSearchEngine"`
-	LogoMode            *string `json:"logoMode"`
-	ShowBottomDock      *bool   `json:"showBottomDock"`
+	CustomSearchEngines []CustomSearchEngineDTO `json:"customSearchEngines"`
+	Title               *string                 `json:"title"`
+	Subtitle            *string                 `json:"subtitle"`
+	Description         *string                 `json:"description"`
+	LogoText            *string                 `json:"logoText"`
+	LogoUrl             *string                 `json:"logoUrl"`
+	SearchPlaceholder   *string                 `json:"searchPlaceholder"`
+	FooterText          *string                 `json:"footerText"`
+	ThemeName           *string                 `json:"themeName"`
+	MobileThemeName     *string                 `json:"mobileThemeName"`
+	DefaultSearchEngine *string                 `json:"defaultSearchEngine"`
+	LogoMode            *string                 `json:"logoMode"`
+	ShowBottomDock      *bool                   `json:"showBottomDock"`
 }
 
+type BackupWidgets struct {
+	NoteContent string `json:"noteContent"`
+	Todos       []Todo `json:"todos"`
+}
 type BackupExportDTO struct {
-	Site       *BackupSiteDTO         `json:"site"`
-	Categories []AdminCategoryItemDTO `json:"categories"`
-	Links      []AdminLinkItemDTO     `json:"links"`
+	SchemaVersion int                    `json:"schemaVersion"`
+	Widgets       *BackupWidgets         `json:"widgets"`
+	Site          *BackupSiteDTO         `json:"site"`
+	Categories    []AdminCategoryItemDTO `json:"categories"`
+	Links         []AdminLinkItemDTO     `json:"links"`
 }
 
 type RecentBookmarkDTO struct {
@@ -95,11 +103,20 @@ type RecentBookmarkDTO struct {
 }
 
 type DashboardSummaryDTO struct {
-	TenantName      string              `json:"tenantName"`
-	BookmarkCount   int                 `json:"bookmarkCount"`
-	FolderCount     int                 `json:"folderCount"`
-	PinnedCount     int                 `json:"pinnedCount"`
-	RecentBookmarks []RecentBookmarkDTO `json:"recentBookmarks"`
+	CategoryCount     int                 `json:"categoryCount"`
+	LinkCount         int                 `json:"linkCount"`
+	BrokenLinkCount   int                 `json:"brokenLinkCount"`
+	IntranetLinkCount int                 `json:"intranetLinkCount"`
+	BrokenIconCount   int                 `json:"brokenIconCount"`
+	TopLinks          []map[string]any    `json:"topLinks"`
+	Security          map[string]any      `json:"security"`
+	Backup            map[string]any      `json:"backup,omitempty"`
+	Ops               map[string]any      `json:"ops,omitempty"`
+	TenantName        string              `json:"tenantName"`
+	BookmarkCount     int                 `json:"bookmarkCount"`
+	FolderCount       int                 `json:"folderCount"`
+	PinnedCount       int                 `json:"pinnedCount"`
+	RecentBookmarks   []RecentBookmarkDTO `json:"recentBookmarks"`
 }
 
 type AppInfoDTO struct {
@@ -184,7 +201,8 @@ func (s *AdminService) GetCategories(ctx context.Context, tc *models.TenantConte
 	return out, nil
 }
 
-func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, keyword string, categoryID *string) ([]AdminLinkItemDTO, error) {
+// GetLinks binds optional category, keyword and exact tag filters in SQL.
+func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, keyword string, categoryID *string, tags ...string) ([]AdminLinkItemDTO, error) {
 	folders, err := loadTenantFolders(ctx, s.store, tc.TenantID)
 	if err != nil {
 		return nil, err
@@ -194,35 +212,32 @@ func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, k
 		folderNames[f.ID] = f.Name
 	}
 
-	bookmarks, err := loadTenantBookmarks(ctx, s.store, tc.TenantID)
+	q := "WHERE tenant_id=?"
+	args := []any{tc.TenantID}
+	if categoryID != nil && *categoryID != "" {
+		q += " AND folder_id=?"
+		args = append(args, *categoryID)
+	}
+	if kw := strings.ToLower(strings.TrimSpace(keyword)); kw != "" {
+		q += " AND (INSTR(LOWER(title),?)>0 OR INSTR(LOWER(url),?)>0 OR INSTR(LOWER(description),?)>0 OR INSTR(LOWER(tags),?)>0)"
+		args = append(args, kw, kw, kw, kw)
+	}
+	if len(tags) > 0 && strings.TrimSpace(tags[0]) != "" {
+		field := "REPLACE(REPLACE(LOWER(tags),'，',','),', ',',')"
+		if s.store.Dialect == db.DialectSQLite {
+			field = "','||" + field + "||','"
+		} else {
+			field = "CONCAT(','," + field + ",',')"
+		}
+		q += " AND INSTR(" + field + ",?)>0"
+		args = append(args, ","+strings.ToLower(strings.TrimSpace(tags[0]))+",")
+	}
+	bookmarks, err := queryBookmarks(ctx, s.store, q+" ORDER BY sort_order DESC, LOWER(title) ASC", args...)
 	if err != nil {
 		return nil, err
 	}
-
-	// AdminService orders by SortOrder DESC, Title ASC
-	sort.SliceStable(bookmarks, func(i, j int) bool {
-		if bookmarks[i].SortOrder != bookmarks[j].SortOrder {
-			return bookmarks[i].SortOrder > bookmarks[j].SortOrder
-		}
-		return strings.ToLower(bookmarks[i].Title) < strings.ToLower(bookmarks[j].Title)
-	})
-
-	kw := strings.ToLower(strings.TrimSpace(keyword))
 	out := make([]AdminLinkItemDTO, 0, len(bookmarks))
 	for _, b := range bookmarks {
-		if categoryID != nil && *categoryID != "" {
-			if b.FolderID == nil || !strings.EqualFold(*b.FolderID, *categoryID) {
-				continue
-			}
-		}
-		if kw != "" {
-			matched := containsCI(b.Title, kw) ||
-				containsCI(b.Url, kw) ||
-				(b.Description != nil && containsCI(*b.Description, kw))
-			if !matched {
-				continue
-			}
-		}
 		catID := "00000000-0000-0000-0000-000000000000"
 		catName := ""
 		if b.FolderID != nil {
@@ -244,8 +259,8 @@ func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, k
 			SortOrder:     b.SortOrder,
 			ClickCount:    b.ClickCount,
 			CheckStatus:   b.CheckStatus,
-			LastCheckedAt: b.LastCheckedAt,
-			UpdatedAt:     b.UpdatedAt,
+			LastCheckedAt: b.LastCheckedAt, LastVisitedAt: b.LastVisitedAt,
+			UpdatedAt: b.UpdatedAt,
 		})
 	}
 	return out, nil
@@ -268,6 +283,7 @@ func (s *AdminService) GetThemes() []AdminThemeOptionDTO {
 	}
 }
 
+// ExportJSON captures tenant data without authentication material.
 func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext) (*BackupExportDTO, error) {
 	setting, err := loadLatestSiteSetting(ctx, s.store, tc.TenantID)
 	if err != nil {
@@ -286,7 +302,7 @@ func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext)
 	if setting != nil {
 		t := setting.Title
 		site = &BackupSiteDTO{
-			Title:               &t,
+			Title: &t, CustomSearchEngines: readEngines(setting),
 			Subtitle:            setting.Subtitle,
 			Description:         setting.Description,
 			LogoText:            setting.LogoText,
@@ -300,7 +316,11 @@ func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext)
 			ShowBottomDock:      setting.ShowBottomDock,
 		}
 	}
-	return &BackupExportDTO{
+	w, err := (&PortalService{store: s.store}).Widgets(ctx, tc.TenantID, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &BackupExportDTO{SchemaVersion: 2, Widgets: &BackupWidgets{w.NoteContent, w.Todos},
 		Site:       site,
 		Categories: cats,
 		Links:      links,
@@ -531,12 +551,62 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 	}, nil
 }
 
-func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.TenantContext) (*DashboardSummaryDTO, error) {
-	var bookmarkCount, folderCount, pinnedCount int
-	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&bookmarkCount)
-	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&folderCount)
-	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ? AND is_pinned = 1`, tc.TenantID).Scan(&pinnedCount)
-
+// GetDashboardSummary uses existing icon failures without probing remote hosts.
+func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.TenantContext, icons ...*SiteIconService) (*DashboardSummaryDTO, error) {
+	id := tc.TenantID
+	d := &DashboardSummaryDTO{TenantName: tc.TenantName, TopLinks: []map[string]any{}}
+	// Missing icons are counted locally without triggering remote probes.
+	err := s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN is_pinned=1 THEN 1 END),
+ COUNT(CASE WHEN check_status=3 THEN 1 END),COUNT(CASE WHEN check_status=4 THEN 1 END),
+ COUNT(CASE WHEN TRIM(COALESCE(icon_url,''))='' AND TRIM(COALESCE(font_icon,''))='' THEN 1 END)
+ FROM bookmarks WHERE tenant_id=?`, id).Scan(&d.LinkCount, &d.PinnedCount, &d.BrokenLinkCount, &d.IntranetLinkCount, &d.BrokenIconCount)
+	if err != nil {
+		return nil, err
+	}
+	d.BookmarkCount = d.LinkCount
+	iconRows, e := s.store.Read().QueryContext(ctx, `SELECT icon_url FROM bookmarks WHERE tenant_id=? AND TRIM(COALESCE(icon_url,''))<>''`, id)
+	if e != nil {
+		return nil, e
+	}
+	for iconRows.Next() {
+		var raw string
+		if e = iconRows.Scan(&raw); e != nil {
+			iconRows.Close()
+			return nil, e
+		}
+		if strings.HasPrefix(raw, "/uploads/") || strings.HasPrefix(raw, "/api/") {
+			continue
+		}
+		u, ok := IsWebIconURL(raw)
+		if !ok {
+			d.BrokenIconCount++
+		} else if len(icons) > 0 {
+			if img, found := icons[0].getCachedImage(u.String()); found && img == nil {
+				d.BrokenIconCount++
+			}
+		}
+	}
+	iconRows.Close()
+	if e = iconRows.Err(); e != nil {
+		return nil, e
+	}
+	var enabled bool
+	var passkeys, sessions int
+	err = s.store.Read().QueryRowContext(ctx, `SELECT totp_enabled,(SELECT COUNT(*) FROM passkeys WHERE tenant_id=?),
+ (SELECT COUNT(*) FROM user_sessions WHERE tenant_id=? AND revoked_at IS NULL AND expires_at>?) FROM tenants WHERE id=?`, id, id, s.store.TimeArg(time.Now()), id).Scan(&enabled, &passkeys, &sessions)
+	if err != nil {
+		return nil, err
+	}
+	d.Security = map[string]any{"twoFactorEnabled": enabled, "passkeyCount": passkeys, "activeSessionCount": sessions}
+	if tc.IsSuperAdmin && !tc.IsAPIKey {
+		b, e := s.BackupConfig(ctx)
+		if e != nil {
+			return nil, e
+		}
+		d.Backup = map[string]any{"enabled": b.Enabled, "lastRunAt": b.LastRun, "lastStatus": b.Status, "lastError": b.Error}
+		st := s.store.DB.Stats()
+		d.Ops = map[string]any{"dbOpenConns": st.OpenConnections, "dbWaitCount": st.WaitCount, "dbWaitDurationMs": st.WaitDuration.Milliseconds(), "cacheHits": s.cache.Hits(), "cacheMisses": s.cache.Misses()}
+	}
 	folders, err := loadTenantFolders(ctx, s.store, tc.TenantID)
 	if err != nil {
 		return nil, err
@@ -546,6 +616,19 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 		folderNames[f.ID] = f.Name
 	}
 
+	d.CategoryCount = len(folders)
+	d.FolderCount = len(folders)
+	top, err := queryBookmarks(ctx, s.store, "WHERE tenant_id=? ORDER BY click_count DESC,title ASC LIMIT 10", id)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range top {
+		name := ""
+		if l.FolderID != nil {
+			name = folderNames[*l.FolderID]
+		}
+		d.TopLinks = append(d.TopLinks, map[string]any{"id": l.ID, "title": l.Title, "url": l.Url, "iconUrl": l.IconUrl, "fontIcon": l.FontIcon, "categoryName": name, "clickCount": l.ClickCount})
+	}
 	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT id, title, url, folder_id, updated_at FROM bookmarks WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 6`,
 		tc.TenantID,
@@ -578,13 +661,8 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 		return nil, err
 	}
 
-	return &DashboardSummaryDTO{
-		TenantName:      tc.TenantName,
-		BookmarkCount:   bookmarkCount,
-		FolderCount:     folderCount,
-		PinnedCount:     pinnedCount,
-		RecentBookmarks: recent,
-	}, nil
+	d.RecentBookmarks = recent
+	return d, nil
 }
 
 func (s *AdminService) GetProfile(ctx context.Context, tc *models.TenantContext) (*ProfileResponse, error) {

@@ -21,6 +21,8 @@ import (
 )
 
 type Server struct {
+	loginGuard    accountGuard
+	retries       retryCache
 	cfg           *config.Config
 	keys          *services.APIKeys
 	store         *db.Store
@@ -126,6 +128,12 @@ func (s *Server) Router() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth)
+			r.Get("/sessions", s.sessions)
+			r.Delete("/sessions/{id}", s.sessions)
+			r.Post("/sessions/revoke-others", s.sessions)
+			r.With(authLoginLimiter.Middleware).Post("/2fa/recovery-codes", s.factorHandler("regenerate"))
+			r.Get("/passkeys/diagnostics", s.passkey("diagnostics"))
+			r.Patch("/passkeys/{id}", s.passkey("rename"))
 			r.Get("/passkeys", s.passkey("list"))
 			r.Delete("/passkeys/{id}", s.passkey("delete"))
 			r.Post("/passkeys/register/options", s.passkey("register-options"))
@@ -146,6 +154,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(RequireAuth)
+			r.With(sharePublicLimiter.Middleware).Post("/public/{code}/import", s.importShare)
 			r.Get("/", s.handleShareList)
 			r.Post("/", s.handleShareCreate)
 			r.Delete("/{id}", s.handleShareDelete)
@@ -184,6 +193,9 @@ func (s *Server) Router() http.Handler {
 			r.Post("/import", s.handleAdminImport)
 			r.Route("/backup", func(r chi.Router) {
 				r.Use(RequireSuperAdmin)
+				r.Get("/files", s.backupFiles)
+				r.Post("/files/{name}/preview", s.restore(true))
+				r.Post("/files/{name}/restore", s.restore(false))
 				r.Get("/config", s.backupConfig)
 				r.Put("/config", s.backupConfig)
 				r.Post("/webdav-test", s.backupConfig)
@@ -485,7 +497,13 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	res, err := s.authSvc.Login(r.Context(), req)
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !s.loginGuard.allow(email) {
+		writeJSON(w, 429, map[string]string{"message": "登录尝试过多，请稍后再试。"})
+		return
+	}
+	res, err := s.authSvc.Login(services.WithUserAgent(r.Context(), r.UserAgent()), req)
+	s.loginGuard.finish(email, err != nil, res != nil)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -575,10 +593,13 @@ func (s *Server) handleAppInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) {
-	res, err := s.adminSvc.GetDashboardSummary(r.Context(), GetTenantContext(r.Context()))
+	res, err := s.adminSvc.GetDashboardSummary(r.Context(), GetTenantContext(r.Context()), s.iconSvc)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if res.Ops != nil {
+		res.Ops["iconCacheFiles"], res.Ops["iconCacheBytes"] = s.iconSvc.Stats()
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -601,7 +622,7 @@ func (s *Server) handleAdminLinks(w http.ResponseWriter, r *http.Request) {
 			catID = &id
 		}
 	}
-	res, err := s.adminSvc.GetLinks(r.Context(), resolveTargetTenant(r), r.URL.Query().Get("keyword"), catID)
+	res, err := s.adminSvc.GetLinks(r.Context(), resolveTargetTenant(r), r.URL.Query().Get("keyword"), catID, r.URL.Query().Get("tag"))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -729,7 +750,13 @@ func (s *Server) handleLinkCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	res, err := s.linkSvc.Create(r.Context(), req, resolveTargetTenant(r))
+	if values := r.Header.Values("X-Idempotency-Key"); len(values) > 1 || len(values) == 1 && values[0] == "" {
+		writeError(w, services.BadRequest("幂等键无效。"))
+		return
+	}
+	tc := resolveTargetTenant(r)
+	create := func() (*services.PortalLinkDTO, error) { return s.linkSvc.Create(r.Context(), req, tc) }
+	res, err := s.retries.run(tc.TenantID, r.Header.Get("X-Idempotency-Key"), create)
 	if err != nil {
 		writeError(w, err)
 		return

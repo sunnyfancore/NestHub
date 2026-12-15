@@ -134,5 +134,9 @@ func TestPasskeyCeremonies(t *testing.T) {
 	login(3, true, 401)
 	login(1, false, 401)
 	expectJSON(t, h, "GET", path, jwt, nil, 200)
+	expectJSON(t, h, "PATCH", path+"/"+p.ID, jwt, payload{"name": " "}, 400)
+	if !strings.Contains(string(expectJSON(t, h, "PATCH", path+"/"+p.ID, jwt, payload{"name": "设备一"}, 200)), "设备一") {
+		t.Fatal("rename")
+	}
 	expectJSON(t, h, "DELETE", path+"/"+p.ID, jwt, nil, 204)
 }

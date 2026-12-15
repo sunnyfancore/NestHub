@@ -441,12 +441,13 @@ func loadTenantFolders(ctx context.Context, store *db.Store, tenantID string) ([
 }
 
 func loadTenantBookmarks(ctx context.Context, store *db.Store, tenantID string) ([]models.Bookmark, error) {
-	rows, err := store.Read().QueryContext(ctx,
-		`SELECT id, tenant_id, folder_id, title, url, standby_url, description, tags, icon_url, font_icon,
-		        is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_at, created_at, updated_at
-		 FROM bookmarks WHERE tenant_id = ? ORDER BY is_pinned DESC, sort_order DESC, title ASC`,
-		tenantID,
-	)
+	return queryBookmarks(ctx, store, "WHERE tenant_id = ? ORDER BY is_pinned DESC, sort_order DESC, title ASC", tenantID)
+}
+
+// Only internal SQL fragments are accepted. All user input is bound separately.
+func queryBookmarks(ctx context.Context, store *db.Store, clause string, args ...any) ([]models.Bookmark, error) {
+	rows, err := store.Read().QueryContext(ctx, `SELECT id, tenant_id, folder_id, title, url, standby_url, description, tags, icon_url, font_icon,
+is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_at, created_at, updated_at FROM bookmarks `+clause, args...)
 	if err != nil {
 		return nil, err
 	}

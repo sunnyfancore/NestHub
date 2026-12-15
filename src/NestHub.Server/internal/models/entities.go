@@ -120,6 +120,7 @@ type PasswordResetToken struct {
 }
 
 type TenantContext struct {
+	SessionID    string `json:"-"`
 	IsAPIKey     bool
 	APIKeyScopes string
 	UserID       string

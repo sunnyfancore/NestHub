@@ -12,6 +12,10 @@ import (
 )
 
 type RestoreRequest struct {
+	RestoreWidgets bool   `json:"restoreWidgets"`
+	ShareStrategy  string `json:"shareStrategy"`
+	importShare    bool
+	targetCategory string
 	SourceTenantID string `json:"sourceTenantId"`
 	available      []map[string]any
 	Mode           string          `json:"mode"`
@@ -128,12 +132,33 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 	} else if err != nil {
 		return nil, err
 	}
+	var old map[string]folderKey
+	revoked, rebound := 0, 0
 	inv := inventory{folders: map[folderKey]string{}, urls: map[string]bool{}}
 	if preview || req.Mode == "merge" {
 		if err = inv.load(ctx, tx, id); err != nil {
 			return nil, err
 		}
 	} else {
+		switch req.ShareStrategy {
+		case "", "revoke":
+			res, e := tx.ExecContext(ctx, "DELETE FROM share_links WHERE tenant_id=?", id)
+			if e != nil {
+				return nil, e
+			}
+			n, e := res.RowsAffected()
+			if e != nil {
+				return nil, e
+			}
+			revoked = int(n)
+		case "rebind":
+			old, err = sharePaths(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+		default:
+			return nil, BadRequest("分享策略无效。")
+		}
 		for _, query := range []string{"DELETE FROM bookmarks WHERE tenant_id=?", "DELETE FROM folders WHERE tenant_id=?"} {
 			if _, err = tx.ExecContext(ctx, query, id); err != nil {
 				return nil, err
@@ -153,7 +178,14 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		if duplicates > 0 {
 			warnings = append(warnings, "合并时将跳过重复链接。")
 		}
-		result := map[string]any{"categoriesCount": len(cats), "linksCount": len(b.Links), "hasSite": b.Site != nil, "existingCategories": inv.categories, "existingLinks": inv.links, "duplicateLinks": duplicates, "warnings": warnings}
+		var active, todos int
+		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM share_links WHERE tenant_id=? AND (expire_at IS NULL OR expire_at>?) AND (max_views IS NULL OR view_count<max_views)", id, s.store.TimeArg(time.Now())).Scan(&active); err != nil {
+			return nil, err
+		}
+		if b.Widgets != nil {
+			todos = len(b.Widgets.Todos)
+		}
+		result := map[string]any{"hasWidgets": b.Widgets != nil, "widgetsTodoCount": todos, "affectedSharesCount": active, "excludedNotes": []string{"API 密钥、通行密钥和两步验证不随备份迁移，跨账号恢复需重新配置。"}, "categoriesCount": len(cats), "linksCount": len(b.Links), "hasSite": b.Site != nil, "existingCategories": inv.categories, "existingLinks": inv.links, "duplicateLinks": duplicates, "warnings": warnings}
 		if req.available != nil {
 			result["isMultiTenant"] = true
 			result["selectedTenantId"] = req.SourceTenantID
@@ -163,8 +195,24 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 	}
 	now := s.store.TimeArg(time.Now().UTC())
 	ids := map[string]string{}
+	paths := map[folderKey]string{}
+	names := map[string]string{}
 	created, skipped := 0, 0
+	if req.targetCategory != "" {
+		var found int
+		err = tx.QueryRowContext(ctx, "SELECT 1 FROM folders WHERE tenant_id=? AND id=?", id, req.targetCategory).Scan(&found)
+		if err == sql.ErrNoRows {
+			return nil, BadRequest("目标分类无效。")
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, c := range cats {
+		if req.targetCategory != "" {
+			ids[c.ID] = req.targetCategory
+			continue
+		}
 		parent := ""
 		if c.ParentID != nil {
 			parent = ids[*c.ParentID]
@@ -182,7 +230,33 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		}
 		ids[c.ID] = fid
 		inv.folders[key] = fid
+		names[fid] = c.Name
+		path := folderKey{names[parent], c.Name}
+		if _, exists := paths[path]; exists {
+			paths[path] = ""
+		} else {
+			paths[path] = fid
+		}
 		created++
+	}
+	for share, path := range old {
+		if fid := paths[path]; fid != "" {
+			_, err = tx.ExecContext(ctx, "UPDATE share_links SET category_id=?,updated_at=? WHERE tenant_id=? AND id=?", fid, now, id, share)
+			rebound++
+		} else {
+			_, err = tx.ExecContext(ctx, "DELETE FROM share_links WHERE tenant_id=? AND id=?", id, share)
+			revoked++
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	widgets := req.Mode == "replace" && req.RestoreWidgets && b.Widgets != nil
+	if widgets {
+		err = (&PortalService{store: s.store}).writeWidgets(ctx, tx, id, &Widgets{NoteContent: b.Widgets.NoteContent, Todos: b.Widgets.Todos})
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, l := range b.Links {
 		k := normalizedURL(l.Url)
@@ -191,8 +265,8 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 			continue
 		}
 		inv.urls[k] = true
-		_, err = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,standby_url,description,tags,icon_url,font_icon,is_pinned,sort_order,click_count,check_status,last_checked_at,created_at,updated_at)
- VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), id, ids[l.CategoryID], l.Title, strings.TrimSpace(l.Url), l.StandbyUrl, l.Description, l.Tags, l.IconUrl, l.FontIcon, l.IsPinned, l.SortOrder, l.ClickCount, l.CheckStatus, s.store.NullableTimeArg(l.LastCheckedAt), now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,standby_url,description,tags,icon_url,font_icon,is_pinned,sort_order,click_count,check_status,last_checked_at,last_visited_at,created_at,updated_at)
+ VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), id, ids[l.CategoryID], l.Title, strings.TrimSpace(l.Url), l.StandbyUrl, l.Description, l.Tags, l.IconUrl, l.FontIcon, l.IsPinned, l.SortOrder, l.ClickCount, l.CheckStatus, s.store.NullableTimeArg(l.LastCheckedAt), s.store.NullableTimeArg(l.LastVisitedAt), now, now)
 		if err != nil {
 			return nil, err
 		}
@@ -207,8 +281,12 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		return nil, err
 	}
 	s.cache.InvalidateTenant(id)
+	if req.importShare {
+		RecordAudit(ctx, s.store, id, tc.Email, "share_import", "")
+		return map[string]int{"categoriesCreated": created, "linksCreated": len(b.Links) - skipped, "linksSkipped": skipped}, nil
+	}
 	RecordAudit(ctx, s.store, id, tc.Email, "json_restore", req.Mode)
-	return map[string]any{"categoriesCreated": created, "linksCreated": len(b.Links) - skipped, "linksSkipped": skipped, "siteUpdated": updated}, nil
+	return map[string]any{"categoriesCreated": created, "linksCreated": len(b.Links) - skipped, "linksSkipped": skipped, "siteUpdated": updated, "widgetsRestored": widgets, "sharesRevoked": revoked, "sharesRebound": rebound}, nil
 }
 
 func restoreSite(ctx context.Context, tx *sql.Tx, id string, v *BackupSiteDTO, now any) error {
@@ -221,7 +299,11 @@ func restoreSite(ctx context.Context, tx *sql.Tx, id string, v *BackupSiteDTO, n
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
+	engines, err := encodeEngines(v.CustomSearchEngines)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET custom_search_engines=COALESCE(?,custom_search_engines),title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, engines, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
 	return err
 }
 
@@ -232,6 +314,8 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 	bad := BadRequest("备份或来源租户无效。")
 	var envelope struct {
 		Mode, SourceTenantID string
+		RestoreWidgets       bool
+		ShareStrategy        string
 		RestoreSite          bool
 		Backup               json.RawMessage
 	}
@@ -243,6 +327,8 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 	} else if !preview {
 		return req, bad
 	}
+	req.RestoreWidgets = envelope.RestoreWidgets
+	req.ShareStrategy = envelope.ShareStrategy
 	req.Mode = envelope.Mode
 	req.RestoreSite = envelope.RestoreSite
 	if source == "" {
@@ -310,4 +396,25 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 		return req, bad
 	}
 	return req, nil
+}
+
+// Snapshot actual names before deleting folders. Orphan shares cannot match.
+func sharePaths(ctx context.Context, tx *sql.Tx, id string) (map[string]folderKey, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT s.id,COALESCE(p.name,''),COALESCE(f.name,'') FROM share_links s
+ LEFT JOIN folders f ON f.id=s.category_id AND f.tenant_id=s.tenant_id
+ LEFT JOIN folders p ON p.id=f.parent_id AND p.tenant_id=s.tenant_id WHERE s.tenant_id=?`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]folderKey{}
+	for rows.Next() {
+		var key folderKey
+		var sid string
+		if err = rows.Scan(&sid, &key.parent, &key.name); err != nil {
+			return nil, err
+		}
+		out[sid] = key
+	}
+	return out, rows.Err()
 }

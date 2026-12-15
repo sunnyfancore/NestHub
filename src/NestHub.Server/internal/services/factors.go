@@ -91,9 +91,22 @@ func (s *AuthService) TwoFactor(ctx context.Context, tc *models.TenantContext, o
 		secret := security.RandomBase32(20)
 		err = requireChange(s.store.DB.ExecContext(ctx, `UPDATE tenants SET totp_secret=? WHERE id=? AND totp_enabled=0`, secret, id))
 		return map[string]string{"secret": secret, "otpauthUrl": "otpauth://totp/NestHub:" + url.PathEscape(tc.Email) + "?secret=" + secret + "&issuer=NestHub"}, err
-	case "enable":
-		if f.enabled || !security.VerifyTOTP(f.secret, code, time.Now()) {
+	case "enable", "regenerate":
+		reset := operation == "regenerate"
+		if f.enabled != reset || !security.VerifyTOTP(f.secret, code, time.Now()) {
 			return nil, factorError()
+		}
+		if reset {
+			tenant, e := s.findTenantByID(ctx, id)
+			if e != nil {
+				return nil, e
+			}
+			if tenant == nil {
+				return nil, factorError()
+			}
+			if ok, _ := security.VerifyPassword(tenant.PasswordHash, password); !ok {
+				return nil, BadRequest("密码错误。")
+			}
 		}
 		codes, hashes := make([]string, 8), make([]string, 8)
 		for i := range codes {
@@ -102,11 +115,17 @@ func (s *AuthService) TwoFactor(ctx context.Context, tc *models.TenantContext, o
 			hashes[i] = sha256HexUpper(raw)
 		}
 		data, _ := json.Marshal(hashes)
-		err = requireChange(s.store.DB.ExecContext(ctx, `UPDATE tenants SET totp_enabled=1,totp_recovery_hashes=? WHERE id=? AND totp_enabled=0 AND totp_secret=?`, string(data), id, f.secret))
+		event := "2fa_enabled"
+		if reset {
+			event = "2fa_recovery_regenerated"
+			err = requireChange(s.store.DB.ExecContext(ctx, `UPDATE tenants SET totp_recovery_hashes=? WHERE id=? AND totp_enabled=1 AND totp_secret=? AND totp_recovery_hashes=? AND token_version=?`, string(data), id, f.secret, f.raw, tc.TokenVersion))
+		} else {
+			err = requireChange(s.store.DB.ExecContext(ctx, `UPDATE tenants SET totp_enabled=1,totp_recovery_hashes=? WHERE id=? AND totp_enabled=0 AND totp_secret=?`, string(data), id, f.secret))
+		}
 		if err != nil {
 			return nil, err
 		}
-		RecordAudit(ctx, s.store, id, tc.Email, "2fa_enabled", "")
+		RecordAudit(ctx, s.store, id, tc.Email, event, "")
 		return map[string]any{"recoveryCodes": codes}, nil
 	case "disable":
 		tenant, err := s.findTenantByID(ctx, id)

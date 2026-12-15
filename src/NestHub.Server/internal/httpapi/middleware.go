@@ -60,7 +60,7 @@ func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Add("Vary", "Origin")
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
-					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, If-None-Match")
+					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, X-Idempotency-Key, If-None-Match")
 					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 					w.Header().Set("Access-Control-Expose-Headers", "ETag, Server-Timing, Content-Disposition")
 				}
@@ -89,7 +89,7 @@ func ShareHeadersMiddleware(next http.Handler) http.Handler {
 // Restrict credentials before dispatch, including on otherwise public routes.
 func keyAllowed(r *http.Request, tc *models.TenantContext) bool {
 	p := r.URL.Path
-	for _, prefix := range []string{"/api/auth/2fa", "/api/admin/restore", "/api/admin/backup", "/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
+	for _, prefix := range []string{"/api/auth/sessions", "/api/auth/passkeys", "/api/auth/2fa", "/api/admin/restore", "/api/admin/backup", "/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return false
 		}
@@ -154,13 +154,13 @@ func AuthMiddleware(jwtSvc *security.JWTService, sessions *cache.SessionCache, k
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			if !sessions.IsValid(r.Context(), parsed.TenantID, parsed.TokenVersion) {
+			if !sessions.IsValid(r.Context(), parsed.TenantID, parsed.TokenVersion) || !sessions.ValidDevice(r.Context(), parsed.TenantID, parsed.SessionID) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 
 			tc := &models.TenantContext{
-				UserID:       parsed.UserID,
+				SessionID: parsed.SessionID, UserID: parsed.UserID,
 				TenantID:     parsed.TenantID,
 				DisplayName:  parsed.DisplayName,
 				Email:        parsed.Email,
@@ -200,10 +200,11 @@ func RequireSuperAdmin(next http.Handler) http.Handler {
 
 // FixedWindowLimiter implements per-IP fixed-window rate limiting matching ASP.NET Core policies.
 type FixedWindowLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	buckets map[string]*rateBucket
+	mu        sync.Mutex
+	limit     int
+	window    time.Duration
+	nextSweep time.Time
+	buckets   map[string]*rateBucket
 }
 
 type rateBucket struct {
@@ -224,7 +225,8 @@ func (l *FixedWindowLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if len(l.buckets) > 4096 {
+	if len(l.buckets) > 4096 && !now.Before(l.nextSweep) {
+		l.nextSweep = now.Add(time.Minute)
 		for k, b := range l.buckets {
 			if now.After(b.resetAt) {
 				delete(l.buckets, k)
@@ -233,6 +235,12 @@ func (l *FixedWindowLimiter) Allow(key string) bool {
 	}
 
 	b, ok := l.buckets[key]
+	if !ok && len(l.buckets) >= 65536 {
+		for k := range l.buckets {
+			delete(l.buckets, k)
+			break
+		}
+	}
 	if !ok || now.After(b.resetAt) {
 		l.buckets[key] = &rateBucket{count: 1, resetAt: now.Add(l.window)}
 		return true

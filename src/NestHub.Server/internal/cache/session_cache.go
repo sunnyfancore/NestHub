@@ -21,6 +21,7 @@ type SessionCache struct {
 	store   *db.Store
 	ttl     time.Duration
 	mu      sync.RWMutex
+	devices map[string]map[string]sessionEntry
 	entries map[string]sessionEntry
 	gens    map[string]int64
 }
@@ -29,14 +30,15 @@ func NewSessionCache(store *db.Store) *SessionCache {
 	return &SessionCache{
 		store:   store,
 		ttl:     10 * time.Second,
-		entries: make(map[string]sessionEntry),
-		gens:    make(map[string]int64),
+		devices: make(map[string]map[string]sessionEntry), entries: make(map[string]sessionEntry),
+		gens: make(map[string]int64),
 	}
 }
 
 func (c *SessionCache) Invalidate(tenantID string) {
 	c.mu.Lock()
 	c.gens[tenantID]++
+	delete(c.devices, tenantID)
 	delete(c.entries, tenantID)
 	c.mu.Unlock()
 }
@@ -83,4 +85,44 @@ func (c *SessionCache) IsValid(ctx context.Context, tenantID string, tokenVersio
 	c.mu.Unlock()
 
 	return next.active && next.tokenVersion == tokenVersion
+}
+
+// ValidDevice checks persisted revocation at most once per TTL. Legacy JWTs
+// still undergo the tenant version check in AuthMiddleware.
+func (c *SessionCache) ValidDevice(ctx context.Context, id, sid string) bool {
+	if sid == "" {
+		return true
+	}
+	now := time.Now()
+	c.mu.RLock()
+	entry, ok := c.devices[id][sid]
+	gen := c.gens[id]
+	c.mu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return entry.active
+	}
+	var seen, exp any
+	err := c.store.DB.QueryRowContext(ctx, "SELECT last_seen_at,expires_at FROM user_sessions WHERE tenant_id=? AND id=? AND revoked_at IS NULL", id, sid).Scan(&seen, &exp)
+	if err != nil && err != sql.ErrNoRows {
+		return false
+	}
+	expires, _ := db.ParseTime(exp)
+	entry = sessionEntry{active: err == nil && expires.After(now), expiresAt: now.Add(c.ttl)}
+	if entry.active && expires.Before(entry.expiresAt) {
+		entry.expiresAt = expires
+	}
+	last, _ := db.ParseTime(seen)
+	if entry.active && now.Sub(last) > time.Minute {
+		_, _ = c.store.DB.ExecContext(ctx, "UPDATE user_sessions SET last_seen_at=? WHERE tenant_id=? AND id=? AND revoked_at IS NULL AND last_seen_at<?", c.store.TimeArg(now), id, sid, c.store.TimeArg(now.Add(-time.Minute)))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gens[id] {
+		return false
+	}
+	if c.devices[id] == nil || len(c.devices[id]) >= 1024 {
+		c.devices[id] = map[string]sessionEntry{}
+	}
+	c.devices[id][sid] = entry
+	return entry.active
 }

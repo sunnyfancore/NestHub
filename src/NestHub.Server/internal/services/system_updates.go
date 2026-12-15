@@ -3,14 +3,18 @@ package services
 import (
 	"archive/zip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -61,6 +65,7 @@ type ReleasePackage struct {
 }
 
 type ReleaseManifest struct {
+	Signature   string                    `json:"signature,omitempty"`
 	Revision    string                    `json:"revision"`
 	Runtime     string                    `json:"runtime"`
 	PublishedAt *string                   `json:"publishedAt"`
@@ -363,6 +368,9 @@ func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Cli
 			return nil, BadGateway("更新清单无效。")
 		}
 		if err := ValidateManifest(&manifest, s.rid()); err != nil {
+			return nil, err
+		}
+		if err := verifyManifest(s.cfg.Updates.ManifestPublicKey, manifest, r.TagName, s.rid()); err != nil {
 			return nil, err
 		}
 		return &manifest, nil
@@ -872,3 +880,35 @@ func itoa(n int) string {
 }
 
 var _ = errors.New
+
+// The v1 payload uses UTF-8, LF separators and no trailing LF. Version is
+// revision, tagName is the release tag, assetName is the decoded URL basename.
+// Sign the selected package's original URL (before mirroring), literal SHA256
+// and decimal size. No JSON reserialization or case normalization is involved.
+func verifyManifest(key string, m ReleaseManifest, tag, rid string) error {
+	if strings.TrimSpace(key) == "" {
+		return nil
+	}
+	bad := BadGateway("更新清单签名验证失败。")
+	pub, e := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
+	if e != nil || len(pub) != ed25519.PublicKeySize {
+		return bad
+	}
+	sig, e := base64.StdEncoding.DecodeString(m.Signature)
+	if e != nil {
+		return bad
+	}
+	p, ok := m.Packages[rid]
+	if !ok {
+		return bad
+	}
+	u, e := url.Parse(p.URL)
+	if e != nil || strings.ContainsAny(tag+u.Path+p.URL+m.Revision+p.SHA256, "\r\n") {
+		return bad
+	}
+	payload := fmt.Sprintf("nesthub-manifest-v1\n%s\n%s\n%s\n%s\n%s\n%d", m.Revision, tag, path.Base(u.Path), p.URL, p.SHA256, p.Size)
+	if !ed25519.Verify(pub, []byte(payload), sig) {
+		return bad
+	}
+	return nil
+}

@@ -32,13 +32,14 @@ type portalEntry struct {
 }
 
 type PortalCache struct {
-	mu        sync.RWMutex
-	entries   map[string]portalEntry
-	tenantGen map[string]uint64
-	nextGen   uint64
-	pending   map[string]*time.Timer
-	flight    singleflight.Group
-	ttl       time.Duration
+	hits, misses atomic.Uint64
+	mu           sync.RWMutex
+	entries      map[string]portalEntry
+	tenantGen    map[string]uint64
+	nextGen      uint64
+	pending      map[string]*time.Timer
+	flight       singleflight.Group
+	ttl          time.Duration
 }
 
 func NewPortalCache() *PortalCache {
@@ -115,6 +116,7 @@ func (c *PortalCache) load(id, view string, loader func() (any, error)) (any, bo
 	ent, ok := c.entries[key]
 	c.mu.Unlock()
 	if ok && time.Now().Before(ent.expiresAt) {
+		c.hits.Add(1)
 		return ent.value, true, nil
 	}
 	var leader atomic.Bool
@@ -155,6 +157,11 @@ func (c *PortalCache) load(id, view string, loader func() (any, error)) (any, bo
 	})
 	if err != nil {
 		return nil, false, err
+	}
+	if leader.Load() {
+		c.misses.Add(1)
+	} else {
+		c.hits.Add(1)
 	}
 	return v, !leader.Load(), nil
 }
@@ -199,3 +206,9 @@ func stringsToUpperHex(b []byte) string {
 	}
 	return string(dst)
 }
+
+// Hits includes shared loads served by another caller.
+func (c *PortalCache) Hits() uint64 { return c.hits.Load() }
+
+// Misses counts successful cache builds.
+func (c *PortalCache) Misses() uint64 { return c.misses.Load() }

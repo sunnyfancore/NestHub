@@ -176,5 +176,26 @@ func (s *AuthService) PasskeyLogin(ctx context.Context, in security.Credential, 
 		return nil, err
 	}
 	RecordAudit(ctx, s.store, owner, t.Email, "passkey_login", "")
-	return s.buildAuthResponse(t)
+	return s.buildAuthResponse(ctx, t, "")
+}
+
+// RenamePasskey returns the stored credential even if the name was unchanged.
+func (s *AuthService) RenamePasskey(ctx context.Context, tenant, id, name string) (Passkey, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || RuneLen(name) > 80 {
+		return Passkey{}, BadRequest("名称长度应为 1 到 80 个字符。")
+	}
+	if _, err := s.store.DB.ExecContext(ctx, "UPDATE passkeys SET name=? WHERE tenant_id=? AND id=?", name, tenant, id); err != nil {
+		return Passkey{}, err
+	}
+	items, err := s.Passkeys(ctx, tenant)
+	if err != nil {
+		return Passkey{}, err
+	}
+	for _, v := range items {
+		if v.ID == id {
+			return v, nil
+		}
+	}
+	return Passkey{}, NotFound("通行密钥不存在。")
 }

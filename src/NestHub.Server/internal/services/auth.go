@@ -144,7 +144,7 @@ func (s *AuthService) Login(ctx context.Context, req LoginRequest) (response *Au
 		)
 	}
 
-	return s.buildAuthResponse(tenant)
+	return s.buildAuthResponse(ctx, tenant, "")
 }
 
 func (s *AuthService) RenewToken(ctx context.Context, tc *models.TenantContext) (*AuthResponse, error) {
@@ -158,7 +158,7 @@ func (s *AuthService) RenewToken(ctx context.Context, tc *models.TenantContext) 
 	if tenant == nil || !tenant.IsActive || tenant.TokenVersion != tc.TokenVersion {
 		return nil, BadRequest("会话已失效，请重新登录。")
 	}
-	return s.buildAuthResponse(tenant)
+	return s.buildAuthResponse(ctx, tenant, tc.SessionID)
 }
 
 func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
@@ -186,7 +186,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 		return err
 	}
 	now := time.Now().UTC()
-	res, err := s.store.DB.ExecContext(ctx,
+	res, err := changeTokenVersion(ctx, s.store, tenant.ID,
 		`UPDATE tenants SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ? AND is_active = 1 AND token_version = ?`,
 		hash, s.store.TimeArg(now), tenant.ID, tenant.TokenVersion,
 	)
@@ -333,6 +333,9 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, newPasswo
 		return BadRequest("账号不存在或已禁用。")
 	}
 
+	if err := revokeDevices(ctx, tx, s.store, userID); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -342,8 +345,39 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, newPasswo
 	return nil
 }
 
-func (s *AuthService) buildAuthResponse(tenant *models.Tenant) (*AuthResponse, error) {
-	token, expiresAt, err := s.jwt.CreateToken(tenant)
+func (s *AuthService) buildAuthResponse(ctx context.Context, tenant *models.Tenant, sid string) (*AuthResponse, error) {
+	renew := sid != ""
+	if !renew {
+		sid = uuid.NewString()
+	}
+	token, expiresAt, err := s.jwt.CreateToken(tenant, sid)
+	if err != nil {
+		return nil, err
+	}
+	now := s.store.TimeArg(time.Now())
+	if renew {
+		_, err = s.store.DB.ExecContext(ctx, "UPDATE user_sessions SET last_seen_at=?,expires_at=? WHERE tenant_id=? AND id=? AND revoked_at IS NULL AND expires_at>?", now, s.store.TimeArg(expiresAt), tenant.ID, sid, now)
+		if err == nil {
+			var found int
+			err = s.store.DB.QueryRowContext(ctx, "SELECT 1 FROM user_sessions WHERE tenant_id=? AND id=? AND revoked_at IS NULL AND expires_at>?", tenant.ID, sid, now).Scan(&found)
+			if err == sql.ErrNoRows {
+				return nil, Unauthorized("会话已失效。")
+			}
+		}
+		s.sessions.Invalidate(tenant.ID)
+	} else {
+		ua, _ := ctx.Value(agentKey{}).(string)
+		var result sql.Result
+		result, err = s.store.DB.ExecContext(ctx, `INSERT INTO user_sessions(id,tenant_id,user_agent,ip,created_at,last_seen_at,expires_at)
+ SELECT ?,id,?,?,?,?,? FROM tenants WHERE id=? AND token_version=? AND is_active=1`, sid, ua, security.ClientIP(ctx), now, now, s.store.TimeArg(expiresAt), tenant.ID, tenant.TokenVersion)
+		if err == nil {
+			if n, e := result.RowsAffected(); e != nil {
+				return nil, e
+			} else if n != 1 {
+				return nil, Unauthorized("账号状态已变更。")
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -419,4 +453,41 @@ func scanTenantRow(row *sql.Row) (*models.Tenant, error) {
 func sha256HexUpper(input string) string {
 	sum := sha256.Sum256([]byte(input))
 	return strings.ToUpper(hex.EncodeToString(sum[:]))
+}
+
+type agentKey struct{}
+
+// WithUserAgent attaches bounded device metadata to login requests.
+func WithUserAgent(ctx context.Context, ua string) context.Context {
+	runes := []rune(ua)
+	return context.WithValue(ctx, agentKey{}, string(runes[:min(len(runes), 255)]))
+}
+
+// Keep the device inventory consistent with global JWT invalidation.
+func revokeDevices(ctx context.Context, tx *sql.Tx, store *db.Store, id string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE user_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL", store.TimeArg(time.Now()), id)
+	return err
+}
+
+// Apply a conditional token version increment and revoke sessions atomically.
+func changeTokenVersion(ctx context.Context, store *db.Store, id, query string, args ...any) (sql.Result, error) {
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if n == 1 {
+		if err = revokeDevices(ctx, tx, store, id); err != nil {
+			return nil, err
+		}
+	}
+	return res, tx.Commit()
 }

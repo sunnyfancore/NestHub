@@ -22,6 +22,15 @@ func (s *Server) passkey(op string) http.HandlerFunc {
 			return
 		}
 		switch op {
+		case "rename":
+			var in struct{ Name string }
+			if e := decodeJSON(r, &in); e != nil {
+				writeError(w, e)
+				return
+			}
+			v, e := s.authSvc.RenamePasskey(ctx, tc.TenantID, chi.URLParam(r, "id"), in.Name)
+			respond(w, v, e)
+			return
 		case "list":
 			v, e := s.authSvc.Passkeys(ctx, tc.TenantID)
 			respond(w, v, e)
@@ -42,7 +51,21 @@ func (s *Server) passkey(op string) http.HandlerFunc {
 			}
 		}
 		u, err := url.Parse(base)
-		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
+		ready := !(err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1"))
+		if op == "diagnostics" {
+			rp, origin, hint := "", "", ""
+			if err == nil && u.User == nil && u.Hostname() != "" {
+				rp = strings.ToLower(u.Hostname())
+				origin = u.Scheme + "://" + strings.ToLower(u.Host)
+			}
+			if !ready {
+				hint = "请配置 HTTPS 站点地址 App__PublicBaseUrl。"
+			}
+			public := strings.TrimSpace(s.cfg.App.PublicBaseUrl)
+			writeJSON(w, 200, map[string]any{"publicBaseUrl": public, "effectiveOrigin": origin, "effectiveRpId": rp, "httpsReady": ready, "usingPublicBaseUrl": public != "", "hint": hint})
+			return
+		}
+		if !ready {
 			writeError(w, services.BadRequest("请配置 HTTPS 站点地址。"))
 			return
 		}
@@ -65,7 +88,7 @@ func (s *Server) passkey(op string) http.HandlerFunc {
 			return
 		}
 		if tc == nil {
-			v, e := s.authSvc.PasskeyLogin(ctx, in, rp, origin)
+			v, e := s.authSvc.PasskeyLogin(services.WithUserAgent(ctx, r.UserAgent()), in, rp, origin)
 			respond(w, v, e)
 			return
 		}

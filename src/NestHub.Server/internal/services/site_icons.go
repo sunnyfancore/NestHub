@@ -60,6 +60,8 @@ type iconImageEntry struct {
 type SiteIconService struct {
 	diskDir       string
 	diskMu        sync.Mutex
+	diskFiles     map[string]diskEntry
+	totalBytes    int64
 	flights       singleflight.Group
 	client        *http.Client
 	discoverSlots chan struct{}
@@ -93,7 +95,7 @@ func NewSiteIconService(dirs ...string) *SiteIconService {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &SiteIconService{diskDir: dir,
+	s := &SiteIconService{diskDir: dir,
 		client:        client,
 		discoverSlots: make(chan struct{}, 6),
 		imageSlots:    make(chan struct{}, 16),
@@ -101,6 +103,8 @@ func NewSiteIconService(dirs ...string) *SiteIconService {
 		imageCache:    make(map[string]iconImageEntry),
 		deniedOrigins: make(map[string]time.Time),
 	}
+	s.scanDisk()
+	return s
 }
 
 func IsWebIconURL(raw string) (*url.URL, bool) {

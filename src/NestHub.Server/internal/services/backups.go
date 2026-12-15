@@ -168,7 +168,7 @@ func (s *AdminService) archive(ctx context.Context) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return json.Marshal(map[string]any{"tenants": tenants})
+	return json.Marshal(map[string]any{"schemaVersion": 2, "tenants": tenants})
 }
 
 const backupPattern = "nesthub-backup-20060102-150405.json"

@@ -53,6 +53,12 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	tableStmts := []string{
 		apiKeysTable,
 		widgetsTable,
+		`CREATE TABLE IF NOT EXISTS user_sessions (
+ id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL,
+ user_agent VARCHAR(255) NOT NULL, ip VARCHAR(64) NOT NULL,
+ created_at DATETIME NOT NULL,last_seen_at DATETIME NOT NULL,
+ expires_at DATETIME NOT NULL,revoked_at DATETIME NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_user_sessions_tenant ON user_sessions(tenant_id)`,
 		passkeysTable,
 		`CREATE INDEX IF NOT EXISTS idx_passkeys_tenant ON passkeys(tenant_id)`,
 		backupTable,
@@ -257,6 +263,11 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 			todos_json MEDIUMTEXT NULL,
 			updated_at DATETIME NOT NULL
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		`CREATE TABLE IF NOT EXISTS user_sessions (
+ id CHAR(36) PRIMARY KEY, tenant_id CHAR(36) NOT NULL,
+ user_agent VARCHAR(255) NOT NULL, ip VARCHAR(64) NOT NULL,
+ created_at DATETIME NOT NULL,last_seen_at DATETIME NOT NULL,
+ expires_at DATETIME NOT NULL,revoked_at DATETIME NULL, INDEX idx_user_sessions_tenant (tenant_id))`,
 		`CREATE TABLE IF NOT EXISTS passkeys (
 			id CHAR(36) NOT NULL PRIMARY KEY, tenant_id CHAR(36) NOT NULL,
 			name VARCHAR(80) NOT NULL,

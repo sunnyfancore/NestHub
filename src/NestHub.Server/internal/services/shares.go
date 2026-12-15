@@ -50,6 +50,8 @@ type PublicShareInfoDTO struct {
 }
 
 type SharedBookmarkDTO struct {
+	IconUrl     *string `json:"iconUrl"`
+	FontIcon    *string `json:"fontIcon"`
 	Title       string  `json:"title"`
 	Url         string  `json:"url"`
 	Description *string `json:"description"`
@@ -428,7 +430,7 @@ func (s *ShareService) Read(ctx context.Context, code string, password *string) 
 		if !IsSafeShareURL(b.Url) {
 			continue
 		}
-		linksByFolder[*b.FolderID] = append(linksByFolder[*b.FolderID], SharedBookmarkDTO{
+		linksByFolder[*b.FolderID] = append(linksByFolder[*b.FolderID], SharedBookmarkDTO{IconUrl: b.IconUrl, FontIcon: b.FontIcon,
 			Title:       b.Title,
 			Url:         b.Url,
 			Description: b.Description,
@@ -469,4 +471,20 @@ func (s *ShareService) Read(ctx context.Context, code string, password *string) 
 		ExpireAt:     res.share.ExpireAt,
 		Categories:   categories,
 	}, nil
+}
+
+// ImportShare uses the same transactional URL deduplication as merge restore.
+func (s *AdminService) ImportShare(ctx context.Context, tc *models.TenantContext, share *PublicShareContentDTO, target string) (any, error) {
+	b := BackupExportDTO{Categories: []AdminCategoryItemDTO{}, Links: []AdminLinkItemDTO{}}
+	for _, cat := range share.Categories {
+		id := uuid.NewString()
+		b.Categories = append(b.Categories, AdminCategoryItemDTO{ID: id, Name: cat.Name})
+		for _, l := range cat.Links {
+			if !validAsset(l.IconUrl) {
+				l.IconUrl = nil
+			}
+			b.Links = append(b.Links, AdminLinkItemDTO{CategoryID: id, Title: l.Title, Url: l.Url, Description: l.Description, IconUrl: l.IconUrl, FontIcon: l.FontIcon})
+		}
+	}
+	return s.Restore(ctx, tc, RestoreRequest{Backup: b, Mode: "merge", importShare: true, targetCategory: target}, false)
 }

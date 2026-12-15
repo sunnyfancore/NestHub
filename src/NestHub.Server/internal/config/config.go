@@ -40,10 +40,11 @@ type CorsConfig struct {
 }
 
 type UpdatesConfig struct {
-	Enabled   bool   `json:"Enabled"`
-	DataPath  string `json:"DataPath"`
-	ProxyUrl  string `json:"ProxyUrl"`
-	MirrorUrl string `json:"MirrorUrl"`
+	ManifestPublicKey string `json:"ManifestPublicKey"`
+	Enabled           bool   `json:"Enabled"`
+	DataPath          string `json:"DataPath"`
+	ProxyUrl          string `json:"ProxyUrl"`
+	MirrorUrl         string `json:"MirrorUrl"`
 }
 
 type MigrationConfig struct {
@@ -156,6 +157,7 @@ func Load() *Config {
 	applyEnvString("App__PublicBaseUrl", &cfg.App.PublicBaseUrl)
 
 	applyEnvBool("Updates__Enabled", &cfg.Updates.Enabled)
+	applyEnvString("Updates__ManifestPublicKey", &cfg.Updates.ManifestPublicKey)
 	applyEnvString("Updates__DataPath", &cfg.Updates.DataPath)
 	applyEnvString("Updates__ProxyUrl", &cfg.Updates.ProxyUrl)
 	applyEnvString("Updates__MirrorUrl", &cfg.Updates.MirrorUrl)

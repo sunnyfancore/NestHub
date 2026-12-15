@@ -29,6 +29,7 @@ type JWTService struct {
 }
 
 type ParsedToken struct {
+	SessionID    string `json:"-"`
 	UserID       string
 	TenantID     string
 	DisplayName  string
@@ -52,7 +53,7 @@ func NewJWTService(cfg config.JwtConfig) *JWTService {
 }
 
 // CreateToken generates an HS256 JWT with the exact claim names emitted by .NET JwtTokenService.
-func (s *JWTService) CreateToken(tenant *models.Tenant) (string, time.Time, error) {
+func (s *JWTService) CreateToken(tenant *models.Tenant, session ...string) (string, time.Time, error) {
 	now := time.Now().UTC()
 	expiresAt := now.Add(time.Duration(s.expireHours) * time.Hour)
 
@@ -77,6 +78,9 @@ func (s *JWTService) CreateToken(tenant *models.Tenant) (string, time.Time, erro
 		"exp":               expiresAt.Unix(),
 	}
 
+	if len(session) > 0 {
+		claims["sid"] = session[0]
+	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(s.secretKey)
 	if err != nil {
@@ -134,7 +138,7 @@ func (s *JWTService) ParseToken(raw string) (*ParsedToken, error) {
 		}
 	}
 
-	return &ParsedToken{
+	return &ParsedToken{SessionID: claimString(claims, "sid"),
 		UserID:       userID,
 		TenantID:     tenantID,
 		DisplayName:  displayName,

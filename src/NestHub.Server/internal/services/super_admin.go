@@ -208,7 +208,7 @@ func (s *SuperAdminService) ToggleTenantActive(ctx context.Context, tenantID str
 	var res sql.Result
 	if currentlyActive {
 		// Deactivating: increment token_version so re-enabling cannot revive old JWTs
-		res, err = s.store.DB.ExecContext(ctx,
+		res, err = changeTokenVersion(ctx, s.store, tenantID,
 			`UPDATE tenants SET is_active = 0, token_version = token_version + 1, updated_at = ?
 			 WHERE id = ? AND is_super_admin = 0 AND is_active = 1`,
 			nowArg, tenantID,
@@ -247,7 +247,7 @@ func (s *SuperAdminService) ResetPassword(ctx context.Context, tenantID, newPass
 		return err
 	}
 
-	res, err := s.store.DB.ExecContext(ctx,
+	res, err := changeTokenVersion(ctx, s.store, tenantID,
 		`UPDATE tenants SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?`,
 		hash, s.store.TimeArg(time.Now().UTC()), tenantID,
 	)
