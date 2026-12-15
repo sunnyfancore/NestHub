@@ -140,7 +140,7 @@ func (s *AdminService) Chat(ctx context.Context, tenant string, in *LinkInput) (
 		ID          string  `json:"suggestedCategoryId"`
 		Name        string  `json:"suggestedCategoryName"`
 	}
-	dec := json.NewDecoder(strings.NewReader(raw.Choices[0].Message.Content))
+	dec := json.NewDecoder(strings.NewReader(stripJSONFence(raw.Choices[0].Message.Content)))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&out) != nil || dec.Decode(new(any)) != io.EOF || out.Description == nil || out.Tags == nil || RuneLen(*out.Description) > 500 || RuneLen(*out.Tags) > 255 {
 		return nil, failure

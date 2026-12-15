@@ -541,6 +541,53 @@ export interface AiSuggestion {
   suggestedCategoryName?: string
 }
 
+export interface AiOrganizeOptions {
+  cleanTitle: boolean
+  fillDescription: boolean
+  fillTags: boolean
+  recategorize: boolean
+  allowNewCategories: boolean
+  onlyMissingMeta: boolean
+}
+
+export interface AiOrganizeSuggestion {
+  id: string
+  url: string
+  currentTitle: string
+  currentDescription: string
+  currentTags: string
+  currentCategoryId: string
+  currentCategoryName: string
+  title: string
+  description: string
+  tags: string
+  categoryId: string
+  categoryName: string
+  isNewCategory: boolean
+  reason: string
+  changed: boolean
+}
+
+export interface AiOrganizePreviewResult {
+  items: AiOrganizeSuggestion[]
+  skippedPrivate: number
+}
+
+export interface AiOrganizeChangeInput {
+  id: string
+  title: string
+  description: string
+  tags: string
+  categoryId?: string
+  newCategoryName?: string
+}
+
+export interface AiOrganizeApplyResult {
+  updated: number
+  categoriesCreated: number
+  skipped: number
+}
+
 export type NotificationWebhookType = 'generic' | 'bark' | 'feishu' | 'wecom' | 'telegram'
 
 export interface NotificationConfig {

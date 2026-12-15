@@ -302,6 +302,30 @@ export async function suggestLinkWithAi(
   return data
 }
 
+export async function previewAiOrganize(
+  payload: { linkIds: string[]; options: import('@/types/models').AiOrganizeOptions },
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiOrganizePreviewResult> {
+  const { data } = await http.post<import('@/types/models').AiOrganizePreviewResult>(
+    '/admin/ai/organize/preview',
+    payload,
+    { params: tenantParams(targetTenantId), timeout: 90000 },
+  )
+  return data
+}
+
+export async function applyAiOrganize(
+  changes: import('@/types/models').AiOrganizeChangeInput[],
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiOrganizeApplyResult> {
+  const { data } = await http.post<import('@/types/models').AiOrganizeApplyResult>(
+    '/admin/ai/organize/apply',
+    { changes },
+    { params: tenantParams(targetTenantId), timeout: 60000 },
+  )
+  return data
+}
+
 // ── Alert Notifications (SuperAdmin) ──
 
 export async function getNotificationConfig(): Promise<NotificationConfig> {

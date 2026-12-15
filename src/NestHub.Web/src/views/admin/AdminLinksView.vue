@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, Copy, FolderInput, ImageOff, Import, Layers, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Tag, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { Activity, Copy, FolderInput, ImageOff, Import, Layers, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Tag, Trash2, TriangleAlert, Wand2, X } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiCheckbox, UiDialog, UiEmpty, UiInput, UiPagination, UiSelect, UiSpinner } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
@@ -9,6 +9,7 @@ import { useRoute } from 'vue-router'
 import { batchLinks, getAdminCategories, getAdminLinks, getBrokenIcons, getDuplicateLinks, mergeDuplicateLinks, refreshBrokenIcons, runLinkHealthCheck } from '@/api/admin'
 import { createLink, deleteLink, updateLink } from '@/api/links'
 import PortalLinkDialog from '@/components/portal/PortalLinkDialog.vue'
+import AdminAiOrganizeDialog from '@/components/admin/AdminAiOrganizeDialog.vue'
 import type {
   AdminCategoryItem,
   AdminLinkItem,
@@ -32,6 +33,19 @@ const categories = ref<AdminCategoryItem[]>([])
 const allLinks = ref<AdminLinkItem[]>([])
 const dialogVisible = ref(false)
 const editingLink = ref<PortalLink | null>(null)
+const aiOrganizeVisible = ref(false)
+const aiOrganizeScope = ref<'missing' | 'all' | 'selected'>('missing')
+
+function openAiOrganize(initialScope: 'missing' | 'all' | 'selected' = 'missing') {
+  aiOrganizeScope.value = initialScope
+  aiOrganizeVisible.value = true
+}
+
+async function handleAiOrganizeApplied() {
+  notifyPortalDataChanged()
+  clearSelection()
+  await Promise.all([loadCategories(), loadLinks()])
+}
 
 const page = ref(1)
 const pageSize = ref(20)
@@ -496,6 +510,7 @@ async function remove(item: AdminLinkItem) {
 watch(() => route.path, async () => {
   ++brokenRequestSeq
   dialogVisible.value = false
+  aiOrganizeVisible.value = false
   duplicateVisible.value = false
   brokenVisible.value = false
   refreshingIconId.value = ''
@@ -526,6 +541,7 @@ onMounted(async () => {
         <UiButton class="h-10 sm:h-9" :loading="checking" :disabled="loading" @click="runHealthCheck()"><Activity v-if="!checking" class="size-4" />{{ checking ? '巡检中…' : '立即巡检' }}</UiButton>
         <UiButton class="h-10 sm:h-9" @click="openDuplicates"><Layers class="size-4" />重复检测</UiButton>
         <UiButton class="h-10 sm:h-9" @click="openBrokenIcons"><ImageOff class="size-4" />破图治理</UiButton>
+        <UiButton class="h-10 sm:h-9" :disabled="!categoriesReady || !allLinks.length" @click="openAiOrganize('missing')"><Wand2 class="size-4" />AI 整站整理</UiButton>
         <UiButton class="h-10 sm:h-9" :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
@@ -564,6 +580,7 @@ onMounted(async () => {
           <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy" @click="applyBatch('unpin')"><PinOff class="size-3.5" />取消置顶</UiButton>
           <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy" @click="openBatchDialog('tag')"><Tag class="size-3.5" />标签</UiButton>
           <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy || checking" @click="runHealthCheck([...selectedIds])"><Activity class="size-3.5" />巡检</UiButton>
+          <UiButton size="sm" class="h-9 sm:h-8" :disabled="batchBusy || !categoriesReady" @click="openAiOrganize('selected')"><Wand2 class="size-3.5" />AI 整理</UiButton>
           <UiButton size="sm" variant="danger-outline" class="h-9 sm:h-8" :disabled="batchBusy" @click="batchDelete"><Trash2 class="size-3.5" />删除</UiButton>
         </div>
       </div>
@@ -667,6 +684,16 @@ onMounted(async () => {
       :submitting="saving"
       :target-tenant-id="targetTenantId"
       @submit="submit"
+    />
+
+    <AdminAiOrganizeDialog
+      v-model:open="aiOrganizeVisible"
+      :links="allLinks"
+      :categories="categories"
+      :selected-ids="[...selectedIds]"
+      :initial-scope="aiOrganizeScope"
+      :target-tenant-id="targetTenantId"
+      @applied="handleAiOrganizeApplied"
     />
 
     <UiDialog

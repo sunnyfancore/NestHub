@@ -118,6 +118,13 @@ func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) htt
 		r.With(limit.Middleware).Post("/api/admin/ai/suggest", withInput(func(r *http.Request, in services.LinkInput) (any, error) {
 			return s.adminSvc.Chat(r.Context(), resolveTargetTenant(r).TenantID, &in)
 		}))
+		organizeLimit := NewFixedWindowLimiter(40, time.Minute)
+		r.With(organizeLimit.Middleware).Post("/api/admin/ai/organize/preview", withInput(func(r *http.Request, in services.AIOrganizePreviewInput) (any, error) {
+			return s.adminSvc.OrganizePreview(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
+		r.With(limit.Middleware).Post("/api/admin/ai/organize/apply", withInput(func(r *http.Request, in services.AIOrganizeApplyInput) (any, error) {
+			return s.adminSvc.OrganizeApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
 		r.With(RequireSuperAdmin).Get("/api/admin/notifications/config", func(w http.ResponseWriter, r *http.Request) {
 			v, e := s.adminSvc.Notifications(r.Context(), nil)
 			respond(w, v, e)

@@ -265,3 +265,101 @@ func TestTrashRestoreIsolationAndOrphanPrivacy(t *testing.T) {
 		t.Fatalf("orphan link must restore to private recovery folder, got folder=%s isPrivate=%v", restoredFolder, isPriv)
 	}
 }
+
+func TestAIOrganizePreviewAndApply(t *testing.T) {
+	store := featureStore(t)
+	c := cache.NewPortalCache()
+	svc := NewAdminService(store, c)
+	ctx := t.Context()
+	now := store.TimeArg(time.Now().UTC())
+	if _, e := store.DB.Exec(
+		"INSERT INTO folders(id,tenant_id,name,is_private,created_at,updated_at) VALUES('f-dev','a','开发工具',0,?,?),('f-priv','a','私密保险箱',1,?,?)",
+		now, now, now, now,
+	); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := store.DB.Exec(
+		"INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,description,tags,created_at,updated_at) VALUES"+
+			"('b1','a','f-dev','GitHub - 官方网站 | 代码托管','https://github.com','已有简介','',?,?),"+
+			"('b2','a','f-dev','Notion 笔记','https://notion.so','','',?,?),"+
+			"('b-priv','a','f-priv','私密密码库','https://secret-vault.internal','机密','vault',?,?)",
+		now, now, now, now, now, now,
+	); e != nil {
+		t.Fatal(e)
+	}
+	cfg := AIInput{Enabled: true, BaseURL: "https://example.org/v1", Model: "test", APIKey: "fixture"}
+	if _, e := svc.AIConfig(ctx, "a", &cfg); e != nil {
+		t.Fatal(e)
+	}
+
+	mockService(t, aiOrganizeClient, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "secret-vault") || strings.Contains(string(body), "私密保险箱") {
+			t.Errorf("private bookmark or category leaked to AI prompt: %s", string(body))
+		}
+		// Wrap JSON in markdown fence to verify resilient parsing.
+		fenced := "```json\n" +
+			`{"items":[` +
+			`{"id":"b1","title":"GitHub","description":"AI重写简介","tags":"代码,Git","suggestedCategoryId":"f-dev","suggestedNewCategory":"","reason":"去掉冗余后缀并补充标签"},` +
+			`{"id":"b2","title":"Notion","description":"一体化笔记与知识库","tags":"效率,笔记","suggestedCategoryId":"","suggestedNewCategory":"效率办公","reason":"建议新建效率办公分类"}` +
+			"]}\n" +
+			"```"
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{"content": fenced}}},
+		})
+	})
+
+	preview, err := svc.OrganizePreview(ctx, "a", AIOrganizePreviewInput{
+		LinkIDs: []string{"b1", "b2", "b-priv"},
+		Options: AIOrganizeOptions{
+			CleanTitle:         true,
+			FillDescription:    true,
+			FillTags:           true,
+			Recategorize:       true,
+			AllowNewCategories: true,
+			OnlyMissingMeta:    true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("OrganizePreview failed: %v", err)
+	}
+	if preview.SkippedPrivate != 1 || len(preview.Items) != 2 {
+		t.Fatalf("expected 1 skipped private and 2 preview items, got %+v", preview)
+	}
+	if preview.Items[0].Title != "GitHub" || preview.Items[0].Description != "已有简介" || preview.Items[0].Tags != "代码,Git" {
+		t.Fatalf("b1 onlyMissingMeta preservation failed: %+v", preview.Items[0])
+	}
+	if !preview.Items[1].IsNewCategory || preview.Items[1].CategoryName != "效率办公" || !preview.Items[1].Changed {
+		t.Fatalf("b2 new category suggestion failed: %+v", preview.Items[1])
+	}
+
+	// Applying a move into a private folder must be forbidden (403).
+	if _, err := svc.OrganizeApply(ctx, "a", AIOrganizeApplyInput{
+		Changes: []AIOrganizeChangeInput{{ID: "b1", Title: "GitHub", CategoryID: "f-priv"}},
+	}); err == nil {
+		t.Fatal("expected error when moving link into private category")
+	}
+
+	// Apply valid changes + verify private link is skipped safely.
+	res, err := svc.OrganizeApply(ctx, "a", AIOrganizeApplyInput{
+		Changes: []AIOrganizeChangeInput{
+			{ID: "b1", Title: "GitHub", Description: "已有简介", Tags: "代码,Git", CategoryID: "f-dev"},
+			{ID: "b2", Title: "Notion", Description: "一体化笔记与知识库", Tags: "效率,笔记", NewCategoryName: "效率办公"},
+			{ID: "b-priv", Title: "Hacked", CategoryID: "f-dev"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("OrganizeApply failed: %v", err)
+	}
+	if res["updated"] != 2 || res["categoriesCreated"] != 1 || res["skipped"] != 1 {
+		t.Fatalf("unexpected apply counts: %+v", res)
+	}
+	var b2FolderName string
+	if err := store.Read().QueryRowContext(ctx, "SELECT f.name FROM bookmarks b JOIN folders f ON f.id=b.folder_id WHERE b.id='b2'").Scan(&b2FolderName); err != nil || b2FolderName != "效率办公" {
+		t.Fatalf("expected b2 in 效率办公, got %q err=%v", b2FolderName, err)
+	}
+	var privTitle string
+	if err := store.Read().QueryRowContext(ctx, "SELECT title FROM bookmarks WHERE id='b-priv'").Scan(&privTitle); err != nil || privTitle != "私密密码库" {
+		t.Fatalf("private link must never be modified, got %q", privTitle)
+	}
+}
