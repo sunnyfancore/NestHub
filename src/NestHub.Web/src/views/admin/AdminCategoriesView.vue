@@ -114,6 +114,7 @@ function openEdit(item: AdminCategoryItem) {
     description: item.description,
     icon: item.icon,
     sortOrder: item.sortOrder,
+    isPrivate: Boolean(item.isPrivate),
     links: [],
     children: [],
   }
@@ -149,12 +150,12 @@ async function remove(item: AdminCategoryItem) {
   }
   const tenantId = targetTenantId.value
   const confirmed = await confirmDialog({
-    title: '删除分类', message: `确认删除分类「${item.name}」吗？`, confirmText: '删除', variant: 'danger',
+    title: '移入回收站', message: `确认将分类「${item.name}」及其下属链接移入回收站吗？30 天内可在回收站随时恢复。`, confirmText: '移入回收站', variant: 'danger',
   })
   if (!confirmed || targetTenantId.value !== tenantId) return
   try {
     await deleteCategory(item.id, targetTenantId.value)
-    toast.success('分类已删除。')
+    toast.success('分类已移入回收站。')
     notifyPortalDataChanged()
     await load()
   } catch (error: any) {
@@ -345,6 +346,7 @@ onBeforeUnmount(() => {
               <span class="min-w-0 flex-1 truncate pl-1 text-sm font-semibold md:flex-initial md:pl-0" :title="node.item.name">{{ node.item.name }}</span>
               <div class="flex w-full min-w-0 items-center gap-1.5 pl-2 md:w-auto md:flex-1 md:gap-3 md:pl-1">
                 <div class="flex min-w-0 flex-wrap items-center gap-1.5 md:gap-3">
+                  <UiBadge v-if="node.item.isPrivate" variant="warning">私密</UiBadge>
                   <UiBadge v-if="node.children.length" variant="accent">{{ node.children.length }} 个子分类</UiBadge>
                   <UiBadge variant="outline">{{ node.item.linkCount }} 链接</UiBadge>
                 </div>
@@ -367,6 +369,7 @@ onBeforeUnmount(() => {
                   <ConfiguredIcon :icon="child.icon" fallback="folder" icon-class="size-4 shrink-0 text-[var(--ui-accent)]" />
                   <span class="min-w-0 flex-1 truncate pl-1 text-sm font-medium md:flex-initial md:pl-0" :title="child.name">{{ child.name }}</span>
                   <div class="flex w-full min-w-0 items-center gap-1.5 pl-2 md:w-auto md:flex-1 md:gap-3 md:pl-1">
+                    <UiBadge v-if="child.isPrivate" variant="warning">私密</UiBadge>
                     <UiBadge variant="outline">{{ child.linkCount }} 链接</UiBadge>
                     <div class="ml-auto flex shrink-0">
                       <UiButton size="icon" variant="ghost" class="size-10 md:size-8" aria-label="编辑分类" title="编辑分类" @click="openEdit(child)"><Pencil class="size-4" /></UiButton>

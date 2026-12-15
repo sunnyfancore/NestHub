@@ -12,6 +12,7 @@ import {
   Globe,
   Grid2x2,
   HardDriveDownload,
+  Inbox,
   Key,
   KeyRound,
   LayoutDashboard,
@@ -25,6 +26,7 @@ import {
   Share2,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   Upload,
   X,
 } from 'lucide-vue-next'
@@ -196,6 +198,8 @@ const allSections: NavSection[] = [
       { label: '我的链接', to: '/admin/links', icon: Link2 },
       { label: '书签导入', to: '/admin/import', icon: Upload },
       { label: '书签分享', to: '/admin/share', icon: Share2 },
+      { label: '投稿审核', to: '/admin/submissions', icon: Inbox },
+      { label: '回收站', to: '/admin/trash', icon: Trash2 },
     ],
   },
   {

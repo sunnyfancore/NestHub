@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Check, Copy, Fingerprint, History, KeyRound, Laptop, Lock, LogOut, Mail, Pencil, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2, X } from 'lucide-vue-next'
-import { getSecurityAuditLogs } from '@/api/admin'
+import { Bell, Check, Copy, Fingerprint, History, KeyRound, Laptop, Lock, LogOut, Mail, Pencil, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2, X } from 'lucide-vue-next'
+import { getNotificationConfig, getPrivacyPinStatus, getSecurityAuditLogs, testNotificationConfig, updateNotificationConfig, updatePrivacyPin } from '@/api/admin'
 import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, listActiveSessions, regenerateRecoveryCodes, revokeOtherSessions, revokeSession, setupTwoFactor } from '@/api/auth'
 import { deletePasskey, getPasskeyDiagnostics, getPasskeyRegisterOptions, listPasskeys, renamePasskey, verifyPasskeyRegister } from '@/api/passkeys'
 import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
-import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
+import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSelect, UiSpinner, UiSwitch } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { qrCodeSvg } from '@/lib/qrcode'
 import { copyText } from '@/lib/utils'
 import { createPasskeyCredential, formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
-import type { ActiveSessionItem, PasskeyDiagnostics, PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
+import type { ActiveSessionItem, NotificationConfig, NotificationWebhookType, PasskeyDiagnostics, PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
 const authStore = useAuthStore()
 
@@ -464,11 +464,123 @@ async function handleDeletePasskey(item: PasskeyItem) {
   }
 }
 
+// ── 隐私分类解锁密码 ──
+const privacyPinConfigured = ref(false)
+const privacyCurrentPassword = ref('')
+const privacyPin = ref('')
+const privacySaving = ref(false)
+
+async function loadPrivacyPin() {
+  try {
+    const res = await getPrivacyPinStatus()
+    privacyPinConfigured.value = Boolean(res.configured)
+  } catch { /* ignore */ }
+}
+
+async function handleSavePrivacyPin(clear = false) {
+  if (privacySaving.value) return
+  if (!privacyCurrentPassword.value.trim()) {
+    toast.warning('请先输入当前登录密码以验证身份。')
+    return
+  }
+  if (!clear && (privacyPin.value.trim().length < 4 || privacyPin.value.trim().length > 32)) {
+    toast.warning('隐私解锁密码长度需为 4 到 32 位。')
+    return
+  }
+  privacySaving.value = true
+  try {
+    const res = await updatePrivacyPin({
+      currentPassword: privacyCurrentPassword.value,
+      pin: clear ? '' : privacyPin.value.trim(),
+    })
+    privacyPinConfigured.value = Boolean(res.configured)
+    privacyCurrentPassword.value = ''
+    privacyPin.value = ''
+    toast.success(clear ? '已清除独立隐私密码。' : '隐私解锁密码已保存。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '更新隐私解锁密码失败。')
+  } finally {
+    privacySaving.value = false
+  }
+}
+
+// ── 异常告警推送（仅超管） ──
+const notifyConfig = ref<NotificationConfig & { webhookUrl: string; clearWebhookUrl: boolean }>({
+  enabled: false,
+  webhookType: 'generic',
+  hasWebhookUrl: false,
+  webhookUrlMasked: '',
+  telegramChatId: '',
+  notifyEmail: '',
+  onDeadLink: true,
+  onBackupFail: true,
+  onNewLogin: false,
+  webhookUrl: '',
+  clearWebhookUrl: false,
+})
+const notifySaving = ref(false)
+const notifyTesting = ref(false)
+const webhookTypeOptions: Array<{ value: NotificationWebhookType; label: string }> = [
+  { value: 'generic', label: '通用 JSON Webhook' },
+  { value: 'bark', label: 'Bark 推送' },
+  { value: 'feishu', label: '飞书群机器人' },
+  { value: 'wecom', label: '企业微信机器人' },
+  { value: 'telegram', label: 'Telegram Bot' },
+]
+
+async function loadNotifications() {
+  if (!authStore.isSuperAdmin) return
+  try {
+    const cfg = await getNotificationConfig()
+    notifyConfig.value = { ...cfg, webhookUrl: '', clearWebhookUrl: false }
+  } catch { /* ignore */ }
+}
+
+async function handleSaveNotifications(clearWebhook = false) {
+  if (notifySaving.value) return
+  notifySaving.value = true
+  try {
+    const saved = await updateNotificationConfig({
+      enabled: notifyConfig.value.enabled,
+      webhookType: notifyConfig.value.webhookType,
+      webhookUrl: clearWebhook ? undefined : (notifyConfig.value.webhookUrl.trim() || undefined),
+      clearWebhookUrl: clearWebhook,
+      telegramChatId: notifyConfig.value.telegramChatId.trim() || undefined,
+      notifyEmail: notifyConfig.value.notifyEmail.trim() || undefined,
+      onDeadLink: notifyConfig.value.onDeadLink,
+      onBackupFail: notifyConfig.value.onBackupFail,
+      onNewLogin: notifyConfig.value.onNewLogin,
+    })
+    notifyConfig.value = { ...saved, webhookUrl: '', clearWebhookUrl: false }
+    toast.success('告警通知配置已保存。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '保存告警配置失败。')
+  } finally {
+    notifySaving.value = false
+  }
+}
+
+async function handleTestNotification() {
+  if (notifyTesting.value) return
+  notifyTesting.value = true
+  try {
+    const res = await testNotificationConfig()
+    if (res.ok) toast.success(res.message || '测试告警已发送。')
+    else toast.error(res.message || '测试告警发送失败。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '测试告警发送失败。')
+  } finally {
+    notifyTesting.value = false
+  }
+}
+
 onMounted(() => {
   void loadTwoFactor()
   void loadPasskeys()
   void loadSessions()
+  void loadPrivacyPin()
   void load()
+  void loadNotifications()
   void loadAuditLogs()
 })
 
@@ -667,6 +779,38 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </div>
     </section>
 
+    <!-- 隐私分类解锁密码（所有用户可见） -->
+    <section :class="cardClass" aria-labelledby="privacy-pin-title">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Lock class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="privacy-pin-title" class="text-[15px] font-semibold text-[var(--ui-text)]">私密分类解锁密码</h2>
+            <p :class="hintClass">设置后在首页按 <kbd class="rounded border border-[var(--ui-border)] px-1 font-mono text-[11px]">Ctrl+Shift+P</kbd> 或点击锁图标输入此密码即可展开私密分类；未设置时使用账号登录密码解锁。</p>
+          </div>
+        </div>
+        <UiBadge :variant="privacyPinConfigured ? 'success' : 'default'" dot>{{ privacyPinConfigured ? '已设置独立 PIN' : '沿用登录密码' }}</UiBadge>
+      </div>
+      <form class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6" @submit.prevent="handleSavePrivacyPin(false)">
+        <div class="grid gap-1.5">
+          <label for="privacy-cur-pwd" :class="labelClass">当前登录密码</label>
+          <UiInput id="privacy-cur-pwd" v-model="privacyCurrentPassword" type="password" autocomplete="current-password" placeholder="验证身份" />
+        </div>
+        <div class="grid gap-1.5">
+          <label for="privacy-new-pin" :class="labelClass">新隐私密码（4 - 32 位）</label>
+          <UiInput id="privacy-new-pin" v-model="privacyPin" type="password" autocomplete="off" placeholder="输入独立解锁密码" />
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+          <UiButton v-if="privacyPinConfigured" type="button" variant="outline" size="sm" :disabled="privacySaving" @click="handleSavePrivacyPin(true)">
+            清除独立 PIN
+          </UiButton>
+          <UiButton type="submit" variant="primary" size="sm" :loading="privacySaving">
+            <Save v-if="!privacySaving" class="size-3.5" aria-hidden="true" />保存隐私密码
+          </UiButton>
+        </div>
+      </form>
+    </section>
+
     <template v-if="authStore.isSuperAdmin">
     <UiAlert v-if="!loading && !ready" variant="danger" title="SMTP 配置读取失败，请重新加载后再保存。">
       <template #action><UiButton size="sm" @click="load">重试</UiButton></template>
@@ -815,6 +959,72 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           </li>
         </ul>
         <UiEmpty v-if="auditLoaded && !auditLogs.length && !auditLoading" title="暂无审计日志" description="发生登录、修改密码等安全事件后会记录在这里。" />
+      </div>
+    </section>
+
+    <!-- 异常告警推送（超管） -->
+    <section :class="cardClass" aria-labelledby="notify-title">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Bell class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="notify-title" class="text-[15px] font-semibold text-[var(--ui-text)]">异常告警推送</h2>
+            <p :class="hintClass">当定时巡检发现死链、自动备份失败或出现新设备登录时，自动推送告警到 Webhook 或邮箱。</p>
+          </div>
+        </div>
+        <UiBadge :variant="notifyConfig.enabled ? 'success' : 'default'" dot>{{ notifyConfig.enabled ? '已开启' : '未开启' }}</UiBadge>
+      </div>
+      <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6">
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2">
+          <div>
+            <p :class="labelClass">启用告警通知</p>
+            <p :class="hintClass">异步发送，不阻塞正常业务请求。</p>
+          </div>
+          <UiSwitch v-model="notifyConfig.enabled" active-text="开启" inactive-text="关闭" />
+        </div>
+        <div class="grid gap-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">通道类型</label>
+          <UiSelect v-model="notifyConfig.webhookType" :options="webhookTypeOptions" />
+        </div>
+        <div class="grid gap-1.5">
+          <label for="notify-email" :class="labelClass">告警邮箱（可选，复用上方 SMTP）</label>
+          <UiInput id="notify-email" v-model="notifyConfig.notifyEmail" type="email" placeholder="alert@example.com" />
+        </div>
+        <div class="grid gap-1.5 sm:col-span-2">
+          <div class="flex items-center justify-between">
+            <label for="notify-webhook" :class="labelClass">Webhook 地址</label>
+            <span v-if="notifyConfig.hasWebhookUrl" class="font-mono text-xs text-[var(--ui-text-subtle)]">已保存：{{ notifyConfig.webhookUrlMasked }}</span>
+          </div>
+          <UiInput
+            id="notify-webhook"
+            v-model="notifyConfig.webhookUrl"
+            type="url"
+            autocomplete="off"
+            :placeholder="notifyConfig.hasWebhookUrl ? '留空保持当前 Webhook 地址' : 'https://...'"
+          />
+        </div>
+        <div v-if="notifyConfig.webhookType === 'telegram'" class="grid gap-1.5 sm:col-span-2">
+          <label for="notify-tg-chat" :class="labelClass">Telegram Chat ID</label>
+          <UiInput id="notify-tg-chat" v-model="notifyConfig.telegramChatId" placeholder="例如 -1001234567890" />
+        </div>
+        <div class="flex flex-wrap items-center gap-5 sm:col-span-2 pt-1">
+          <UiSwitch v-model="notifyConfig.onDeadLink" active-text="发现死链告警" inactive-text="忽略死链" />
+          <UiSwitch v-model="notifyConfig.onBackupFail" active-text="备份失败告警" inactive-text="忽略备份" />
+          <UiSwitch v-model="notifyConfig.onNewLogin" active-text="新设备登录告警" inactive-text="忽略新登录" />
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">
+        <UiButton variant="outline" size="sm" :loading="notifyTesting" :disabled="!notifyConfig.enabled" @click="handleTestNotification">
+          <Send v-if="!notifyTesting" class="size-3.5" aria-hidden="true" />发送测试告警
+        </UiButton>
+        <div class="flex items-center gap-2">
+          <UiButton v-if="notifyConfig.hasWebhookUrl" variant="ghost" size="sm" :disabled="notifySaving" @click="handleSaveNotifications(true)">
+            清除 Webhook
+          </UiButton>
+          <UiButton variant="primary" size="sm" :loading="notifySaving" @click="handleSaveNotifications(false)">
+            <Save v-if="!notifySaving" class="size-3.5" aria-hidden="true" />保存告警设置
+          </UiButton>
+        </div>
       </div>
     </section>
     </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Search, X } from 'lucide-vue-next'
-import { UiButton, UiDialog, UiInput, UiSelect, UiTextarea } from '@/components/ui'
+import { UiButton, UiCheckbox, UiDialog, UiInput, UiSelect, UiTextarea } from '@/components/ui'
 import { ensureFontAwesome, normalizeFaClass } from '@/composables/useFontAwesome'
 import type { PortalCategory, PortalCategoryOption, SavePortalCategoryRequest } from '@/types/models'
 
@@ -24,6 +24,7 @@ const form = ref<SavePortalCategoryRequest>({
   icon: '',
   parentId: undefined,
   sortOrder: 100,
+  isPrivate: false,
 })
 
 const nameError = ref('')
@@ -107,6 +108,7 @@ watch(
           icon: props.category.icon || '',
           parentId: props.category.parentId || undefined,
           sortOrder: props.category.sortOrder,
+          isPrivate: Boolean(props.category.isPrivate),
         }
       : {
           name: '',
@@ -114,6 +116,7 @@ watch(
           icon: '',
           parentId: props.defaultParentId || undefined,
           sortOrder: 100,
+          isPrivate: false,
         }
   },
   { immediate: true },
@@ -265,17 +268,27 @@ function handleSubmit() {
         />
       </div>
 
-      <div class="space-y-1.5">
-        <label for="cat-dlg-sort" class="block text-[13px] font-medium text-[var(--ui-text)]">排序值</label>
-        <UiInput
-          id="cat-dlg-sort"
-          :model-value="form.sortOrder"
-          type="number"
-          :min="0"
-          :max="9999"
-          :disabled="submitting"
-          @update:model-value="form.sortOrder = Number($event)"
-        />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="space-y-1.5">
+          <label for="cat-dlg-sort" class="block text-[13px] font-medium text-[var(--ui-text)]">排序值</label>
+          <UiInput
+            id="cat-dlg-sort"
+            :model-value="form.sortOrder"
+            type="number"
+            :min="0"
+            :max="9999"
+            :disabled="submitting"
+            @update:model-value="form.sortOrder = Number($event)"
+          />
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">私密保护</label>
+          <div class="flex h-9 items-center">
+            <UiCheckbox v-model="form.isPrivate" :disabled="submitting">
+              <span class="text-xs text-[var(--ui-text)]">私密分类（首页默认隐藏，需解锁查看）</span>
+            </UiCheckbox>
+          </div>
+        </div>
       </div>
     </form>
 

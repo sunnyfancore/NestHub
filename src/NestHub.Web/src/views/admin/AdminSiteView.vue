@@ -2,12 +2,13 @@
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Check, Globe, ImageUp, LayoutPanelTop, Plus, Save, Search, Trash2, Type, Undo2 } from 'lucide-vue-next'
-import { getSiteSettings, updateCustomSearchEngines, updateSiteSettings, uploadLogo } from '@/api/site'
+import { Check, Globe, Image, ImageUp, LayoutPanelTop, Plus, Save, Search, Trash2, Type, Undo2, Wand2, Wifi } from 'lucide-vue-next'
+import { getAiConfig, testAiConfig, updateAiConfig } from '@/api/admin'
+import { getSiteSettings, updateCustomSearchEngines, updateSiteSettings, uploadLogo, uploadWallpaper } from '@/api/site'
 import { UiBadge, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { cn } from '@/lib/utils'
-import type { CustomSearchEngine, SaveSiteSettingsRequest } from '@/types/models'
+import type { AiConfig, CustomSearchEngine, SaveSiteSettingsRequest } from '@/types/models'
 
 const route = useRoute()
 const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
@@ -20,7 +21,9 @@ const loadError = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const uploading = ref(false)
+const uploadingWallpaper = ref(false)
 const logoInputRef = ref<HTMLInputElement | null>(null)
+const wallpaperInputRef = ref<HTMLInputElement | null>(null)
 const form = ref<SaveSiteSettingsRequest>({
   title: '',
   subtitle: '',
@@ -33,7 +36,29 @@ const form = ref<SaveSiteSettingsRequest>({
   mobileThemeName: 'default2',
   logoMode: 'compact',
   showBottomDock: true,
+  wallpaperMode: 'none',
+  wallpaperUrl: '',
+  wallpaperBlur: 0,
+  wallpaperOverlay: 30,
+  intranetProbeUrl: '',
+  intranetAutoSwitch: false,
+  allowSubmissions: false,
 })
+const aiConfig = ref<AiConfig & { apiKey: string; clearApiKey: boolean }>({
+  enabled: false,
+  baseUrl: 'https://api.openai.com/v1',
+  model: 'gpt-4o-mini',
+  hasApiKey: false,
+  apiKey: '',
+  clearApiKey: false,
+})
+const aiSaving = ref(false)
+const aiTesting = ref(false)
+const wallpaperModes = [
+  { value: 'none', title: '关闭壁纸', description: '使用主题原生背景色或渐变' },
+  { value: 'bing', title: '每日必应壁纸', description: '服务端缓存每日高清摄影图' },
+  { value: 'custom', title: '自定义壁纸', description: '上传个人图片或填写外部图片地址' },
+]
 const customEngines = ref<CustomSearchEngine[]>([])
 const savedEnginesSnapshot = ref('[]')
 const enginesSaving = ref(false)
@@ -76,9 +101,24 @@ async function load() {
   loadError.value = ''
 
   try {
-    const result = await getSiteSettings(targetTenantId.value)
+    const [result, ai] = await Promise.all([
+      getSiteSettings(targetTenantId.value),
+      getAiConfig(targetTenantId.value).catch(() => null),
+    ])
     if (currentRequest !== requestId) return
-    form.value = result
+    form.value = {
+      ...result,
+      wallpaperMode: result.wallpaperMode || 'none',
+      wallpaperUrl: result.wallpaperUrl || '',
+      wallpaperBlur: result.wallpaperBlur ?? 0,
+      wallpaperOverlay: result.wallpaperOverlay ?? 30,
+      intranetProbeUrl: result.intranetProbeUrl || '',
+      intranetAutoSwitch: Boolean(result.intranetAutoSwitch),
+      allowSubmissions: Boolean(result.allowSubmissions),
+    }
+    if (ai) {
+      aiConfig.value = { ...ai, apiKey: '', clearApiKey: false }
+    }
     customEngines.value = (result.customSearchEngines ?? []).map(item => ({ ...item }))
     savedEnginesSnapshot.value = JSON.stringify(customEngines.value)
     takeSnapshot()
@@ -118,6 +158,70 @@ function discardChanges() {
 function chooseLogo() {
   if (saving.value || uploading.value) return
   logoInputRef.value?.click()
+}
+
+function chooseWallpaper() {
+  if (saving.value || uploadingWallpaper.value) return
+  wallpaperInputRef.value?.click()
+}
+
+async function handleWallpaperChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || uploadingWallpaper.value) return
+  if (file.size > 5 * 1024 * 1024) {
+    toast.warning('壁纸图片不能超过 5 MiB。')
+    return
+  }
+  uploadingWallpaper.value = true
+  try {
+    const url = await uploadWallpaper(file, targetTenantId.value)
+    form.value.wallpaperMode = 'custom'
+    form.value.wallpaperUrl = url
+    toast.success('壁纸已上传，请点击「保存站点设置」使其生效。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '壁纸上传失败。')
+  } finally {
+    uploadingWallpaper.value = false
+  }
+}
+
+async function saveAiSettings() {
+  if (aiSaving.value) return
+  aiSaving.value = true
+  try {
+    const saved = await updateAiConfig(
+      {
+        enabled: aiConfig.value.enabled,
+        baseUrl: aiConfig.value.baseUrl.trim(),
+        model: aiConfig.value.model.trim(),
+        apiKey: aiConfig.value.apiKey.trim() || undefined,
+        clearApiKey: aiConfig.value.clearApiKey,
+      },
+      targetTenantId.value,
+    )
+    aiConfig.value = { ...saved, apiKey: '', clearApiKey: false }
+    toast.success('AI 智能整理配置已保存。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '保存 AI 配置失败。')
+  } finally {
+    aiSaving.value = false
+  }
+}
+
+async function runAiTest() {
+  if (aiTesting.value) return
+  aiTesting.value = true
+  try {
+    const res = await testAiConfig(targetTenantId.value)
+    if (res.ok) toast.success(`${res.message || 'AI 接口连接成功'}（${res.latencyMs}ms）`)
+    else toast.error(res.message || 'AI 接口连接测试失败')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || 'AI 接口测试失败。')
+  } finally {
+    aiTesting.value = false
+  }
 }
 
 async function handleLogoChange(event: Event) {
@@ -374,6 +478,101 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             </div>
             <UiSwitch v-model="form.showBottomDock" class="min-h-10 shrink-0" active-text="显示" inactive-text="隐藏" />
           </div>
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2 sm:gap-4">
+            <div class="min-w-0">
+              <p :class="labelClass">访客「推荐好站」投稿箱</p>
+              <p :class="hintClass">开启后门户页脚显示投稿入口，访客推荐的网址将进入后台「投稿审核」待审队列。</p>
+            </div>
+            <UiSwitch v-model="form.allowSubmissions" class="min-h-10 shrink-0" active-text="开启" inactive-text="关闭" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 自定义壁纸与磨砂 -->
+      <section :class="cardClass" aria-labelledby="site-wallpaper-title">
+        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Image class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="site-wallpaper-title" class="text-[15px] font-semibold text-[var(--ui-text)]">首页壁纸与磨砂通透度</h2>
+            <p :class="hintClass">支持上传个人高清壁纸或开启每日必应图，配合磨砂模糊与暗角遮罩保持卡片清晰可读。</p>
+          </div>
+        </div>
+        <div class="grid gap-5 p-4 sm:p-6">
+          <div class="grid gap-3 sm:grid-cols-3">
+            <label
+              v-for="mode in wallpaperModes"
+              :key="mode.value"
+              :class="cn(
+                'relative flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors',
+                form.wallpaperMode === mode.value
+                  ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)]'
+                  : 'border-[var(--ui-border)] hover:border-[var(--ui-border-strong)]',
+              )"
+            >
+              <input v-model="form.wallpaperMode" type="radio" name="wallpaper-mode" :value="mode.value" class="sr-only" />
+              <span class="min-w-0">
+                <span class="block text-[13px] font-medium text-[var(--ui-text)]">{{ mode.title }}</span>
+                <span class="mt-0.5 block text-xs text-[var(--ui-text-subtle)]">{{ mode.description }}</span>
+              </span>
+            </label>
+          </div>
+
+          <div v-if="form.wallpaperMode === 'custom'" class="grid gap-2.5">
+            <label for="site-wallpaper-url" :class="labelClass">壁纸地址或上传图片（最大 5 MiB）</label>
+            <div class="flex flex-wrap gap-2">
+              <UiInput id="site-wallpaper-url" v-model="form.wallpaperUrl" class="min-w-0 flex-1 h-10 sm:h-9" placeholder="/uploads/... 或 https://..." />
+              <input ref="wallpaperInputRef" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" class="sr-only" @change="handleWallpaperChange" />
+              <UiButton type="button" variant="outline" :loading="uploadingWallpaper" @click="chooseWallpaper">
+                <ImageUp v-if="!uploadingWallpaper" class="size-4" aria-hidden="true" />上传壁纸
+              </UiButton>
+            </div>
+          </div>
+
+          <div v-if="form.wallpaperMode && form.wallpaperMode !== 'none'" class="grid gap-4 sm:grid-cols-2">
+            <div class="grid gap-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <label for="site-wallpaper-blur" :class="labelClass">背景模糊度</label>
+                <span class="tabular-nums text-[var(--ui-text-subtle)]">{{ form.wallpaperBlur ?? 0 }} px</span>
+              </div>
+              <input id="site-wallpaper-blur" v-model.number="form.wallpaperBlur" type="range" min="0" max="30" step="1" class="w-full accent-[var(--ui-accent)]" />
+            </div>
+            <div class="grid gap-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <label for="site-wallpaper-overlay" :class="labelClass">暗色遮罩浓度</label>
+                <span class="tabular-nums text-[var(--ui-text-subtle)]">{{ form.wallpaperOverlay ?? 30 }}%</span>
+              </div>
+              <input id="site-wallpaper-overlay" v-model.number="form.wallpaperOverlay" type="range" min="0" max="85" step="5" class="w-full accent-[var(--ui-accent)]" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 内外网自动探测切换 -->
+      <section :class="cardClass" aria-labelledby="site-intranet-title">
+        <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Wifi class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="site-intranet-title" class="text-[15px] font-semibold text-[var(--ui-text)]">内网 / 外网自动探测切换</h2>
+            <p :class="hintClass">打开门户时由浏览器端 400ms 轻量探测指定内网地址，连通时自动优先使用书签的备用内网链接。</p>
+          </div>
+        </div>
+        <div class="grid gap-4 p-4 sm:p-6">
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3">
+            <div class="min-w-0">
+              <p :class="labelClass">启用自动切换</p>
+              <p :class="hintClass">仍可在门户顶部随时手动覆盖切换。</p>
+            </div>
+            <UiSwitch v-model="form.intranetAutoSwitch" active-text="开启" inactive-text="关闭" />
+          </div>
+          <div class="grid gap-1.5">
+            <label for="site-intranet-probe" :class="labelClass">内网探测地址</label>
+            <UiInput
+              id="site-intranet-probe"
+              v-model="form.intranetProbeUrl"
+              class="h-10 sm:h-9"
+              placeholder="例如 http://192.168.1.2:5186/health 或局域网路由器地址"
+            />
+          </div>
         </div>
       </section>
 
@@ -470,6 +669,59 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         >
           <Save v-if="!enginesSaving" class="size-4" aria-hidden="true" />保存搜索引擎
         </UiButton>
+      </div>
+    </section>
+
+    <!-- AI 智能整理助手（可选 BYOK） -->
+    <section v-if="ready" :class="cardClass" aria-labelledby="ai-config-title">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Wand2 class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="ai-config-title" class="text-[15px] font-semibold text-[var(--ui-text)]">AI 智能整理助手（BYOK）</h2>
+            <p :class="hintClass">可选接入任意 OpenAI 兼容接口，在添加或编辑书签时一键生成简洁描述、标签并推荐归属分类；不开启时零请求。</p>
+          </div>
+        </div>
+        <UiBadge :variant="aiConfig.enabled ? 'success' : 'default'" dot>{{ aiConfig.enabled ? '已启用' : '未启用' }}</UiBadge>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6">
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2">
+          <div class="min-w-0">
+            <p :class="labelClass">启用 AI 填表</p>
+            <p :class="hintClass">配置完成后，新建/编辑链接弹窗的「AI 整理」按钮即可使用。</p>
+          </div>
+          <UiSwitch v-model="aiConfig.enabled" active-text="开启" inactive-text="关闭" />
+        </div>
+        <div class="grid gap-1.5 sm:col-span-2">
+          <label for="ai-base-url" :class="labelClass">API Base URL</label>
+          <UiInput id="ai-base-url" v-model="aiConfig.baseUrl" class="h-10 sm:h-9 font-mono text-xs" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div class="grid gap-1.5">
+          <label for="ai-model" :class="labelClass">模型名称</label>
+          <UiInput id="ai-model" v-model="aiConfig.model" class="h-10 sm:h-9 font-mono text-xs" placeholder="gpt-4o-mini / deepseek-chat" />
+        </div>
+        <div class="grid gap-1.5">
+          <div class="flex items-center justify-between">
+            <label for="ai-key" :class="labelClass">API Key</label>
+            <UiBadge v-if="aiConfig.hasApiKey" variant="success">已保存密钥</UiBadge>
+          </div>
+          <UiInput id="ai-key" v-model="aiConfig.apiKey" type="password" autocomplete="off" class="h-10 sm:h-9" :placeholder="aiConfig.hasApiKey ? '留空保持原有密钥' : 'sk-...'" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">
+        <UiButton variant="outline" size="sm" :loading="aiTesting" :disabled="!aiConfig.enabled" @click="runAiTest">
+          测试连通性
+        </UiButton>
+        <div class="flex items-center gap-2">
+          <UiButton v-if="aiConfig.hasApiKey" variant="ghost" size="sm" :disabled="aiSaving" @click="aiConfig.clearApiKey = true; saveAiSettings()">
+            清除密钥
+          </UiButton>
+          <UiButton variant="primary" size="md" class="h-10 sm:h-9" :loading="aiSaving" @click="saveAiSettings">
+            <Save v-if="!aiSaving" class="size-4" aria-hidden="true" />保存 AI 配置
+          </UiButton>
+        </div>
       </div>
     </section>
   </div>

@@ -7,6 +7,7 @@ export interface HttpRequestConfig {
   signal?: AbortSignal
   responseType?: 'json' | 'blob' | 'text'
   validateStatus?: (status: number) => boolean
+  data?: unknown
 }
 
 export interface HttpResponse<T = any> {
@@ -233,7 +234,7 @@ export function createHttpClient(options: ClientOptions) {
     get: <T = any>(url: string, config?: HttpRequestConfig) =>
       execute<T>({ ...config, method: 'GET', url }),
     delete: <T = any>(url: string, config?: HttpRequestConfig) =>
-      execute<T>({ ...config, method: 'DELETE', url }),
+      execute<T>({ ...config, method: 'DELETE', url, body: config?.data }),
     post: <T = any>(url: string, body?: unknown, config?: HttpRequestConfig) =>
       execute<T>({ ...config, method: 'POST', url, body }),
     put: <T = any>(url: string, body?: unknown, config?: HttpRequestConfig) =>

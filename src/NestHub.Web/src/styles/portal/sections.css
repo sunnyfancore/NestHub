@@ -148,6 +148,43 @@
     outline-offset: 1px;
   }
 
+  .portal-section__private {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--nh-warning, #d97706) 45%, transparent);
+    background: color-mix(in srgb, var(--nh-warning, #d97706) 14%, transparent);
+    color: var(--nh-warning, #b45309);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .portal-section__open-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--nh-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color var(--nh-dur-fast) var(--nh-ease), color var(--nh-dur-fast) var(--nh-ease), background-color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-section__open-all:hover {
+    border-color: var(--nh-accent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+  }
+
   @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
     .portal-section__more {
       opacity: 0;

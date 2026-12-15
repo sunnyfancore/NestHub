@@ -33,6 +33,9 @@ const paths = {
   qrcode: 'M3 3h6v6H3ZM15 3h6v6h-6ZM3 15h6v6H3ZM14 14h3v3h4v4M14 19v2h2M21 13v.5',
   copy: 'M8 8h13v13H8ZM15 5V3H3v12h2',
   external: 'M10 4H4v16h16v-6M14 3h7v7M21 3 10 14',
+  lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5Z',
+  unlock: 'M7 11V7a5 5 0 0 1 9.9-1M5 11h14v10H5Z',
+  activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
 }
 
 export type UiIconName = keyof typeof paths

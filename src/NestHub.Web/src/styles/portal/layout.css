@@ -20,6 +20,7 @@
 
   .portal-main {
     position: relative;
+    z-index: 1;
     isolation: isolate;
     display: flex;
     flex-direction: column;
@@ -30,6 +31,86 @@
     overflow-y: auto;
     overscroll-behavior-y: contain;
     scroll-padding-top: var(--nh-scroll-offset);
+  }
+
+  .portal-wallpaper {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .portal-wallpaper__img {
+    position: absolute;
+    inset: -24px;
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    filter: blur(var(--nh-wp-blur, 0px));
+    transform: scale(1.03);
+    transition: filter var(--nh-dur-base) var(--nh-ease), opacity var(--nh-dur-base) var(--nh-ease);
+  }
+
+  .portal-wallpaper__scrim {
+    position: absolute;
+    inset: 0;
+    background: rgb(9 13 20 / var(--nh-wp-overlay, 0.3));
+  }
+
+  .portal-page.has-wallpaper {
+    background-image: none;
+  }
+
+  .portal-page.has-wallpaper .portal-sidebar {
+    z-index: 2;
+    background: color-mix(in srgb, var(--nh-sidebar-bg, var(--nh-surface)) 82%, transparent);
+    backdrop-filter: blur(18px);
+  }
+
+  .portal-page.has-wallpaper .portal-section {
+    background: color-mix(in srgb, var(--nh-surface) 84%, transparent);
+    backdrop-filter: blur(16px);
+  }
+
+  .portal-page.has-wallpaper .portal-card {
+    background: color-mix(in srgb, var(--nh-card) 88%, transparent);
+  }
+
+  .portal-footer-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 16px;
+    padding: 0 var(--nh-content-pad) 28px;
+  }
+
+  .portal-footer-wrap .portal-footer {
+    padding: 0;
+  }
+
+  .portal-footer__submit {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid var(--nh-border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--nh-surface) 82%, transparent);
+    color: var(--nh-text-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color var(--nh-dur-fast) var(--nh-ease), color var(--nh-dur-fast) var(--nh-ease), background-color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-footer__submit:hover {
+    border-color: var(--nh-accent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
   }
 
   /*

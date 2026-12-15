@@ -11,12 +11,14 @@ import {
   FolderTree,
   HardDriveDownload,
   ImageOff,
+  Inbox,
   Link2,
   Palette,
   Server,
   Share2,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-vue-next'
 import { getAppInfo, getDashboardSummary, type AppInfo } from '@/api/app'
@@ -205,6 +207,18 @@ const quickActions: QuickAction[] = [
             <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><ImageOff class="size-3" aria-hidden="true" />待修复破图</div>
             <div class="mt-1 text-xl font-semibold tabular-nums" :class="(summary.brokenIconCount ?? 0) > 0 ? 'text-[var(--ui-warning)]' : 'text-[var(--ui-text)]'">
               {{ summary.brokenIconCount ?? 0 }}
+            </div>
+          </RouterLink>
+          <RouterLink to="/admin/submissions" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+            <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><Inbox class="size-3" aria-hidden="true" />待审投稿</div>
+            <div class="mt-1 text-xl font-semibold tabular-nums" :class="(summary.pendingSubmissionCount ?? 0) > 0 ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text)]'">
+              {{ summary.pendingSubmissionCount ?? 0 }}
+            </div>
+          </RouterLink>
+          <RouterLink to="/admin/trash" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+            <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><Trash2 class="size-3" aria-hidden="true" />回收站</div>
+            <div class="mt-1 text-xl font-semibold tabular-nums text-[var(--ui-text)]">
+              {{ summary.trashCount ?? 0 }}
             </div>
           </RouterLink>
         </div>

@@ -43,6 +43,13 @@ export interface PortalSite {
   logoMode?: string
   showBottomDock?: boolean
   customSearchEngines?: CustomSearchEngine[]
+  wallpaperMode?: 'none' | 'custom' | 'bing' | string
+  wallpaperUrl?: string | null
+  wallpaperBlur?: number
+  wallpaperOverlay?: number
+  intranetProbeUrl?: string | null
+  intranetAutoSwitch?: boolean
+  allowSubmissions?: boolean
 }
 
 export interface PortalTenant {
@@ -78,6 +85,8 @@ export interface PortalLink {
   checkStatus: number
   lastCheckedAt?: string | null
   lastVisitedAt?: string | null
+  monitorEnabled?: boolean
+  lastLatencyMs?: number | null
 }
 
 export interface PortalCategory {
@@ -87,6 +96,7 @@ export interface PortalCategory {
   description?: string | null
   icon?: string | null
   sortOrder: number
+  isPrivate?: boolean
   links: PortalLink[]
   children: PortalCategory[]
 }
@@ -96,6 +106,9 @@ export interface PortalResponse {
   tenant: PortalTenant
   isAuthenticated: boolean
   canEdit: boolean
+  hasPrivateCategories?: boolean
+  hasPrivacyPin?: boolean
+  privacyUnlocked?: boolean
   featuredLinks: PortalLink[]
   categories: PortalCategory[]
   editor?: PortalEditorData | null
@@ -117,6 +130,7 @@ export interface SavePortalCategoryRequest {
   icon?: string
   parentId?: string | null
   sortOrder: number
+  isPrivate?: boolean
 }
 
 export interface SavePortalLinkRequest {
@@ -130,6 +144,7 @@ export interface SavePortalLinkRequest {
   fontIcon?: string
   isPinned: boolean
   sortOrder: number
+  monitorEnabled?: boolean
 }
 
 export interface SaveSiteSettingsRequest {
@@ -144,6 +159,13 @@ export interface SaveSiteSettingsRequest {
   mobileThemeName?: string
   logoMode?: string
   showBottomDock?: boolean
+  wallpaperMode?: string
+  wallpaperUrl?: string | null
+  wallpaperBlur?: number
+  wallpaperOverlay?: number
+  intranetProbeUrl?: string | null
+  intranetAutoSwitch?: boolean
+  allowSubmissions?: boolean
 }
 
 export interface AdminCategoryItem {
@@ -154,6 +176,7 @@ export interface AdminCategoryItem {
   description?: string | null
   icon?: string | null
   sortOrder: number
+  isPrivate?: boolean
   linkCount: number
   updatedAt: string
 }
@@ -176,6 +199,8 @@ export interface AdminLinkItem {
   /** 健康状态：0 未检 / 1 正常 / 2 跳转 / 3 失效 / 4 内网或超时 */
   checkStatus?: number
   lastCheckedAt?: string | null
+  monitorEnabled?: boolean
+  lastLatencyMs?: number | null
 }
 
 export interface LinkMetaResult {
@@ -433,6 +458,8 @@ export interface DashboardSummary {
   brokenLinkCount?: number
   intranetLinkCount?: number
   brokenIconCount?: number
+  pendingSubmissionCount?: number
+  trashCount?: number
   topLinks?: DashboardTopLink[]
   security?: {
     twoFactorEnabled: boolean
@@ -454,4 +481,106 @@ export interface DashboardSummary {
     iconCacheFiles: number
     iconCacheBytes: number
   } | null
+}
+
+// ── v2.0 Upgrades: Trash, Privacy, AI, Notifications, Submissions, Live Monitor ──
+
+export interface TrashCategoryItem {
+  id: string
+  name: string
+  parentId?: string | null
+  icon?: string | null
+  deletedAt: string
+  expiresAt: string
+  linkCount: number
+}
+
+export interface TrashLinkItem {
+  id: string
+  categoryId?: string | null
+  categoryName: string
+  title: string
+  url: string
+  iconUrl?: string | null
+  deletedAt: string
+  expiresAt: string
+}
+
+export interface TrashResponse {
+  retentionDays: number
+  categories: TrashCategoryItem[]
+  links: TrashLinkItem[]
+}
+
+export interface BingWallpaper {
+  url: string
+  title: string
+  copyright: string
+}
+
+export interface AiConfig {
+  enabled: boolean
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+}
+
+export interface SaveAiConfigRequest {
+  enabled: boolean
+  baseUrl: string
+  apiKey?: string
+  clearApiKey?: boolean
+  model: string
+}
+
+export interface AiSuggestion {
+  description: string
+  tags: string
+  suggestedCategoryId?: string
+  suggestedCategoryName?: string
+}
+
+export type NotificationWebhookType = 'generic' | 'bark' | 'feishu' | 'wecom' | 'telegram'
+
+export interface NotificationConfig {
+  enabled: boolean
+  webhookType: NotificationWebhookType
+  hasWebhookUrl: boolean
+  webhookUrlMasked: string
+  telegramChatId: string
+  notifyEmail: string
+  onDeadLink: boolean
+  onBackupFail: boolean
+  onNewLogin: boolean
+}
+
+export interface SaveNotificationConfigRequest {
+  enabled: boolean
+  webhookType: NotificationWebhookType
+  webhookUrl?: string
+  clearWebhookUrl?: boolean
+  telegramChatId?: string
+  notifyEmail?: string
+  onDeadLink: boolean
+  onBackupFail: boolean
+  onNewLogin: boolean
+}
+
+export interface LinkSubmissionItem {
+  id: string
+  title: string
+  url: string
+  description?: string | null
+  suggestedCategory?: string | null
+  submitterName?: string | null
+  status: 'pending' | 'approved' | 'rejected'
+  reviewedAt?: string | null
+  createdAt: string
+}
+
+export interface LinkProbeResult {
+  id: string
+  checkStatus: number
+  latencyMs: number | null
+  checkedAt: string
 }

@@ -4,20 +4,27 @@ import type {
   AdminCategoryItem,
   AdminLinkItem,
   AdminThemeOption,
+  AiConfig,
+  AiSuggestion,
   BackupConfig,
   BackupRunResult,
   BrokenIconItem,
   DuplicateGroup,
   LinkBatchRequest,
   LinkHealthCheckResult,
+  LinkSubmissionItem,
+  NotificationConfig,
   RefreshIconsResult,
   RestoreMode,
   RestorePreview,
   RestoreResult,
   RestoreShareStrategy,
+  SaveAiConfigRequest,
   SaveBackupConfigRequest,
+  SaveNotificationConfigRequest,
   SecurityAuditLog,
   ServerBackupFileItem,
+  TrashResponse,
 } from '@/types/models'
 
 function tenantParams(targetTenantId?: string) {
@@ -219,4 +226,128 @@ export async function runBackupNow(): Promise<BackupRunResult> {
 export async function getSecurityAuditLogs(limit = 50): Promise<SecurityAuditLog[]> {
   const { data } = await http.get<SecurityAuditLog[]>('/security/audit-logs', { params: { limit } })
   return data
+}
+
+// ── Trash / Soft-Delete ──
+
+export async function getTrash(targetTenantId?: string): Promise<TrashResponse> {
+  const { data } = await http.get<TrashResponse>('/admin/trash', { params: tenantParams(targetTenantId) })
+  return data
+}
+
+export async function restoreTrash(
+  payload: { categoryIds?: string[]; linkIds?: string[] },
+  targetTenantId?: string,
+): Promise<{ categoriesRestored: number; linksRestored: number }> {
+  const { data } = await http.post<{ categoriesRestored: number; linksRestored: number }>(
+    '/admin/trash/restore',
+    payload,
+    { params: tenantParams(targetTenantId) },
+  )
+  return data
+}
+
+export async function purgeTrash(
+  payload: { categoryIds?: string[]; linkIds?: string[]; purgeAll?: boolean },
+  targetTenantId?: string,
+): Promise<{ categoriesPurged: number; linksPurged: number }> {
+  const { data } = await http.delete<{ categoriesPurged: number; linksPurged: number }>(
+    '/admin/trash',
+    { data: payload, params: tenantParams(targetTenantId) },
+  )
+  return data
+}
+
+// ── Privacy PIN ──
+
+export async function getPrivacyPinStatus(): Promise<{ configured: boolean }> {
+  const { data } = await http.get<{ configured: boolean }>('/auth/privacy-pin')
+  return data
+}
+
+export async function updatePrivacyPin(payload: { currentPassword: string; pin: string }): Promise<{ configured: boolean }> {
+  const { data } = await http.put<{ configured: boolean }>('/auth/privacy-pin', payload)
+  return data
+}
+
+// ── AI Smart Organizer (BYOK) ──
+
+export async function getAiConfig(targetTenantId?: string): Promise<AiConfig> {
+  const { data } = await http.get<AiConfig>('/admin/ai/config', { params: tenantParams(targetTenantId) })
+  return data
+}
+
+export async function updateAiConfig(payload: SaveAiConfigRequest, targetTenantId?: string): Promise<AiConfig> {
+  const { data } = await http.put<AiConfig>('/admin/ai/config', payload, { params: tenantParams(targetTenantId) })
+  return data
+}
+
+export async function testAiConfig(targetTenantId?: string): Promise<{ ok: boolean; message: string; latencyMs: number }> {
+  const { data } = await http.post<{ ok: boolean; message: string; latencyMs: number }>(
+    '/admin/ai/test',
+    {},
+    { params: tenantParams(targetTenantId), timeout: 30000 },
+  )
+  return data
+}
+
+export async function suggestLinkWithAi(
+  payload: { url: string; title?: string; description?: string },
+  targetTenantId?: string,
+): Promise<AiSuggestion> {
+  const { data } = await http.post<AiSuggestion>('/admin/ai/suggest', payload, {
+    params: tenantParams(targetTenantId),
+    timeout: 30000,
+  })
+  return data
+}
+
+// ── Alert Notifications (SuperAdmin) ──
+
+export async function getNotificationConfig(): Promise<NotificationConfig> {
+  const { data } = await http.get<NotificationConfig>('/admin/notifications/config')
+  return data
+}
+
+export async function updateNotificationConfig(payload: SaveNotificationConfigRequest): Promise<NotificationConfig> {
+  const { data } = await http.put<NotificationConfig>('/admin/notifications/config', payload)
+  return data
+}
+
+export async function testNotificationConfig(): Promise<{ ok: boolean; message: string }> {
+  const { data } = await http.post<{ ok: boolean; message: string }>('/admin/notifications/test', {}, { timeout: 25000 })
+  return data
+}
+
+// ── Visitor Link Submissions ──
+
+export async function getSubmissions(
+  status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending',
+  targetTenantId?: string,
+): Promise<LinkSubmissionItem[]> {
+  const { data } = await http.get<LinkSubmissionItem[]>('/admin/submissions', {
+    params: { ...tenantParams(targetTenantId), status },
+  })
+  return data
+}
+
+export async function approveSubmission(
+  id: string,
+  payload: { categoryId: string; title?: string; url?: string; description?: string; tags?: string },
+  targetTenantId?: string,
+): Promise<{ message?: string }> {
+  const { data } = await http.post<{ message?: string }>(
+    `/admin/submissions/${encodeURIComponent(id)}/approve`,
+    payload,
+    { params: tenantParams(targetTenantId) },
+  )
+  return data
+}
+
+export async function rejectSubmission(id: string, targetTenantId?: string): Promise<void> {
+  await http.post(`/admin/submissions/${encodeURIComponent(id)}/reject`, {}, { params: tenantParams(targetTenantId) })
+}
+
+export async function deleteSubmission(id: string, targetTenantId?: string): Promise<void> {
+  await http.delete(`/admin/submissions/${encodeURIComponent(id)}`, { params: tenantParams(targetTenantId) })
 }

@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useRouter } from 'vue-router'
 import { createCategory, deleteCategory, sortCategories, updateCategory } from '@/api/categories'
 import { createLink, deleteLink, sortLinks, updateLink } from '@/api/links'
-import { clickPortalLink, searchPortal } from '@/api/portal'
+import { clickPortalLink, getBingWallpaper, getPortal, probePortalLinks, searchPortal } from '@/api/portal'
 import { updateSearchEngine } from '@/api/site'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
 import UiIcon from '@/components/icons/UiIcon.vue'
@@ -41,6 +41,8 @@ const LoginDialog = defineAsyncComponent(() => import('@/components/portal/Login
 const PortalCategoryDialog = defineAsyncComponent(() => import('@/components/portal/PortalCategoryDialog.vue'))
 const PortalLinkDialog = defineAsyncComponent(() => import('@/components/portal/PortalLinkDialog.vue'))
 const PortalQrDialog = defineAsyncComponent(() => import('@/components/portal/PortalQrDialog.vue'))
+const PrivacyUnlockDialog = defineAsyncComponent(() => import('@/components/portal/PrivacyUnlockDialog.vue'))
+const PublicSubmitDialog = defineAsyncComponent(() => import('@/components/portal/PublicSubmitDialog.vue'))
 
 type SearchEngineOption = { label: string; value: string; urlTemplate: string }
 
@@ -174,6 +176,15 @@ const categoryDialogVisible = ref(false)
 const linkDialogVisible = ref(false)
 const loginDialogVisible = ref(false)
 const qrDialogVisible = ref(false)
+const privacyDialogVisible = ref(false)
+const submitDialogVisible = ref(false)
+/** 隐私分类解锁令牌：仅驻留内存，绝不写入 localStorage 或缓存。 */
+const privacyToken = ref('')
+const bingWallpaperUrl = ref('')
+const probingLinks = ref(false)
+let bingWallpaperPromise: Promise<void> | null = null
+let probedIntranetKey = ''
+let privacyReloadSeq = 0
 
 const editingCategory = ref<PortalCategory | null>(null)
 const editingLink = ref<PortalLink | null>(null)
@@ -299,6 +310,10 @@ const {
 watch(
   [() => authStore.sessionVersion, isPublicView],
   () => {
+    privacyToken.value = ''
+    privacyDialogVisible.value = false
+    submitDialogVisible.value = false
+    probedIntranetKey = ''
     closeAllPopovers()
     mobileSidebarOpen.value = false
     qrDialogVisible.value = false
@@ -404,6 +419,205 @@ const categoryParents = computed(() =>
 const categoryOptions = computed(() => portal.value?.editor?.categoryOptions || [])
 
 const footerHtml = computed(() => sanitizeHtml(portal.value?.site.footerText || ''))
+
+const wallpaperMode = computed(() => portal.value?.site.wallpaperMode || 'none')
+const wallpaperSrc = computed(() => {
+  if (wallpaperMode.value === 'bing') return bingWallpaperUrl.value ? (safeIconSource(bingWallpaperUrl.value) || '') : ''
+  if (wallpaperMode.value === 'custom') {
+    const raw = portal.value?.site.wallpaperUrl
+    return raw ? (safeIconSource(raw) || '') : ''
+  }
+  return ''
+})
+const wallpaperStyle = computed(() => {
+  if (!wallpaperSrc.value) return {}
+  const blur = Math.max(0, Math.min(30, Number(portal.value?.site.wallpaperBlur ?? 0)))
+  const overlay = Math.max(0, Math.min(85, Number(portal.value?.site.wallpaperOverlay ?? 30))) / 100
+  return {
+    '--nh-wp-blur': `${blur}px`,
+    '--nh-wp-overlay': String(overlay),
+  } as Record<string, string>
+})
+
+watch(
+  wallpaperMode,
+  (mode) => {
+    if (mode !== 'bing' || bingWallpaperUrl.value || bingWallpaperPromise) return
+    bingWallpaperPromise = getBingWallpaper()
+      .then((res) => {
+        if (res?.url) bingWallpaperUrl.value = res.url
+      })
+      .catch(() => {})
+      .finally(() => {
+        bingWallpaperPromise = null
+      })
+  },
+  { immediate: true },
+)
+
+// 内外网自动探测切换：仅在站点开启且当前处于 auto 模式时单次 400ms 轻量探测。
+watch(
+  () => [portal.value?.tenant.id, portal.value?.site.intranetAutoSwitch, portal.value?.site.intranetProbeUrl] as const,
+  ([tenantId, enabled, probeUrl]) => {
+    if (!tenantId || !enabled || !probeUrl || network.mode.value !== 'auto') return
+    const key = `${tenantId}|${probeUrl}`
+    if (probedIntranetKey === key) return
+    let parsed: URL
+    try {
+      parsed = new URL(probeUrl)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return
+    } catch {
+      return
+    }
+    if (window.location.protocol === 'https:' && parsed.protocol === 'http:') return
+    probedIntranetKey = key
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 400)
+    void fetch(parsed.href, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: controller.signal })
+      .then(() => {
+        if (!portalDisposed && network.mode.value === 'auto') {
+          network.setMode('standby')
+          void notifyInfo('已探测到内网环境，自动切换至备用内网链')
+        }
+      })
+      .catch(() => {
+        // 探测超时或不可达：保持默认自动模式（走主链）。
+      })
+      .finally(() => {
+        window.clearTimeout(timer)
+      })
+  },
+  { immediate: true },
+)
+
+const monitoredLinkIds = computed(() =>
+  linkEntries.value.filter(({ link }) => Boolean(link.monitorEnabled)).map(({ link }) => link.id),
+)
+
+function latencyBadgeMeta(link: PortalLink): { status: 'ok' | 'redirect' | 'broken' | 'timeout' | 'idle'; text: string; title: string } | null {
+  if (!link.monitorEnabled) return null
+  if (link.checkStatus === 1) {
+    const ms = typeof link.lastLatencyMs === 'number' && link.lastLatencyMs > 0 ? `${link.lastLatencyMs}ms` : '在线'
+    return { status: 'ok', text: ms, title: `在线 · 延迟 ${ms}` }
+  }
+  if (link.checkStatus === 2) {
+    const ms = typeof link.lastLatencyMs === 'number' && link.lastLatencyMs > 0 ? `${link.lastLatencyMs}ms` : '跳转'
+    return { status: 'redirect', text: ms, title: `重定向可达 · ${ms}` }
+  }
+  if (link.checkStatus === 3) {
+    return { status: 'broken', text: '离线', title: '最近探测不可达' }
+  }
+  if (link.checkStatus === 4) {
+    return { status: 'timeout', text: '超时', title: '内网或响应超时' }
+  }
+  return { status: 'idle', text: '监控', title: '已开启实时延迟监控，点击顶栏测速更新' }
+}
+
+async function probeMonitoredLinks() {
+  const ids = monitoredLinkIds.value
+  if (!ids.length || probingLinks.value) return
+  probingLinks.value = true
+  try {
+    let okCount = 0
+    for (let i = 0; i < ids.length; i += 20) {
+      const chunk = ids.slice(i, i + 20)
+      const results = await probePortalLinks(chunk, isPublicView.value, privacyToken.value || undefined)
+      if (portalDisposed) return
+      for (const item of results) {
+        updateLocalLink(item.id, (target) => {
+          target.checkStatus = item.checkStatus
+          target.lastLatencyMs = item.latencyMs ?? null
+          if (item.checkedAt) target.lastCheckedAt = item.checkedAt
+        })
+        if (item.checkStatus === 1 || item.checkStatus === 2) okCount++
+      }
+    }
+    void notifySuccess(`测速完成：${okCount}/${ids.length} 个监控站点可达`)
+  } catch (error: any) {
+    void notifyError(error?.response?.data?.message || '站点测速失败，请稍后重试。')
+  } finally {
+    probingLinks.value = false
+  }
+}
+
+/** 统一重新加载门户：隐私模式解锁期间绕过 localStorage 缓存直接向服务端拉取。 */
+async function reloadPortalData(force = true): Promise<boolean> {
+  const token = privacyToken.value
+  if (!token) {
+    return loadPortal(force)
+  }
+  const seq = ++privacyReloadSeq
+  const view = isPublicView.value
+  const session = authStore.sessionVersion
+  try {
+    const data = await getPortal(view, token)
+    if (portalDisposed || seq !== privacyReloadSeq || view !== isPublicView.value || session !== authStore.sessionVersion) {
+      return false
+    }
+    if (!data.privacyUnlocked) {
+      privacyToken.value = ''
+    }
+    portal.value = data
+    initSearchEngine(data)
+    initExpandedMenu(data)
+    if (portalHasConfiguredFaIcons(data)) {
+      void ensureFontAwesome().catch(() => {})
+    }
+    void nextTick(() => {
+      if (portalDisposed) return
+      setupSectionObserver()
+      scheduleSortables()
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function handlePrivacyUnlocked(token: string) {
+  privacyToken.value = token
+  const ok = await reloadPortalData(true)
+  if (ok && portal.value?.privacyUnlocked) {
+    void notifySuccess('私密分类已解锁，按 Ctrl+Shift+P 可随时一键隐藏。')
+  } else {
+    privacyToken.value = ''
+    void notifyError('私密分类解锁未能加载，请重新验证。')
+  }
+}
+
+async function lockPrivateCategories() {
+  if (!privacyToken.value) return
+  privacyToken.value = ''
+  await loadPortal(true)
+  void notifyInfo('私密分类已隐藏')
+}
+
+function togglePrivacyLock() {
+  if (privacyToken.value) {
+    void lockPrivateCategories()
+  } else {
+    privacyDialogVisible.value = true
+  }
+}
+
+async function openCategoryGroup(category: PortalCategory) {
+  const links = categoryDisplayLinks(category).filter((item) => /^https?:\/\//i.test(item.url))
+  if (!links.length) return
+  if (links.length > 8) {
+    const confirmed = await confirmDanger(
+      `确认一次在新标签页打开「${category.name}」下的 ${links.length} 个链接吗？如浏览器拦截弹窗请允许本站点弹出窗口。`,
+      '打开本组链接',
+      '全部打开',
+    )
+    if (!confirmed) return
+  }
+  for (const link of links) {
+    const href = channelOf(link) === 'standby' && link.standbyUrl && /^https?:\/\//i.test(link.standbyUrl)
+      ? link.standbyUrl
+      : link.url
+    window.open(href, '_blank', 'noopener,noreferrer')
+  }
+}
 
 const categories = computed(() => portal.value?.categories ?? [])
 
@@ -685,6 +899,7 @@ function openAdmin() {
 async function logout() {
   const confirmed = await confirmDanger('确认退出登录吗？', '退出确认', '退出')
   if (!confirmed) return
+  privacyToken.value = ''
   authStore.clear()
   isPublicView.value = false
   await loadPortal(true)
@@ -749,7 +964,7 @@ async function onSearchInput(event?: Event) {
   searchDebounceTimer = setTimeout(async () => {
     searchDebounceTimer = null
     try {
-      const results = await searchPortal(keyword, publicView)
+      const results = await searchPortal(keyword, publicView, privacyToken.value || undefined)
       if (portalDisposed || requestId !== searchRequestId) return
       searchSuggestions.value = results.slice(0, 8)
       searchSuggestionsVisible.value = searchSuggestions.value.length > 0
@@ -941,6 +1156,34 @@ const paletteCommands = computed<PaletteCommand[]>(() => {
     })
   }
   commands.push({ id: 'refresh', label: '强制刷新数据', icon: 'refresh', keywords: 'reload refresh 刷新', quick: true, run: () => void refreshPortal() })
+  if (portal.value?.hasPrivateCategories || privacyToken.value) {
+    commands.push({
+      id: 'privacy-lock',
+      label: privacyToken.value ? '隐藏私密分类（老板键）' : '解锁私密分类',
+      hint: 'Ctrl+Shift+P',
+      icon: privacyToken.value ? 'unlock' : 'lock',
+      keywords: 'privacy secret lock unlock boss 私密 隐私 解锁 隐藏 老板键',
+      run: togglePrivacyLock,
+    })
+  }
+  if (portal.value?.canEdit && monitoredLinkIds.value.length > 0) {
+    commands.push({
+      id: 'probe-links',
+      label: '测速监控站点',
+      icon: 'activity',
+      keywords: 'probe ping latency status 测速 延迟 状态 监控',
+      run: () => void probeMonitoredLinks(),
+    })
+  }
+  if (portal.value?.site.allowSubmissions) {
+    commands.push({
+      id: 'submit-link',
+      label: '推荐好站（访客投稿）',
+      icon: 'plus',
+      keywords: 'submit recommend 推荐 投稿 好站',
+      run: () => { submitDialogVisible.value = true },
+    })
+  }
   if (portal.value?.canEdit) {
     commands.push(
       { id: 'new-link', label: '新建链接', icon: 'plus', keywords: 'add link 添加 书签', quick: true, run: () => openCreateLink() },
@@ -1037,7 +1280,7 @@ async function submitCategory(payload: SavePortalCategoryRequest) {
     }
     categoryDialogVisible.value = false
     notifyPortalDataChanged()
-    await loadPortal(true)
+    await reloadPortalData(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '分类保存失败。')
   } finally {
@@ -1046,13 +1289,13 @@ async function submitCategory(payload: SavePortalCategoryRequest) {
 }
 
 async function removeCategory(category: PortalCategory) {
-  const confirmed = await confirmDanger(`确认删除分类「${category.name}」吗？`, '删除分类', '删除')
+  const confirmed = await confirmDanger(`确认将分类「${category.name}」移入回收站吗？30 天内可在后台回收站恢复。`, '移入回收站', '移入回收站')
   if (!confirmed) return
   try {
     await deleteCategory(category.id, getTargetTenantId())
-    void notifySuccess('分类已删除。')
+    void notifySuccess('分类已移入回收站。')
     notifyPortalDataChanged()
-    await loadPortal(true)
+    await reloadPortalData(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '分类删除失败。')
   }
@@ -1084,7 +1327,7 @@ async function submitLink(payload: SavePortalLinkRequest) {
     }
     linkDialogVisible.value = false
     notifyPortalDataChanged()
-    await loadPortal(true)
+    await reloadPortalData(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '链接保存失败。')
   } finally {
@@ -1093,13 +1336,13 @@ async function submitLink(payload: SavePortalLinkRequest) {
 }
 
 async function removeLink(link: PortalLink) {
-  const confirmed = await confirmDanger(`确认删除链接「${link.title}」吗？`, '删除链接', '删除')
+  const confirmed = await confirmDanger(`确认将链接「${link.title}」移入回收站吗？30 天内可在后台回收站恢复。`, '移入回收站', '移入回收站')
   if (!confirmed) return
   try {
     await deleteLink(link.id, getTargetTenantId())
-    void notifySuccess('链接已删除。')
+    void notifySuccess('链接已移入回收站。')
     notifyPortalDataChanged()
-    await loadPortal(true)
+    await reloadPortalData(true)
   } catch (error: any) {
     void notifyError(error?.response?.data?.message || '链接删除失败。')
   }
@@ -1285,7 +1528,7 @@ async function refreshPortal() {
   if (refreshing.value) return
   refreshing.value = true
   try {
-    const refreshed = await loadPortal(true)
+    const refreshed = await reloadPortalData(true)
     if (refreshed) {
       void notifySuccess('已强制刷新最新数据')
     } else if (portal.value) {
@@ -1446,12 +1689,12 @@ function sortHandler(message: string, kind: 'category' | 'link' = 'category') {
       const submit = kind === 'link' ? sortLinks : sortCategories
       await submit(ids, getTargetTenantId())
       if (!current()) return
-      const refreshed = await loadPortal(true)
+      const refreshed = await reloadPortalData(true)
       if (!refreshed && current()) void notifyError('排序已保存，刷新失败，请稍后重试')
     } catch (error: any) {
       if (!current()) return
       void notifyError(error?.response?.data?.message || message)
-      await loadPortal(true)
+      await reloadPortalData(true)
     } finally {
       saving.value = false
     }
@@ -1647,6 +1890,15 @@ function handlePortalKeydown(event: KeyboardEvent) {
   )
   if (hasDialog) return
 
+  // Ctrl/Cmd + Shift + P 隐私分类老板键：已解锁时秒锁隐藏，未解锁时弹出解锁框。
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p') {
+    if (privacyToken.value || portal.value?.hasPrivateCategories) {
+      event.preventDefault()
+      togglePrivacyLock()
+    }
+    return
+  }
+
   // Ctrl/Cmd + K 唤起命令面板；`/` 仍聚焦主搜索框。
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
     event.preventDefault()
@@ -1748,9 +2000,13 @@ onBeforeUnmount(() => {
       'theme-' + activeTheme,
       'navigation-' + navigationLayout,
       navigationLayout === 'workspace' ? 'view-' + workspaceViewMode : '',
-      { 'motion-paused': motionPaused, 'is-editable': Boolean(portal?.canEdit) },
+      { 'motion-paused': motionPaused, 'is-editable': Boolean(portal?.canEdit), 'has-wallpaper': Boolean(wallpaperSrc) },
     ]"
   >
+    <div v-if="wallpaperSrc" class="portal-wallpaper" :style="wallpaperStyle" aria-hidden="true">
+      <div class="portal-wallpaper__img" :style="{ backgroundImage: `url(${JSON.stringify(wallpaperSrc)})` }"></div>
+      <div class="portal-wallpaper__scrim"></div>
+    </div>
     <div v-if="decorReady && themeDef.decor === 'particles'" class="theme-particles" aria-hidden="true">
       <span
         v-for="particle in 12"
@@ -2216,6 +2472,31 @@ onBeforeUnmount(() => {
           </button>
 
           <button
+            v-if="portal?.hasPrivateCategories || privacyToken"
+            type="button"
+            class="portal-tool-btn"
+            :class="{ 'is-active-lock': Boolean(privacyToken) }"
+            :title="privacyToken ? '隐藏私密分类（老板键 Ctrl+Shift+P）' : '解锁私密分类（Ctrl+Shift+P）'"
+            :aria-label="privacyToken ? '隐藏私密分类' : '解锁私密分类'"
+            @click="togglePrivacyLock"
+          >
+            <UiIcon :name="privacyToken ? 'unlock' : 'lock'" :size="15" />
+          </button>
+
+          <button
+            v-if="portal?.canEdit && monitoredLinkIds.length > 0"
+            type="button"
+            class="portal-tool-btn"
+            :class="{ 'is-refreshing': probingLinks }"
+            :disabled="probingLinks"
+            :title="`测速 ${monitoredLinkIds.length} 个监控站点`"
+            aria-label="测速监控站点"
+            @click="probeMonitoredLinks"
+          >
+            <UiIcon name="activity" :size="15" />
+          </button>
+
+          <button
             type="button"
             class="portal-tool-btn portal-tool-btn--refresh"
             :class="{ 'is-refreshing': refreshing }"
@@ -2593,6 +2874,7 @@ onBeforeUnmount(() => {
                   icon-class="portal-section__icon"
                 />
                 <h2>{{ category.name }}</h2>
+                <span v-if="category.isPrivate" class="portal-section__private" title="私密分类，按 Ctrl+Shift+P 快速隐藏">私密</span>
                 <span class="portal-section__count">{{ categoryDisplayLinks(category).length }}</span>
               </div>
 
@@ -2627,6 +2909,16 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div class="portal-section__tools">
+                <button
+                  v-if="categoryDisplayLinks(category).length > 1"
+                  type="button"
+                  class="portal-section__open-all"
+                  :title="`在新标签页打开本组全部 ${categoryDisplayLinks(category).length} 个链接`"
+                  @click.stop="openCategoryGroup(category)"
+                >
+                  <UiIcon name="external" :size="12" />
+                  <span>打开本组</span>
+                </button>
                 <button
                   type="button"
                   class="portal-section__sort"
@@ -2687,6 +2979,13 @@ onBeforeUnmount(() => {
                     <p :title="cardSubtitle(link)">{{ cardSubtitle(link) }}</p>
                   </div>
 
+                  <span
+                    v-if="latencyBadgeMeta(link)"
+                    class="portal-card__latency"
+                    :data-status="latencyBadgeMeta(link)!.status"
+                    :title="latencyBadgeMeta(link)!.title"
+                  >{{ latencyBadgeMeta(link)!.text }}</span>
+
                   <span v-if="link.isPinned" class="portal-card__pin" title="置顶" aria-hidden="true"></span>
                   <span
                     v-if="link.checkStatus === 3"
@@ -2714,11 +3013,25 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <footer
-        v-if="footerHtml && portal?.categories.length"
-        class="portal-footer"
-        v-html="footerHtml"
-      ></footer>
+      <div
+        v-if="(footerHtml && portal?.categories.length) || portal?.site.allowSubmissions"
+        class="portal-footer-wrap"
+      >
+        <footer
+          v-if="footerHtml && portal?.categories.length"
+          class="portal-footer"
+          v-html="footerHtml"
+        ></footer>
+        <button
+          v-if="portal?.site.allowSubmissions"
+          type="button"
+          class="portal-footer__submit"
+          @click="submitDialogVisible = true"
+        >
+          <UiIcon name="plus" :size="12" />
+          <span>推荐好站</span>
+        </button>
+      </div>
 
       <button
         type="button"
@@ -2957,6 +3270,19 @@ onBeforeUnmount(() => {
       v-if="loginDialogVisible"
       v-model="loginDialogVisible"
       @success="handleLoginSuccess"
+    />
+
+    <PrivacyUnlockDialog
+      v-if="privacyDialogVisible"
+      v-model="privacyDialogVisible"
+      :has-privacy-pin="portal?.hasPrivacyPin"
+      @unlocked="handlePrivacyUnlocked"
+    />
+
+    <PublicSubmitDialog
+      v-if="submitDialogVisible"
+      v-model="submitDialogVisible"
+      :public-view="isPublicView"
     />
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Check, ClipboardPaste, ImageUp, Sparkles, X } from 'lucide-vue-next'
+import { Check, ClipboardPaste, ImageUp, Sparkles, Wand2, X } from 'lucide-vue-next'
+import { suggestLinkWithAi } from '@/api/admin'
 import { fetchLinkMeta, uploadLinkIcon } from '@/api/links'
 import { UiButton, UiDialog, UiInput, UiSelect, UiSwitch, UiTextarea } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
@@ -35,12 +36,14 @@ const form = ref<SavePortalLinkRequest>({
   fontIcon: '',
   isPinned: false,
   sortOrder: 100,
+  monitorEnabled: false,
 })
 
 const errors = ref({ categoryId: '', title: '', url: '', standbyUrl: '' })
 
 const MAX_ICON_BYTES = 512 * 1024
 const fetchingMeta = ref(false)
+const suggestingAi = ref(false)
 const iconCandidates = ref<string[]>([])
 const brokenCandidates = ref(new Set<string>())
 const uploadingIcon = ref(false)
@@ -89,6 +92,7 @@ watch(
           fontIcon: props.link.fontIcon || '',
           isPinned: props.link.isPinned,
           sortOrder: props.link.sortOrder,
+          monitorEnabled: Boolean(props.link.monitorEnabled),
         }
       : {
           categoryId: props.defaultCategoryId || '',
@@ -101,6 +105,7 @@ watch(
           fontIcon: '',
           isPinned: false,
           sortOrder: 100,
+          monitorEnabled: false,
         }
   },
   { immediate: true },
@@ -112,6 +117,35 @@ function isValidUrl(value: string): boolean {
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'
   } catch {
     return false
+  }
+}
+
+async function autoSuggestAi() {
+  const url = form.value.url.trim()
+  if (!isValidUrl(url)) {
+    errors.value.url = '请先输入有效的 URL（需包含 http:// 或 https://）。'
+    return
+  }
+  const requestId = ++metaRequestId
+  suggestingAi.value = true
+  try {
+    const res = await suggestLinkWithAi(
+      { url, title: form.value.title.trim() || undefined, description: form.value.description?.trim() || undefined },
+      props.targetTenantId,
+    )
+    if (requestId !== metaRequestId || !props.modelValue) return
+    if (res.description?.trim()) form.value.description = res.description.trim().slice(0, 500)
+    if (res.tags?.trim()) form.value.tags = res.tags.trim().slice(0, 255)
+    if (res.suggestedCategoryId && props.categoryOptions.some(o => o.id === res.suggestedCategoryId)) {
+      form.value.categoryId = res.suggestedCategoryId
+      errors.value.categoryId = ''
+    }
+    toast.success(`AI 已生成描述与标签${res.suggestedCategoryName ? `，推荐分类「${res.suggestedCategoryName}」` : ''}。`)
+  } catch (error: any) {
+    if (requestId !== metaRequestId || !props.modelValue) return
+    toast.error(error?.response?.data?.message || error?.message || 'AI 整理失败，请先在「站点设置」启用并配置 AI 接口。')
+  } finally {
+    if (requestId === metaRequestId) suggestingAi.value = false
   }
 }
 
@@ -320,7 +354,17 @@ function handleSubmit() {
               title="抓取网页标题、简介与候选图标"
               @click="autoFetchMeta"
             >
-              <Sparkles v-if="!fetchingMeta" class="size-4" />自动抓取
+              <Sparkles v-if="!fetchingMeta" class="size-4" />抓取
+            </UiButton>
+            <UiButton
+              class="shrink-0 px-2.5"
+              variant="outline"
+              :loading="suggestingAi"
+              :disabled="submitting || !form.url.trim()"
+              title="使用已配置的 AI 接口自动生成描述、标签并推荐分类"
+              @click="autoSuggestAi"
+            >
+              <Wand2 v-if="!suggestingAi" class="size-4" />AI 整理
             </UiButton>
           </div>
           <p v-if="errors.url" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.url }}</p>
@@ -455,6 +499,14 @@ function handleSubmit() {
             <UiSwitch v-model="form.isPinned" :disabled="submitting" active-text="已置顶" inactive-text="默认" />
           </div>
         </div>
+      </div>
+
+      <div class="flex items-center justify-between rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)]/60 px-3 py-2">
+        <div>
+          <div class="text-[13px] font-medium text-[var(--ui-text)]">卡片实时状态与延迟灯</div>
+          <p class="m-0 text-xs text-[var(--ui-text-muted)]">开启后在门户卡片角标展示最近响应延迟与在线状态（适合自建服务 / Homelab）。</p>
+        </div>
+        <UiSwitch v-model="form.monitorEnabled" :disabled="submitting" />
       </div>
     </form>
 

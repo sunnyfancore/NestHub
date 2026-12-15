@@ -36,3 +36,14 @@ export async function uploadLogo(file: File, targetTenantId?: string): Promise<s
   })
   return data.logoUrl
 }
+
+export async function uploadWallpaper(file: File, targetTenantId?: string): Promise<string> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const params = targetTenantId ? { targetTenantId } : {}
+  const { data } = await http.post<{ url: string }>('/site/upload-wallpaper', formData, {
+    params,
+    timeout: 60000,
+  })
+  return data.url
+}

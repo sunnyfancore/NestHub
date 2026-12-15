@@ -229,7 +229,7 @@ async function applyBatch(action: LinkBatchAction, extra: { categoryId?: string;
 
 async function batchDelete() {
   const confirmed = await confirmDialog({
-    title: '批量删除链接', message: `确认删除选中的 ${selectedCount.value} 条链接吗？此操作不可撤销。`, confirmText: '删除', variant: 'danger',
+    title: '批量移入回收站', message: `确认将选中的 ${selectedCount.value} 条链接移入回收站吗？30 天内可在回收站恢复。`, confirmText: '移入回收站', variant: 'danger',
   })
   if (confirmed) await applyBatch('delete')
 }
@@ -445,6 +445,8 @@ function openEdit(item: AdminLinkItem) {
     checkStatus: item.checkStatus ?? 0,
     lastCheckedAt: item.lastCheckedAt ?? null,
     lastVisitedAt: null,
+    monitorEnabled: Boolean(item.monitorEnabled),
+    lastLatencyMs: item.lastLatencyMs ?? null,
   }
   dialogVisible.value = true
 }
@@ -475,13 +477,13 @@ async function submit(payload: SavePortalLinkRequest) {
 async function remove(item: AdminLinkItem) {
   const tenantId = targetTenantId.value
   const confirmed = await confirmDialog({
-    title: '删除链接', message: `确认删除链接「${item.title}」吗？`, confirmText: '删除', variant: 'danger',
+    title: '移入回收站', message: `确认将链接「${item.title}」移入回收站吗？30 天内可在回收站恢复。`, confirmText: '移入回收站', variant: 'danger',
   })
   if (!confirmed || tenantId !== targetTenantId.value) return
 
   try {
     await deleteLink(item.id, targetTenantId.value)
-    toast.success('链接已删除。')
+    toast.success('链接已移入回收站。')
     notifyPortalDataChanged()
     await loadLinks()
   } catch (error: any) {
@@ -591,6 +593,9 @@ onMounted(async () => {
                     <span class="truncate font-medium" :title="row.title">{{ row.title }}</span>
                     <UiBadge v-if="row.isPinned" variant="warning">置顶</UiBadge>
                     <UiBadge v-if="healthOf(row)" :variant="healthOf(row)!.variant" :title="healthTitle(row)">{{ healthOf(row)!.label }}</UiBadge>
+                    <UiBadge v-if="row.monitorEnabled" variant="accent" :title="row.lastLatencyMs ? `最近测速 ${row.lastLatencyMs}ms` : '已开启实时延迟监控'">
+                      {{ row.lastLatencyMs ? `${row.lastLatencyMs}ms` : '监控' }}
+                    </UiBadge>
                   </div>
                 </td>
                 <td class="max-w-44"><UiBadge variant="outline" class="max-w-full"><span class="truncate" :title="row.categoryName || '未分类'">{{ row.categoryName || '未分类' }}</span></UiBadge></td>
@@ -622,6 +627,9 @@ onMounted(async () => {
                 <span class="min-w-0 flex-1 truncate font-medium" :title="row.title">{{ row.title }}</span>
                 <UiBadge v-if="row.isPinned" variant="warning" class="shrink-0">置顶</UiBadge>
                 <UiBadge v-if="healthOf(row)" :variant="healthOf(row)!.variant" class="shrink-0" :title="healthTitle(row)">{{ healthOf(row)!.label }}</UiBadge>
+                <UiBadge v-if="row.monitorEnabled" variant="accent" class="shrink-0">
+                  {{ row.lastLatencyMs ? `${row.lastLatencyMs}ms` : '监控' }}
+                </UiBadge>
               </div>
               <a :href="row.url" target="_blank" rel="noopener noreferrer" :title="row.url" class="block truncate text-[13px] text-[var(--ui-accent)] hover:underline">{{ row.url }}</a>
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--ui-text-muted)]">

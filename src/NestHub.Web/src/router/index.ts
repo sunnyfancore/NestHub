@@ -101,6 +101,16 @@ const router = createRouter({
           component: () => import('@/views/admin/AdminShareView.vue'),
         },
         {
+          path: 'trash',
+          name: 'admin-trash',
+          component: () => import('@/views/admin/AdminTrashView.vue'),
+        },
+        {
+          path: 'submissions',
+          name: 'admin-submissions',
+          component: () => import('@/views/admin/AdminSubmissionsView.vue'),
+        },
+        {
           path: 'transition',
           name: 'admin-transition',
           component: () => import('@/views/admin/AdminTransitionView.vue'),
