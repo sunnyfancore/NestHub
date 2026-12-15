@@ -122,10 +122,15 @@ let pinyinModulePromise: Promise<PinyinModule> | null = null
 function ensurePinyinModule(): Promise<PinyinModule> {
   if (pinyinModule.value) return Promise.resolve(pinyinModule.value)
   if (!pinyinModulePromise) {
-    pinyinModulePromise = import('@/lib/pinyin').then((mod) => {
-      pinyinModule.value = mod
-      return mod
-    })
+    pinyinModulePromise = import('@/lib/pinyin')
+      .then((mod) => {
+        pinyinModule.value = mod
+        return mod
+      })
+      .catch((error) => {
+        pinyinModulePromise = null
+        throw error
+      })
   }
   return pinyinModulePromise
 }
@@ -680,22 +685,26 @@ async function onSearchInput(event?: Event) {
   searchSuggestionsVisible.value = false
   if (!keyword || (event instanceof InputEvent && event.isComposing)) return
 
-  // 本地零延迟模糊 + 拼音匹配优先（首次输入时按需加载拼音模块）；本地无结果时再回落到服务端检索。
-  const mod = pinyinModule.value ?? await ensurePinyinModule()
-  if (portalDisposed || requestId !== searchRequestId) return
-  const local = mod.rankIndexedLinks(keyword, linkIndex.value, 8)
-  if (local.length) {
-    searchSuggestions.value = local.map(({ value }) => ({
-      id: value.link.id,
-      title: value.link.title,
-      url: value.link.url,
-      standbyUrl: value.link.standbyUrl,
-      description: value.link.description,
-      iconUrl: value.link.iconUrl,
-      categoryName: value.categoryPath,
-    }))
-    searchSuggestionsVisible.value = true
-    return
+  // 本地零延迟模糊 + 拼音匹配优先（首次输入时按需加载拼音模块）；加载失败或本地无结果时回落到服务端检索。
+  try {
+    const mod = pinyinModule.value ?? await ensurePinyinModule()
+    if (portalDisposed || requestId !== searchRequestId) return
+    const local = mod.rankIndexedLinks(keyword, linkIndex.value, 8)
+    if (local.length) {
+      searchSuggestions.value = local.map(({ value }) => ({
+        id: value.link.id,
+        title: value.link.title,
+        url: value.link.url,
+        standbyUrl: value.link.standbyUrl,
+        description: value.link.description,
+        iconUrl: value.link.iconUrl,
+        categoryName: value.categoryPath,
+      }))
+      searchSuggestionsVisible.value = true
+      return
+    }
+  } catch {
+    if (portalDisposed || requestId !== searchRequestId) return
   }
 
   searchDebounceTimer = setTimeout(async () => {
@@ -861,7 +870,7 @@ function toggleLinkSortMode() {
 function openPalette(initialQuery = '') {
   closeAllPopovers()
   paletteLoaded.value = true
-  void ensurePinyinModule()
+  void ensurePinyinModule().catch(() => {})
   paletteVisible.value = true
   if (initialQuery) {
     if (paletteRef.value) {

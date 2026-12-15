@@ -329,6 +329,7 @@ const brokenVisible = ref(false)
 const brokenLoading = ref(false)
 const brokenItems = ref<BrokenIconItem[]>([])
 const refreshingIconId = ref('')
+let brokenRequestSeq = 0
 
 const BROKEN_REASON_META: Record<BrokenIconReason, { label: string; variant: BadgeVariant }> = {
   missing: { label: '无图标', variant: 'outline' },
@@ -341,43 +342,69 @@ function brokenReasonMeta(reason: BrokenIconReason) {
 }
 
 async function openBrokenIcons() {
+  const seq = ++brokenRequestSeq
   brokenVisible.value = true
   brokenLoading.value = true
   brokenItems.value = []
   const tenantId = targetTenantId.value
   try {
     const items = await getBrokenIcons(tenantId)
-    if (tenantId !== targetTenantId.value) return
+    if (seq !== brokenRequestSeq || tenantId !== targetTenantId.value) return
     brokenItems.value = items
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '检测异常图标失败。')
+    if (seq === brokenRequestSeq && tenantId === targetTenantId.value) {
+      toast.error(error?.response?.data?.message || '检测异常图标失败。')
+    }
   } finally {
-    brokenLoading.value = false
+    if (seq === brokenRequestSeq && tenantId === targetTenantId.value) brokenLoading.value = false
   }
 }
 
 async function handleRefreshIcons(ids?: string[]) {
   if (refreshingIconId.value) return
+  const seq = ++brokenRequestSeq
   const tenantId = targetTenantId.value
   refreshingIconId.value = ids?.length === 1 ? ids[0]! : '*'
+  const BATCH_SIZE = 60
   try {
-    const result = await refreshBrokenIcons(tenantId, ids)
-    if (tenantId !== targetTenantId.value) return
-    const msg = `图标重抓完成：检测 ${result.checked} 条，更新 ${result.updated} 条，失败 ${result.failed} 条。`
-    if (result.updated > 0) {
+    let checked = 0
+    let updated = 0
+    let failed = 0
+    if (ids && ids.length > BATCH_SIZE) {
+      for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+        const result = await refreshBrokenIcons(tenantId, ids.slice(i, i + BATCH_SIZE))
+        if (seq !== brokenRequestSeq || tenantId !== targetTenantId.value) return
+        checked += result.checked
+        updated += result.updated
+        failed += result.failed
+      }
+    } else {
+      const result = await refreshBrokenIcons(tenantId, ids)
+      if (seq !== brokenRequestSeq || tenantId !== targetTenantId.value) return
+      checked = result.checked
+      updated = result.updated
+      failed = result.failed
+    }
+    const msg = `图标重抓完成：检测 ${checked} 条，更新 ${updated} 条，失败 ${failed} 条。`
+    if (updated > 0) {
       toast.success(msg)
       notifyPortalDataChanged()
       await loadLinks()
-    } else if (result.failed > 0) {
+      if (seq !== brokenRequestSeq || tenantId !== targetTenantId.value) return
+    } else if (failed > 0) {
       toast.warning(msg)
     } else {
       toast.info(msg)
     }
-    brokenItems.value = await getBrokenIcons(tenantId)
+    const refreshed = await getBrokenIcons(tenantId)
+    if (seq !== brokenRequestSeq || tenantId !== targetTenantId.value) return
+    brokenItems.value = refreshed
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '批量重抓图标失败。')
+    if (seq === brokenRequestSeq && tenantId === targetTenantId.value) {
+      toast.error(error?.response?.data?.message || '批量重抓图标失败。')
+    }
   } finally {
-    refreshingIconId.value = ''
+    if (seq === brokenRequestSeq) refreshingIconId.value = ''
   }
 }
 
@@ -463,9 +490,12 @@ async function remove(item: AdminLinkItem) {
 }
 
 watch(() => route.path, async () => {
+  ++brokenRequestSeq
   dialogVisible.value = false
   duplicateVisible.value = false
   brokenVisible.value = false
+  refreshingIconId.value = ''
+  brokenLoading.value = false
   batchDialog.value.open = false
   clearSelection()
   categoriesReady.value = false

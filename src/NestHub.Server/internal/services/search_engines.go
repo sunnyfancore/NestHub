@@ -18,7 +18,12 @@ type CustomSearchEngineDTO struct {
 	Icon        string `json:"icon,omitempty"`
 }
 
-var engineID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
+var engineID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,20}$")
+
+var builtInEngineIDs = map[string]bool{
+	"google": true, "baidu": true, "bing": true, "toutiao": true,
+	"sogou": true, "so360": true, "zhihu": true, "github": true,
+}
 
 func readEngines(st *models.SiteSetting) []CustomSearchEngineDTO {
 	var list []CustomSearchEngineDTO
@@ -39,7 +44,7 @@ func encodeEngines(list []CustomSearchEngineDTO) (*string, error) {
 	seen := map[string]bool{}
 	for _, e := range list {
 		u, err := url.Parse(e.URLTemplate)
-		if !engineID.MatchString(e.ID) || seen[e.ID] || strings.TrimSpace(e.Name) == "" || RuneLen(e.Name) > 32 || RuneLen(e.URLTemplate) > 512 || !strings.Contains(e.URLTemplate, "{q}") || err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		if !engineID.MatchString(e.ID) || builtInEngineIDs[strings.ToLower(e.ID)] || seen[e.ID] || strings.TrimSpace(e.Name) == "" || RuneLen(e.Name) > 32 || RuneLen(e.URLTemplate) > 512 || !strings.Contains(e.URLTemplate, "{q}") || err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 			return nil, BadRequest("搜索引擎标识、名称或网址模板无效。")
 		}
 		seen[e.ID] = true

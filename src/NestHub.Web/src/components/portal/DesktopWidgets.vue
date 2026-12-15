@@ -33,11 +33,20 @@ const noteContent = ref('')
 const todos = ref<WidgetTodoItem[]>([])
 const newTodoText = ref('')
 const loading = ref(false)
+const loaded = ref(false)
 const syncState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 
+interface PendingSave {
+  ctxVersion: number
+  noteContent: string
+  todos: WidgetTodoItem[]
+}
+
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let contextVersion = 0
 let loadSeq = 0
-let saveSeq = 0
+let saveInFlight = false
+let pendingSave: PendingSave | null = null
 let disposed = false
 
 const remainingCount = computed(() => todos.value.filter((item) => !item.done).length)
@@ -75,30 +84,68 @@ function writeLocal(note: string, list: WidgetTodoItem[]) {
 
 async function loadWidgets() {
   const seq = ++loadSeq
+  const ctx = contextVersion
   if (!props.synced) {
+    loading.value = false
     const local = readLocal()
     noteContent.value = local.noteContent
     todos.value = local.todos
+    loaded.value = true
     syncState.value = 'idle'
     return
   }
   loading.value = true
+  loaded.value = false
   try {
     const data = await getPortalWidgets()
-    if (disposed || seq !== loadSeq) return
+    if (disposed || seq !== loadSeq || ctx !== contextVersion) return
     noteContent.value = data.noteContent ?? ''
     todos.value = Array.isArray(data.todos) ? data.todos : []
+    loaded.value = true
     syncState.value = 'saved'
   } catch {
-    if (disposed || seq !== loadSeq) return
+    if (disposed || seq !== loadSeq || ctx !== contextVersion) return
+    loaded.value = false
     syncState.value = 'error'
   } finally {
-    if (!disposed && seq === loadSeq) loading.value = false
+    if (!disposed && seq === loadSeq && ctx === contextVersion) loading.value = false
+  }
+}
+
+/**
+ * Serialized save queue: guarantees only one PUT /api/portal/widgets runs at a time,
+ * coalescing any edits made while a request is in flight so an older snapshot can never
+ * overwrite a newer one in the database.
+ */
+async function drainSaveQueue() {
+  if (saveInFlight) return
+  while (pendingSave && !disposed) {
+    const entry = pendingSave
+    pendingSave = null
+    if (entry.ctxVersion !== contextVersion || !props.synced || !loaded.value) continue
+    saveInFlight = true
+    syncState.value = 'saving'
+    try {
+      await updatePortalWidgets({ noteContent: entry.noteContent, todos: entry.todos })
+      if (!disposed && entry.ctxVersion === contextVersion && !pendingSave && !saveTimer) {
+        syncState.value = 'saved'
+      }
+    } catch {
+      if (!disposed && entry.ctxVersion === contextVersion) {
+        syncState.value = 'error'
+      }
+    } finally {
+      saveInFlight = false
+    }
   }
 }
 
 function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer)
+  if (!loaded.value) return
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
   const snapshotNote = noteContent.value
   const snapshotTodos = todos.value.map((item) => ({ ...item }))
 
@@ -108,16 +155,13 @@ function scheduleSave() {
     return
   }
 
+  const ctx = contextVersion
   syncState.value = 'saving'
-  saveTimer = setTimeout(async () => {
+  saveTimer = setTimeout(() => {
     saveTimer = null
-    const seq = ++saveSeq
-    try {
-      await updatePortalWidgets({ noteContent: snapshotNote, todos: snapshotTodos })
-      if (!disposed && seq === saveSeq) syncState.value = 'saved'
-    } catch {
-      if (!disposed && seq === saveSeq) syncState.value = 'error'
-    }
+    if (disposed || ctx !== contextVersion || !loaded.value) return
+    pendingSave = { ctxVersion: ctx, noteContent: snapshotNote, todos: snapshotTodos }
+    void drainSaveQueue()
   }, 700)
 }
 
@@ -127,6 +171,7 @@ function toggleExpanded() {
 }
 
 function addTodo() {
+  if (!loaded.value) return
   const text = newTodoText.value.trim()
   if (!text) return
   if (todos.value.length >= 100) return
@@ -139,17 +184,19 @@ function addTodo() {
 }
 
 function toggleTodo(item: WidgetTodoItem) {
+  if (!loaded.value) return
   item.done = !item.done
   scheduleSave()
 }
 
 function removeTodo(id: string) {
+  if (!loaded.value) return
   todos.value = todos.value.filter((item) => item.id !== id)
   scheduleSave()
 }
 
 function clearCompleted() {
-  if (!doneCount.value) return
+  if (!loaded.value || !doneCount.value) return
   todos.value = todos.value.filter((item) => !item.done)
   scheduleSave()
 }
@@ -157,10 +204,19 @@ function clearCompleted() {
 watch(
   () => [props.synced, props.tenantId],
   () => {
+    contextVersion += 1
+    loadSeq += 1
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
     }
+    pendingSave = null
+    loading.value = false
+    loaded.value = false
+    noteContent.value = ''
+    todos.value = []
+    newTodoText.value = ''
+    syncState.value = 'idle'
     void loadWidgets()
   },
 )
@@ -171,7 +227,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
-  if (saveTimer) clearTimeout(saveTimer)
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  pendingSave = null
 })
 </script>
 
@@ -224,7 +284,9 @@ onBeforeUnmount(() => {
           <span class="dw-status">
             <template v-if="loading">加载中…</template>
             <template v-else-if="syncState === 'saving'">保存中…</template>
-            <template v-else-if="syncState === 'error'">同步失败</template>
+            <template v-else-if="syncState === 'error'">
+              <button type="button" class="dw-clear-btn" @click="loadWidgets">加载/同步失败，点此重试</button>
+            </template>
             <template v-else-if="synced">多设备云同步</template>
             <template v-else>仅本地保存</template>
           </span>
@@ -250,10 +312,11 @@ onBeforeUnmount(() => {
                 type="text"
                 class="dw-todo-input"
                 maxlength="200"
+                :disabled="!loaded"
                 placeholder="输入待办事项，按回车添加…"
                 aria-label="新增待办事项"
               />
-              <button type="submit" class="dw-todo-add" :disabled="!newTodoText.trim()">添加</button>
+              <button type="submit" class="dw-todo-add" :disabled="!loaded || !newTodoText.trim()">添加</button>
             </form>
             <ul v-if="todos.length" class="dw-todo-list">
               <li v-for="item in todos" :key="item.id" class="dw-todo-item" :class="{ 'is-done': item.done }">
@@ -284,6 +347,7 @@ onBeforeUnmount(() => {
               class="dw-note-area"
               rows="5"
               maxlength="16000"
+              :disabled="!loaded"
               placeholder="随手记录灵感、命令片段、临时链接…"
               aria-label="速记便签"
               @input="scheduleSave"
@@ -311,27 +375,28 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid var(--portal-border, rgba(255, 255, 255, 0.22));
-  background: var(--portal-card-bg, rgba(255, 255, 255, 0.14));
-  color: var(--portal-text, inherit);
+  border: 1px solid var(--nh-glass-border, var(--nh-border));
+  background: var(--nh-glass-bg, var(--nh-surface-raised));
+  box-shadow: var(--nh-glass-highlight, none);
+  color: var(--nh-text);
   font-size: 12.5px;
   line-height: 1.2;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
   transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .dw-pill:hover {
   transform: translateY(-1px);
-  border-color: var(--portal-accent, rgba(255, 255, 255, 0.45));
+  border-color: color-mix(in srgb, var(--nh-accent-ink, var(--nh-accent)) 45%, var(--nh-glass-border, var(--nh-border)));
 }
 
 .dw-pill__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--portal-accent, #38bdf8);
+  background: var(--nh-accent);
 }
 
 .dw-pill__label {
@@ -341,8 +406,8 @@ onBeforeUnmount(() => {
 .dw-pill__badge {
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--portal-accent-soft, rgba(56, 189, 248, 0.2));
-  color: var(--portal-accent, inherit);
+  background: var(--nh-accent-soft, color-mix(in srgb, var(--nh-accent) 16%, transparent));
+  color: var(--nh-accent-ink, var(--nh-accent));
   font-size: 11px;
   font-weight: 600;
 }
@@ -352,12 +417,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.72;
+  color: var(--nh-text-muted);
   font-size: 11.5px;
 }
 
 .dw-pill__chevron {
-  opacity: 0.7;
+  color: var(--nh-text-muted);
   font-size: 11px;
 }
 
@@ -365,12 +430,12 @@ onBeforeUnmount(() => {
   width: 100%;
   margin-top: 10px;
   border-radius: 18px;
-  border: 1px solid var(--portal-border, rgba(255, 255, 255, 0.18));
-  background: var(--portal-card-bg, rgba(18, 22, 34, 0.62));
-  color: var(--portal-text, inherit);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--nh-glass-border, var(--nh-border));
+  background: var(--nh-glass-bg, var(--nh-surface-raised));
+  color: var(--nh-text);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: var(--nh-glass-highlight, none), 0 18px 40px -24px rgba(0, 0, 0, 0.35);
   overflow: hidden;
   text-align: left;
 }
@@ -381,7 +446,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--portal-border, rgba(255, 255, 255, 0.12));
+  border-bottom: 1px solid var(--nh-glass-border, var(--nh-border));
 }
 
 .dw-tabs {
@@ -395,23 +460,22 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
-  color: inherit;
+  color: var(--nh-text-secondary);
   font-size: 12px;
-  opacity: 0.72;
   cursor: pointer;
 }
 
 .dw-tab.is-active {
-  opacity: 1;
+  color: var(--nh-accent-ink, var(--nh-accent));
   font-weight: 600;
-  background: var(--portal-accent-soft, rgba(56, 189, 248, 0.2));
-  border-color: var(--portal-accent, rgba(56, 189, 248, 0.45));
+  background: var(--nh-accent-soft, color-mix(in srgb, var(--nh-accent) 16%, transparent));
+  border-color: color-mix(in srgb, var(--nh-accent) 45%, transparent);
 }
 
 .dw-status {
   margin-left: auto;
   font-size: 11.5px;
-  opacity: 0.68;
+  color: var(--nh-text-muted);
 }
 
 .dw-grid {
@@ -434,20 +498,20 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   font-size: 12px;
   font-weight: 600;
-  opacity: 0.85;
+  color: var(--nh-text-secondary);
 }
 
 .dw-counter {
   font-weight: 400;
   font-size: 11px;
-  opacity: 0.65;
+  color: var(--nh-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .dw-clear-btn {
   border: none;
   background: transparent;
-  color: var(--portal-accent, inherit);
+  color: var(--nh-accent-ink, var(--nh-accent));
   font-size: 11.5px;
   cursor: pointer;
   padding: 0;
@@ -468,26 +532,26 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0 10px;
   border-radius: 10px;
-  border: 1px solid var(--portal-border, rgba(255, 255, 255, 0.18));
-  background: rgba(127, 127, 127, 0.08);
-  color: inherit;
+  border: 1px solid var(--nh-border);
+  background: color-mix(in srgb, var(--nh-surface-raised) 70%, transparent);
+  color: var(--nh-text);
   font-size: 12.5px;
   outline: none;
 }
 
 .dw-todo-input:focus {
-  border-color: var(--portal-accent, #38bdf8);
+  border-color: var(--nh-accent);
 }
 
 .dw-todo-add {
   height: 32px;
   padding: 0 11px;
   border-radius: 10px;
-  border: 1px solid var(--portal-accent, rgba(56, 189, 248, 0.5));
-  background: var(--portal-accent-soft, rgba(56, 189, 248, 0.2));
-  color: inherit;
+  border: 1px solid color-mix(in srgb, var(--nh-accent) 45%, transparent);
+  background: var(--nh-accent-soft, color-mix(in srgb, var(--nh-accent) 16%, transparent));
+  color: var(--nh-accent-ink, var(--nh-accent));
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -514,7 +578,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 5px 8px;
   border-radius: 9px;
-  background: rgba(127, 127, 127, 0.07);
+  background: color-mix(in srgb, var(--nh-surface-raised) 55%, transparent);
   font-size: 12.5px;
 }
 
@@ -528,7 +592,7 @@ onBeforeUnmount(() => {
 }
 
 .dw-todo-check input {
-  accent-color: var(--portal-accent, #38bdf8);
+  accent-color: var(--nh-accent);
   flex-shrink: 0;
 }
 
@@ -540,14 +604,13 @@ onBeforeUnmount(() => {
 
 .dw-todo-item.is-done .dw-todo-text {
   text-decoration: line-through;
-  opacity: 0.52;
+  color: var(--nh-text-muted);
 }
 
 .dw-todo-del {
   border: none;
   background: transparent;
-  color: inherit;
-  opacity: 0.48;
+  color: var(--nh-text-muted);
   font-size: 15px;
   line-height: 1;
   padding: 0 4px;
@@ -555,13 +618,13 @@ onBeforeUnmount(() => {
 }
 
 .dw-todo-del:hover {
-  opacity: 1;
+  color: var(--nh-text);
 }
 
 .dw-empty {
   margin: 6px 0 0;
   font-size: 12px;
-  opacity: 0.6;
+  color: var(--nh-text-muted);
 }
 
 .dw-note-area {
@@ -569,9 +632,9 @@ onBeforeUnmount(() => {
   min-height: 128px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1px solid var(--portal-border, rgba(255, 255, 255, 0.18));
-  background: rgba(127, 127, 127, 0.08);
-  color: inherit;
+  border: 1px solid var(--nh-border);
+  background: color-mix(in srgb, var(--nh-surface-raised) 70%, transparent);
+  color: var(--nh-text);
   font-size: 12.5px;
   line-height: 1.55;
   resize: vertical;
@@ -580,7 +643,7 @@ onBeforeUnmount(() => {
 }
 
 .dw-note-area:focus {
-  border-color: var(--portal-accent, #38bdf8);
+  border-color: var(--nh-accent);
 }
 
 .dw-fade-enter-active,

@@ -1039,3 +1039,44 @@ test('site-portal-changed silently refreshes linkIndex and categoryCache for bou
   assert.equal(suggestions.length, 1);
   assert.equal(suggestions[0].content, 'https://go.dev/');
 });
+
+test('site-portal-changed schedules a trailing refresh when another edit arrives within the 3s throttle window', async () => {
+  let version = 0;
+  const app = quickApp({
+    fetch: async () => {
+      version += 1;
+      return {
+        status: 200,
+        body: {
+          isAuthenticated: true,
+          canEdit: true,
+          tenant: { id: 't1', name: 'Workspace' },
+          editor: { categoryOptions: [{ id: 'c1', name: '开发', level: 0 }] },
+          featuredLinks: [],
+          categories: [{
+            id: 'c1',
+            name: '开发',
+            links: [{ id: `l${version}`, title: version === 1 ? 'First' : 'Second', url: `https://v${version}.example/`, categoryName: '开发' }],
+            children: []
+          }]
+        }
+      };
+    }
+  });
+  const sender = { tab: { id: 8, url: 'https://nav.example/' }, frameId: 0, origin: 'https://nav.example' };
+  assert.equal((await app.send({ type: 'site-portal-changed' }, sender)).ok, true);
+  assert.equal(app.storage.linkIndex.entries[0].t, 'First');
+
+  // Second edit arrives 500ms later (inside 3s throttle window) -> must schedule a trailing timer instead of dropping it!
+  app.clock.now += 500;
+  assert.equal((await app.send({ type: 'site-portal-changed' }, sender)).ok, true);
+  assert.equal(app.timers.length, 1);
+  assert.equal(app.timers[0].ms, 2500);
+
+  // When the trailing timer fires after the throttle window, the latest bookmark is synced!
+  app.clock.now += 2500;
+  app.timers[0].fn();
+  await settle();
+  assert.equal(version, 2);
+  assert.equal(app.storage.linkIndex.entries[0].t, 'Second');
+});

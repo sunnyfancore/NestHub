@@ -23,12 +23,12 @@ type Widgets struct {
 func (s *PortalService) Widgets(ctx context.Context, id string, in *Widgets) (Widgets, error) {
 	out := Widgets{Todos: []Todo{}}
 	if in != nil {
-		if RuneLen(in.NoteContent) > 16000 || len(in.Todos) > 100 {
+		if RuneLen(in.NoteContent) > 16000 || len(in.NoteContent) > 65000 || len(in.Todos) > 100 {
 			return out, BadRequest("便签或待办超出限制。")
 		}
 		for _, v := range in.Todos {
-			if RuneLen(v.Text) > 200 {
-				return out, BadRequest("待办文本过长。")
+			if len(v.ID) > 64 || RuneLen(v.Text) > 200 {
+				return out, BadRequest("待办文本或标识过长。")
 			}
 		}
 		if in.Todos == nil {
@@ -37,6 +37,9 @@ func (s *PortalService) Widgets(ctx context.Context, id string, in *Widgets) (Wi
 		data, err := json.Marshal(in.Todos)
 		if err != nil {
 			return out, err
+		}
+		if len(data) > 65000 {
+			return out, BadRequest("待办数据体积超出限制。")
 		}
 		q := "INSERT INTO tenant_widgets(tenant_id,note_content,todos_json,updated_at) VALUES(?,?,?,?) "
 		if s.store.Dialect == db.DialectSQLite {

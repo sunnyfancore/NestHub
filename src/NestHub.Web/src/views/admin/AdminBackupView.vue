@@ -114,6 +114,17 @@ const sourceTenantOptions = computed(() =>
   })),
 )
 
+const restoreReady = computed(() =>
+  Boolean(
+    preview.value
+    && restorePayload.value
+    && !previewing.value
+    && !restoreResult.value
+    && (!preview.value.isMultiTenant
+      || (selectedSourceTenantId.value && preview.value.selectedTenantId === selectedSourceTenantId.value)),
+  ),
+)
+
 function resetRestore() {
   ++previewSequence
   restoreFileName.value = ''
@@ -127,8 +138,9 @@ function resetRestore() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
-async function runRestorePreview(parsed: unknown, sourceTenantId?: string) {
-  const sequence = ++previewSequence
+async function runRestorePreview(parsed: unknown, sourceTenantId?: string, existingSeq?: number) {
+  const sequence = existingSeq ?? ++previewSequence
+  const previousSelected = preview.value?.selectedTenantId ?? ''
   previewing.value = true
   restoreResult.value = null
   try {
@@ -140,6 +152,13 @@ async function runRestorePreview(parsed: unknown, sourceTenantId?: string) {
     restoreSite.value = false
   } catch (error: any) {
     if (sequence !== previewSequence) return
+    if (sourceTenantId && preview.value?.isMultiTenant) {
+      // Revert selector back to the last successfully previewed tenant so preview & submit never diverge.
+      selectedSourceTenantId.value = previousSelected
+    } else {
+      preview.value = null
+      selectedSourceTenantId.value = ''
+    }
     toast.error(error?.response?.data?.message || '解析备份失败。')
   } finally {
     if (sequence === previewSequence) previewing.value = false
@@ -156,7 +175,7 @@ async function handleSourceTenantChange(tenantId: string) {
 async function handleRestoreFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  ++previewSequence
+  const sequence = ++previewSequence
   restoreFileName.value = file.name
   restorePayload.value = null
   selectedSourceTenantId.value = ''
@@ -168,24 +187,24 @@ async function handleRestoreFile(event: Event) {
   }
   let parsed: unknown
   try {
-    parsed = JSON.parse(await file.text())
+    const text = await file.text()
+    if (sequence !== previewSequence) return
+    parsed = JSON.parse(text)
   } catch {
-    toast.error('文件不是有效的 JSON 备份。')
+    if (sequence === previewSequence) toast.error('文件不是有效的 JSON 备份。')
     return
   }
+  if (sequence !== previewSequence) return
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     toast.error('备份文件格式不正确。')
     return
   }
-  await runRestorePreview(parsed)
+  await runRestorePreview(parsed, undefined, sequence)
 }
 
 async function handleRestore() {
-  if (!preview.value || !restorePayload.value || restoring.value) return
-  if (preview.value.isMultiTenant && !selectedSourceTenantId.value) {
-    toast.warning('请先选择要恢复的来源租户。')
-    return
-  }
+  if (!restoreReady.value || restoring.value || !preview.value || !restorePayload.value) return
+  const version = previewSequence
   if (restoreMode.value === 'replace') {
     const confirmed = await confirmDialog({
       title: '覆盖恢复',
@@ -193,20 +212,22 @@ async function handleRestore() {
       confirmText: '确认覆盖',
       variant: 'danger',
     })
-    if (!confirmed) return
+    if (!confirmed || version !== previewSequence || !restoreReady.value || !preview.value || !restorePayload.value) return
   }
   restoring.value = true
   try {
-    restoreResult.value = await restoreBackup({
+    const result = await restoreBackup({
       mode: restoreMode.value,
       restoreSite: restoreSite.value && preview.value.hasSite,
       backup: restorePayload.value,
-      sourceTenantId: preview.value.isMultiTenant ? selectedSourceTenantId.value || undefined : undefined,
+      sourceTenantId: preview.value.isMultiTenant ? preview.value.selectedTenantId || undefined : undefined,
     })
+    if (version !== previewSequence) return
+    restoreResult.value = result
     notifyPortalDataChanged()
     toast.success('备份已恢复，刷新页面后可查看最新数据。')
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '恢复失败。')
+    if (version === previewSequence) toast.error(error?.response?.data?.message || '恢复失败。')
   } finally {
     restoring.value = false
   }
@@ -497,7 +518,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
               :variant="restoreMode === 'replace' ? 'danger' : 'primary'"
               class="max-sm:min-h-10 max-sm:w-full"
               :loading="restoring"
-              :disabled="!!restoreResult"
+              :disabled="!restoreReady"
               @click="handleRestore"
             >
               <Upload v-if="!restoring" class="size-4" aria-hidden="true" />{{ restoreMode === 'replace' ? '覆盖恢复' : '合并恢复' }}

@@ -304,8 +304,13 @@ async function handleSiteAuthChanged(message, sender) {
   broadcastSession();
   return { ok: true, status: 'updated' };
 }
+const portalIndexSyncThrottleMs = 3000;
 let lastPortalIndexSyncAt = 0;
+let lastPortalIndexSyncKey = '';
 let portalIndexSyncFlight = null;
+let portalIndexSyncPending = false;
+let portalIndexSyncTimer = null;
+const connectionKeyOf = connection => connection ? `${connection.site}\0${connection.tenantId ?? ''}\0${connection.sessionVersion}` : '';
 
 /** Extracts a compact, token-free bookmark index from a portal payload for omnibox and saved-badge lookup. */
 function linkIndexFor(connection, portal) {
@@ -340,17 +345,9 @@ function linkIndexFor(connection, portal) {
   };
 }
 
-/** Handles a token-free hint from the bound NestHub page that bookmarks or categories changed. */
-async function handleSitePortalChanged(sender) {
-  if (!sender?.tab?.id || sender.frameId !== 0) return { ok: false };
-  const settings = await chrome.storage.local.get(['connection', 'site']);
-  const current = normalizeConnection(settings.connection);
-  const site = siteOrigin(current?.site || settings.site);
-  if (!current || !site || siteOrigin(sender.tab.url) !== site || (sender.origin && sender.origin !== site)) return { ok: false };
-  if (!await hasSitePermission(site)) return { ok: false };
-  if (portalIndexSyncFlight) return portalIndexSyncFlight;
-  const elapsed = now() - lastPortalIndexSyncAt;
-  if (elapsed >= 0 && elapsed < 3000) return { ok: true, status: 'throttled' };
+/** Runs a single silent portal snapshot refresh and drains any trailing change queued while in flight or throttled. */
+function runPortalIndexSync(site, current) {
+  const key = connectionKeyOf(current);
   const task = (async () => {
     const checked = await validateSession(site, current.token);
     if (checked.state !== 'ok' || !checked.portal) return { ok: false };
@@ -362,11 +359,65 @@ async function handleSitePortalChanged(sender) {
     }
     await chrome.storage.local.set(patch);
     lastPortalIndexSyncAt = now();
+    lastPortalIndexSyncKey = key;
     invalidateBookmarkIndex();
     return { ok: true, status: 'refreshed' };
-  })().finally(() => { if (portalIndexSyncFlight === task) portalIndexSyncFlight = null; });
+  })().finally(() => {
+    if (portalIndexSyncFlight === task) portalIndexSyncFlight = null;
+    if (portalIndexSyncPending) {
+      portalIndexSyncPending = false;
+      schedulePortalIndexSync(site, current);
+    }
+  });
   portalIndexSyncFlight = task;
   return task;
+}
+
+function schedulePortalIndexSync(site, current) {
+  const key = connectionKeyOf(current);
+  const elapsed = lastPortalIndexSyncKey === key ? now() - lastPortalIndexSyncAt : portalIndexSyncThrottleMs;
+  const delay = elapsed >= 0 && elapsed < portalIndexSyncThrottleMs ? portalIndexSyncThrottleMs - elapsed : 0;
+  if (delay === 0) {
+    runPortalIndexSync(site, current).catch(() => {});
+    return;
+  }
+  if (portalIndexSyncTimer) return;
+  portalIndexSyncTimer = setTimeout(() => {
+    portalIndexSyncTimer = null;
+    chrome.storage.local.get(['connection', 'site']).then(async settings => {
+      const latest = normalizeConnection(settings.connection);
+      const latestSite = siteOrigin(latest?.site || settings.site);
+      if (!latest || !latestSite || connectionKeyOf(latest) !== key) return;
+      if (!await hasSitePermission(latestSite)) return;
+      if (portalIndexSyncFlight) { portalIndexSyncPending = true; return; }
+      await runPortalIndexSync(latestSite, latest);
+    }).catch(() => {});
+  }, delay);
+}
+
+/** Handles a token-free hint from the bound NestHub page that bookmarks or categories changed. */
+async function handleSitePortalChanged(sender) {
+  if (!sender?.tab?.id || sender.frameId !== 0) return { ok: false };
+  const settings = await chrome.storage.local.get(['connection', 'site']);
+  const current = normalizeConnection(settings.connection);
+  const site = siteOrigin(current?.site || settings.site);
+  if (!current || !site || siteOrigin(sender.tab.url) !== site || (sender.origin && sender.origin !== site)) return { ok: false };
+  if (!await hasSitePermission(site)) return { ok: false };
+  const key = connectionKeyOf(current);
+  if (portalIndexSyncFlight) {
+    portalIndexSyncPending = true;
+    return { ok: true, status: 'queued' };
+  }
+  const elapsed = lastPortalIndexSyncKey === key ? now() - lastPortalIndexSyncAt : portalIndexSyncThrottleMs;
+  if (elapsed >= 0 && elapsed < portalIndexSyncThrottleMs) {
+    schedulePortalIndexSync(site, current);
+    return { ok: true, status: 'throttled' };
+  }
+  if (portalIndexSyncTimer) {
+    clearTimeout(portalIndexSyncTimer);
+    portalIndexSyncTimer = null;
+  }
+  return runPortalIndexSync(site, current);
 }
 
 /** Registers site-sync.js only for the bound NestHub origin while its host permission is granted. */

@@ -251,7 +251,12 @@ func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (b
 func (s *Store) autoSyncMySQL(ctx context.Context) error {
 	stmts := []string{
 		apiKeysTable,
-		widgetsTable + " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		`CREATE TABLE IF NOT EXISTS tenant_widgets (
+			tenant_id CHAR(36) NOT NULL PRIMARY KEY,
+			note_content MEDIUMTEXT NULL,
+			todos_json MEDIUMTEXT NULL,
+			updated_at DATETIME NOT NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS passkeys (
 			id CHAR(36) NOT NULL PRIMARY KEY, tenant_id CHAR(36) NOT NULL,
 			name VARCHAR(80) NOT NULL,
