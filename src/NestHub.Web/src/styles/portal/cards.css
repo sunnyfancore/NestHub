@@ -735,4 +735,116 @@
     border-color: var(--nh-glass-border, var(--nh-border));
     background: var(--nh-glass-bg, var(--nh-card));
   }
+
+  /* ── Subtle dead-link indicator for logged-in editors ── */
+  .portal-card__dead {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--nh-danger, #dc2626);
+    box-shadow: 0 0 0 1.5px var(--nh-card, #ffffff);
+    pointer-events: auto;
+  }
+
+  /* ── Portal hot tag filter bar ── */
+  .portal-tag-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 auto 2px;
+    width: 100%;
+    max-width: var(--nh-content-max, 1280px);
+  }
+
+  .navigation-dock .portal-tag-bar {
+    justify-content: center;
+  }
+
+  .portal-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--nh-border);
+    border-radius: 999px;
+    background: var(--nh-card);
+    color: var(--nh-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .navigation-dock .portal-tag-chip {
+    border-color: var(--nh-glass-border, var(--nh-border));
+    background: var(--nh-glass-bg, var(--nh-card));
+    backdrop-filter: blur(12px);
+  }
+
+  .portal-tag-chip:hover {
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 40%, var(--nh-border));
+    color: var(--nh-text);
+  }
+
+  .portal-tag-chip.is-active {
+    border-color: var(--nh-accent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-weight: 600;
+  }
+
+  .portal-tag-chip__count {
+    font-size: 11px;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── PWA offline & update status bar ── */
+  .portal-pwa-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 auto 4px;
+  }
+
+  .portal-pwa-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--nh-border);
+    background: var(--nh-surface-raised);
+    color: var(--nh-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .portal-pwa-pill--update {
+    border-color: var(--nh-accent);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    cursor: pointer;
+  }
+
+  .portal-pwa-pill--update:hover {
+    filter: brightness(0.96);
+  }
+
+  .portal-pwa-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--nh-warning, #d97706);
+  }
 }

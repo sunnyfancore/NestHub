@@ -1,18 +1,55 @@
 <script setup lang="ts">
-import axios from 'axios'
+import { createHttpClient, http } from '@/api/http'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
+import PortalSiteIcon from '@/components/portal/PortalSiteIcon.vue'
+import { AUTH_TOKEN_KEY } from '@/stores/auth'
 import '@/styles/share.css'
 
 interface Info { categoryName: string; requiresPassword: boolean; expireAt: string | null }
-interface Content { categories: { name: string; links: { title: string; url: string; description?: string }[] }[] }
+interface ShareLinkItem { title: string; url: string; description?: string; iconUrl?: string | null; fontIcon?: string | null }
+interface Content { categories: { name: string; links: ShareLinkItem[] }[] }
 const route = useRoute()
 // Public password failures must not trigger the application's login/token renewal interceptor.
-const client = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 15000 })
+const client = createHttpClient({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 15000, auth: false })
 const info = ref<Info | null>(null), content = ref<Content | null>(null)
 const password = ref(''), error = ref(''), loading = ref(false), keyword = ref('')
 const passwordError = ref('')
 const retrySeconds = ref(0)
+const isDark = ref(false)
+const importing = ref(false)
+const importNotice = ref('')
+const isLoggedIn = ref(Boolean(typeof localStorage !== 'undefined' && localStorage.getItem(AUTH_TOKEN_KEY)))
+
+const SHARE_DARK_KEY = 'nesthub.share-dark'
+function applyShareDark(dark: boolean) {
+  isDark.value = dark
+  document.documentElement.classList.toggle('dark', dark)
+}
+function toggleShareDark() {
+  const next = !isDark.value
+  applyShareDark(next)
+  try { localStorage.setItem(SHARE_DARK_KEY, next ? '1' : '0') } catch { /* ignore */ }
+}
+
+async function importToMySpace() {
+  if (importing.value || !content.value) return
+  importing.value = true
+  importNotice.value = ''
+  try {
+    const { data } = await http.post<{ categoriesCreated: number; linksCreated: number; linksSkipped: number }>(
+      `/shares/public/${encodeURIComponent(code.value)}/import`,
+      { password: password.value || undefined },
+      { timeout: 60000 },
+    )
+    importNotice.value = `已转存到你的空间：新建分类 ${data.categoriesCreated} 个，导入链接 ${data.linksCreated} 条，跳过重复 ${data.linksSkipped} 条。`
+  } catch (e: any) {
+    importNotice.value = e?.response?.data?.message || '转存失败，请确认登录状态后重试。'
+  } finally {
+    importing.value = false
+  }
+}
 let retryTimer: ReturnType<typeof setInterval> | undefined
 let controller: AbortController | null = null
 const code = computed(() => String(route.params.code || ''))
@@ -71,6 +108,10 @@ async function load() {
 let previousReferrer: string | null = null, referrerMeta: HTMLMetaElement | null = null, addedReferrer = false
 let robotsMeta: HTMLMetaElement | null = null
 onMounted(() => {
+  try {
+    const saved = localStorage.getItem(SHARE_DARK_KEY)
+    applyShareDark(saved === '1' || (saved === null && window.matchMedia('(prefers-color-scheme: dark)').matches))
+  } catch { /* ignore */ }
   referrerMeta = document.querySelector('meta[name="referrer"]')
   previousReferrer = referrerMeta?.content ?? null
   if (!referrerMeta) { referrerMeta = document.createElement('meta'); referrerMeta.name = 'referrer'; document.head.append(referrerMeta); addedReferrer = true }
@@ -85,7 +126,12 @@ watch(code, load, { immediate: true })
   <main class="share-page">
     <div class="share-page__inner">
       <header class="share-hero">
-        <span class="share-hero__brand"><span class="share-hero__dot" aria-hidden="true"></span>NestHub · 书签分享</span>
+        <div class="share-hero__top">
+          <span class="share-hero__brand"><span class="share-hero__dot" aria-hidden="true"></span>NestHub · 书签分享</span>
+          <button class="share-btn share-theme-btn" type="button" @click="toggleShareDark">
+            {{ isDark ? '切换亮色' : '切换暗色' }}
+          </button>
+        </div>
         <h1 class="share-hero__title">{{ info?.categoryName || '查看分享' }}</h1>
         <p v-if="info" class="share-hero__meta">{{ info.expireAt ? `有效期至 ${expiry(info.expireAt)}` : '分享长期有效' }}</p>
       </header>
@@ -119,15 +165,33 @@ watch(code, load, { immediate: true })
             <input v-model="keyword" class="share-input" type="search" placeholder="搜索标题、描述或网址" />
           </label>
           <button class="share-btn" type="button" :disabled="loading || retrySeconds > 0" @click="read">{{ loading ? '正在刷新…' : '刷新内容' }}</button>
+          <button
+            v-if="isLoggedIn"
+            class="share-btn share-btn--primary"
+            type="button"
+            :disabled="importing || loading"
+            @click="importToMySpace"
+          >
+            {{ importing ? '正在转存…' : '一键转存到我的空间' }}
+          </button>
         </div>
+        <p v-if="importNotice" class="share-import-notice" role="status">{{ importNotice }}</p>
         <p class="share-status" aria-live="polite">{{ keyword.trim() ? `找到 ${matchedCount} / ${count} 个书签` : `共 ${count} 个书签` }} · 分享内容随原分类更新</p>
         <section v-for="(group, index) in groups" :key="index" class="share-group">
           <h2 class="share-group__title">{{ group.name }}<span class="share-group__count">{{ group.links.length }}</span></h2>
           <div class="share-grid">
             <a v-for="(link, i) in group.links" :key="i" class="share-link" :href="safeUrl(link.url)" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
-              <strong class="share-link__title">{{ link.title }}</strong>
-              <p v-if="link.description" class="share-link__desc">{{ link.description }}</p>
-              <small class="share-link__url">{{ link.url }}</small>
+              <div class="share-link__row">
+                <span class="share-link__icon" aria-hidden="true">
+                  <ConfiguredIcon v-if="link.fontIcon" :icon="link.fontIcon" fallback="link" />
+                  <PortalSiteIcon v-else :url="link.url" :icon-url="link.iconUrl" :title="link.title" />
+                </span>
+                <div class="share-link__body">
+                  <strong class="share-link__title">{{ link.title }}</strong>
+                  <p v-if="link.description" class="share-link__desc">{{ link.description }}</p>
+                  <small class="share-link__url">{{ link.url }}</small>
+                </div>
+              </div>
             </a>
           </div>
         </section>

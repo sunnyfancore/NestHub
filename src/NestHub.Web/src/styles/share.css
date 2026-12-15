@@ -311,6 +311,63 @@
     border-top: 1px solid var(--nh-border);
   }
 
+  .share-hero__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .share-theme-btn {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .share-import-notice {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: var(--nh-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--nh-accent) 35%, var(--nh-border));
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-size: 13px;
+  }
+
+  .share-link__row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .share-link__icon {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-size: 15px;
+  }
+
+  .share-link__icon img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+
+  .share-link__body {
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 4px;
+  }
+
   @media (max-width: 760px) {
     .share-page {
       padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));

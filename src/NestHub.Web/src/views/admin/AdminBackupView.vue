@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Bookmark, Check, CloudUpload, Download, FileJson, Lock, Play, PlugZap, Save, Upload } from 'lucide-vue-next'
+import { Bookmark, Check, CloudUpload, Download, FileJson, HardDrive, Lock, Play, PlugZap, RefreshCw, Save, Upload } from 'lucide-vue-next'
 import {
   exportBackup,
   exportBookmarkHtml,
   getBackupConfig,
+  listServerBackupFiles,
   previewRestore,
+  previewServerBackupFile,
   restoreBackup,
+  restoreServerBackupFile,
   runBackupNow,
   testBackupWebdav,
   updateBackupConfig,
@@ -15,7 +18,7 @@ import { UiAlert, UiBadge, UiButton, UiInput, UiSelect, UiSpinner, UiSwitch } fr
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { useAuthStore } from '@/stores/auth'
 import { notifyPortalDataChanged } from '@/lib/portalEvents'
-import type { RestoreMode, RestorePreview, RestoreResult } from '@/types/models'
+import type { RestoreMode, RestorePreview, RestoreResult, RestoreShareStrategy, ServerBackupFileItem } from '@/types/models'
 
 const authStore = useAuthStore()
 
@@ -98,12 +101,18 @@ function isLoading(key: 'html' | 'json') {
 const fileInput = ref<HTMLInputElement>()
 const restoreFileName = ref('')
 const restorePayload = ref<unknown>(null)
+/** 非空时表示从服务器本地自动备份目录直选恢复，无需重新上传。 */
+const selectedServerFile = ref('')
+const serverBackupFiles = ref<ServerBackupFileItem[]>([])
+const serverFilesLoading = ref(false)
 const selectedSourceTenantId = ref('')
 const preview = ref<RestorePreview | null>(null)
 const previewing = ref(false)
 const restoring = ref(false)
 const restoreMode = ref<RestoreMode>('merge')
 const restoreSite = ref(false)
+const restoreWidgets = ref(false)
+const shareStrategy = ref<RestoreShareStrategy>('revoke')
 const restoreResult = ref<RestoreResult | null>(null)
 let previewSequence = 0
 
@@ -117,7 +126,7 @@ const sourceTenantOptions = computed(() =>
 const restoreReady = computed(() =>
   Boolean(
     preview.value
-    && restorePayload.value
+    && (restorePayload.value || selectedServerFile.value)
     && !previewing.value
     && !restoreResult.value
     && (!preview.value.isMultiTenant
@@ -129,13 +138,34 @@ function resetRestore() {
   ++previewSequence
   restoreFileName.value = ''
   restorePayload.value = null
+  selectedServerFile.value = ''
   selectedSourceTenantId.value = ''
   preview.value = null
   restoreResult.value = null
   restoreMode.value = 'merge'
   restoreSite.value = false
+  restoreWidgets.value = false
+  shareStrategy.value = 'revoke'
   previewing.value = false
   if (fileInput.value) fileInput.value.value = ''
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+}
+
+async function loadServerBackupFiles() {
+  if (!authStore.isSuperAdmin || serverFilesLoading.value) return
+  serverFilesLoading.value = true
+  try {
+    serverBackupFiles.value = await listServerBackupFiles()
+  } catch {
+    // 列表失败不阻断手动上传恢复
+  } finally {
+    serverFilesLoading.value = false
+  }
 }
 
 async function runRestorePreview(parsed: unknown, sourceTenantId?: string, existingSeq?: number) {
@@ -144,16 +174,19 @@ async function runRestorePreview(parsed: unknown, sourceTenantId?: string, exist
   previewing.value = true
   restoreResult.value = null
   try {
-    const result = await previewRestore(parsed, undefined, sourceTenantId || undefined)
+    const result = selectedServerFile.value
+      ? await previewServerBackupFile(selectedServerFile.value, sourceTenantId || undefined)
+      : await previewRestore(parsed, undefined, sourceTenantId || undefined)
     if (sequence !== previewSequence) return
-    restorePayload.value = parsed
+    if (!selectedServerFile.value) restorePayload.value = parsed
     preview.value = result
     selectedSourceTenantId.value = result.selectedTenantId ?? sourceTenantId ?? ''
     restoreSite.value = false
+    restoreWidgets.value = Boolean(result.hasWidgets)
+    shareStrategy.value = 'revoke'
   } catch (error: any) {
     if (sequence !== previewSequence) return
     if (sourceTenantId && preview.value?.isMultiTenant) {
-      // Revert selector back to the last successfully previewed tenant so preview & submit never diverge.
       selectedSourceTenantId.value = previousSelected
     } else {
       preview.value = null
@@ -165,9 +198,21 @@ async function runRestorePreview(parsed: unknown, sourceTenantId?: string, exist
   }
 }
 
+async function handleSelectServerFile(fileName: string) {
+  const sequence = ++previewSequence
+  restorePayload.value = null
+  selectedServerFile.value = fileName
+  restoreFileName.value = `服务器备份：${fileName}`
+  selectedSourceTenantId.value = ''
+  preview.value = null
+  restoreResult.value = null
+  if (fileInput.value) fileInput.value.value = ''
+  await runRestorePreview(null, undefined, sequence)
+}
+
 async function handleSourceTenantChange(tenantId: string) {
   selectedSourceTenantId.value = tenantId
-  if (!restorePayload.value) return
+  if (!restorePayload.value && !selectedServerFile.value) return
   await runRestorePreview(restorePayload.value, tenantId)
 }
 
@@ -176,13 +221,14 @@ async function handleRestoreFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
   const sequence = ++previewSequence
+  selectedServerFile.value = ''
   restoreFileName.value = file.name
   restorePayload.value = null
   selectedSourceTenantId.value = ''
   preview.value = null
   restoreResult.value = null
   if (file.size > 10 * 1024 * 1024) {
-    toast.warning('备份文件超过 10 MB，无法恢复。')
+    toast.warning('上传文件超过 10 MB；若为自动备份包，可直接在下方「服务器本地备份」中免上传恢复。')
     return
   }
   let parsed: unknown
@@ -203,7 +249,7 @@ async function handleRestoreFile(event: Event) {
 }
 
 async function handleRestore() {
-  if (!restoreReady.value || restoring.value || !preview.value || !restorePayload.value) return
+  if (!restoreReady.value || restoring.value || !preview.value || (!restorePayload.value && !selectedServerFile.value)) return
   const version = previewSequence
   if (restoreMode.value === 'replace') {
     const confirmed = await confirmDialog({
@@ -212,16 +258,20 @@ async function handleRestore() {
       confirmText: '确认覆盖',
       variant: 'danger',
     })
-    if (!confirmed || version !== previewSequence || !restoreReady.value || !preview.value || !restorePayload.value) return
+    if (!confirmed || version !== previewSequence || !restoreReady.value || !preview.value) return
   }
   restoring.value = true
   try {
-    const result = await restoreBackup({
+    const common = {
       mode: restoreMode.value,
       restoreSite: restoreSite.value && preview.value.hasSite,
-      backup: restorePayload.value,
+      restoreWidgets: restoreWidgets.value && Boolean(preview.value.hasWidgets),
+      shareStrategy: restoreMode.value === 'replace' ? shareStrategy.value : undefined,
       sourceTenantId: preview.value.isMultiTenant ? preview.value.selectedTenantId || undefined : undefined,
-    })
+    }
+    const result = selectedServerFile.value
+      ? await restoreServerBackupFile(selectedServerFile.value, common)
+      : await restoreBackup({ ...common, backup: restorePayload.value })
     if (version !== previewSequence) return
     restoreResult.value = result
     notifyPortalDataChanged()
@@ -347,6 +397,7 @@ async function handleRunNow() {
   } finally {
     runningNow.value = false
     await loadBackupConfig()
+    await loadServerBackupFiles()
   }
 }
 
@@ -358,7 +409,10 @@ function formatTime(value: string | null) {
 
 const lastStatusOk = computed(() => !lastRun.value.error && /^(ok|success|succeeded|成功)/i.test(lastRun.value.status ?? ''))
 
-onMounted(loadBackupConfig)
+onMounted(() => {
+  void loadBackupConfig()
+  void loadServerBackupFiles()
+})
 
 const cardClass = 'relative min-w-0 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]'
 const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
@@ -434,6 +488,42 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           <UiButton v-if="restoreFileName" variant="ghost" size="sm" class="shrink-0 self-start sm:ml-auto sm:self-auto" :disabled="restoring" @click="resetRestore">清除</UiButton>
         </div>
 
+        <div
+          v-if="authStore.isSuperAdmin && serverBackupFiles.length"
+          class="grid gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)]/70 p-3"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text)]">
+              <HardDrive class="size-3.5 text-[var(--ui-accent)]" aria-hidden="true" />
+              服务器本地自动备份（免上传，支持大文件直选恢复）
+            </span>
+            <UiButton size="sm" variant="ghost" class="h-7 px-2 text-xs" :loading="serverFilesLoading" @click="loadServerBackupFiles">
+              <RefreshCw v-if="!serverFilesLoading" class="size-3" aria-hidden="true" />刷新
+            </UiButton>
+          </div>
+          <ul class="divide-y divide-[var(--ui-border)] rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)]">
+            <li
+              v-for="item in serverBackupFiles.slice(0, 6)"
+              :key="item.fileName"
+              class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+            >
+              <div class="min-w-0">
+                <span class="block truncate font-mono font-medium text-[var(--ui-text)]">{{ item.fileName }}</span>
+                <span class="text-[var(--ui-text-subtle)]">{{ formatBytes(item.sizeBytes) }} · {{ formatTime(item.modifiedAt) }}</span>
+              </div>
+              <UiButton
+                size="sm"
+                :variant="selectedServerFile === item.fileName ? 'primary' : 'outline'"
+                class="h-7 shrink-0"
+                :disabled="previewing || restoring"
+                @click="handleSelectServerFile(item.fileName)"
+              >
+                {{ selectedServerFile === item.fileName ? '已载入' : '载入预览' }}
+              </UiButton>
+            </li>
+          </ul>
+        </div>
+
         <template v-if="preview">
           <div
             v-if="preview.isMultiTenant && sourceTenantOptions.length"
@@ -503,12 +593,45 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             v-model="restoreSite"
             :disabled="restoring || !preview.hasSite"
             class="max-sm:min-h-10"
-            :label="preview.hasSite ? '同时恢复站点配置（标题、Logo、主题等）' : '备份中不含站点配置'"
+            :label="preview.hasSite ? '同时恢复站点配置（含标题、Logo、主题与自定义搜索引擎）' : '备份中不含站点配置'"
           />
+
+          <UiSwitch
+            v-if="preview.hasWidgets"
+            v-model="restoreWidgets"
+            :disabled="restoring"
+            class="max-sm:min-h-10"
+            :label="`同时恢复桌面便签与待办（含 ${preview.widgetsTodoCount ?? 0} 条待办）`"
+          />
+
+          <div
+            v-if="restoreMode === 'replace' && (preview.affectedSharesCount ?? 0) > 0"
+            class="grid gap-2 rounded-xl border border-[var(--ui-warning)]/40 bg-[var(--ui-warning-soft,var(--ui-subtle))] p-3.5"
+          >
+            <p class="text-xs font-medium text-[var(--ui-text)]">
+              当前空间存在 {{ preview.affectedSharesCount }} 个活跃分享链接。覆盖恢复将重建分类 ID，请选择处理方式：
+            </p>
+            <div class="flex flex-wrap gap-4 text-xs">
+              <label class="inline-flex cursor-pointer items-center gap-1.5">
+                <input v-model="shareStrategy" type="radio" value="revoke" class="accent-[var(--ui-accent)]" />
+                <span>撤销全部失效分享（安全推荐）</span>
+              </label>
+              <label class="inline-flex cursor-pointer items-center gap-1.5">
+                <input v-model="shareStrategy" type="radio" value="rebind" class="accent-[var(--ui-accent)]" />
+                <span>按同名分类路径重新关联（无法匹配的撤销）</span>
+              </label>
+            </div>
+          </div>
+
+          <UiAlert v-if="preview.excludedNotes?.length" variant="info" title="安全凭证说明">
+            <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+              <li v-for="(note, idx) in preview.excludedNotes" :key="idx">{{ note }}</li>
+            </ul>
+          </UiAlert>
 
           <UiAlert v-if="restoreResult" variant="success" title="恢复完成">
             <p class="text-xs">
-              新建分类 {{ restoreResult.categoriesCreated }} 个，新建链接 {{ restoreResult.linksCreated }} 条，跳过 {{ restoreResult.linksSkipped }} 条{{ restoreResult.siteUpdated ? '，站点配置已更新' : '' }}。
+              新建分类 {{ restoreResult.categoriesCreated }} 个，新建链接 {{ restoreResult.linksCreated }} 条，跳过 {{ restoreResult.linksSkipped }} 条{{ restoreResult.siteUpdated ? '，站点配置已更新' : '' }}{{ restoreResult.widgetsRestored ? '，便签/待办已恢复' : '' }}{{ restoreResult.sharesRebound ? `，重新关联 ${restoreResult.sharesRebound} 个分享` : '' }}{{ restoreResult.sharesRevoked ? `，撤销 ${restoreResult.sharesRevoked} 个失效分享` : '' }}。
             </p>
             <template #action><UiButton size="sm" @click="reloadPage">刷新页面</UiButton></template>
           </UiAlert>

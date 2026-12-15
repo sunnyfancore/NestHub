@@ -260,10 +260,16 @@ export interface RestoreTenantOption {
   linksCount: number
 }
 
+export type RestoreShareStrategy = 'revoke' | 'rebind'
+
 export interface RestorePreview {
   categoriesCount: number
   linksCount: number
   hasSite: boolean
+  hasWidgets?: boolean
+  widgetsTodoCount?: number
+  affectedSharesCount?: number
+  excludedNotes?: string[]
   existingCategories: number
   existingLinks: number
   duplicateLinks: number
@@ -280,6 +286,15 @@ export interface RestoreResult {
   linksCreated: number
   linksSkipped: number
   siteUpdated: boolean
+  widgetsRestored?: boolean
+  sharesRevoked?: number
+  sharesRebound?: number
+}
+
+export interface ServerBackupFileItem {
+  fileName: string
+  sizeBytes: number
+  modifiedAt: string
 }
 
 export interface BackupConfig {
@@ -381,4 +396,62 @@ export interface PasskeyItem {
   name: string
   createdAt: string
   lastUsedAt?: string | null
+}
+
+export interface PasskeyDiagnostics {
+  publicBaseUrl: string
+  effectiveOrigin: string
+  effectiveRpId: string
+  httpsReady: boolean
+  usingPublicBaseUrl: boolean
+  hint: string
+}
+
+export interface ActiveSessionItem {
+  id: string
+  userAgent: string
+  ip: string
+  createdAt: string
+  lastSeenAt: string
+  expiresAt?: string | null
+  current: boolean
+}
+
+export interface DashboardTopLink {
+  id: string
+  title: string
+  url: string
+  iconUrl?: string | null
+  fontIcon?: string | null
+  categoryName: string
+  clickCount: number
+}
+
+export interface DashboardSummary {
+  categoryCount: number
+  linkCount: number
+  brokenLinkCount?: number
+  intranetLinkCount?: number
+  brokenIconCount?: number
+  topLinks?: DashboardTopLink[]
+  security?: {
+    twoFactorEnabled: boolean
+    passkeyCount: number
+    activeSessionCount: number
+  }
+  backup?: {
+    enabled: boolean
+    lastRunAt?: string | null
+    lastStatus?: string | null
+    lastError?: string | null
+  } | null
+  ops?: {
+    dbOpenConns: number
+    dbWaitCount: number
+    dbWaitDurationMs: number
+    cacheHits: number
+    cacheMisses: number
+    iconCacheFiles: number
+    iconCacheBytes: number
+  } | null
 }

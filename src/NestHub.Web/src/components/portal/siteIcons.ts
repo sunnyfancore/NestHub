@@ -1,4 +1,10 @@
-import axios from 'axios'
+import { createHttpClient } from '@/api/http'
+
+const anonymousHttp = createHttpClient({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  timeout: 6500,
+  auth: false,
+})
 
 const discoveries = new Map<string, Promise<string[]>>()
 const waiting: Array<() => void> = []
@@ -133,7 +139,7 @@ export function discoverSiteIcons(url: string): Promise<string[]> {
     waiting.push(() => {
       active++
       // Anonymous discovery must not attach the NestHub login token to outbound websites.
-      axios.get<string[]>(`${import.meta.env.VITE_API_BASE_URL || '/api'}/site-icons`, {
+      anonymousHttp.get<string[]>('/site-icons', {
         params: { url }, timeout: 6500,
       }).then(({ data }) => resolve(Array.isArray(data) ? data.filter(icon => /^https?:\/\//i.test(icon)).slice(0, 8) : []))
         .catch(() => resolve([]))

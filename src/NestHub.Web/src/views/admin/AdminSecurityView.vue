@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Copy, Fingerprint, History, KeyRound, Lock, Mail, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2 } from 'lucide-vue-next'
+import { Check, Copy, Fingerprint, History, KeyRound, Laptop, Lock, LogOut, Mail, Pencil, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2, X } from 'lucide-vue-next'
 import { getSecurityAuditLogs } from '@/api/admin'
-import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, setupTwoFactor } from '@/api/auth'
-import { deletePasskey, getPasskeyRegisterOptions, listPasskeys, verifyPasskeyRegister } from '@/api/passkeys'
+import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, listActiveSessions, regenerateRecoveryCodes, revokeOtherSessions, revokeSession, setupTwoFactor } from '@/api/auth'
+import { deletePasskey, getPasskeyDiagnostics, getPasskeyRegisterOptions, listPasskeys, renamePasskey, verifyPasskeyRegister } from '@/api/passkeys'
 import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
 import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSpinner, UiSwitch } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
@@ -11,7 +11,7 @@ import { qrCodeSvg } from '@/lib/qrcode'
 import { copyText } from '@/lib/utils'
 import { createPasskeyCredential, formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
-import type { PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
+import type { ActiveSessionItem, PasskeyDiagnostics, PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
 const authStore = useAuthStore()
 
@@ -229,6 +229,7 @@ const ACTION_LABELS: Record<string, string> = {
   passkey_registered: '注册通行密钥',
   passkey_deleted: '删除通行密钥',
   passkey_login: '通行密钥登录',
+  '2fa_recovery_regenerated': '重置两步恢复码',
 }
 
 /** 将服务端事件标识翻译为中文，兼容大小写与点号写法，未知事件原样展示。 */
@@ -266,19 +267,157 @@ async function loadAuditLogs() {
 
 const passkeySupported = isPasskeySupported()
 const passkeys = ref<PasskeyItem[]>([])
+const passkeyDiagnostics = ref<PasskeyDiagnostics | null>(null)
 const passkeysLoading = ref(false)
 const passkeyName = ref('')
 const passkeyRegistering = ref(false)
 const passkeyDeletingId = ref('')
+const editingPasskeyId = ref('')
+const editingPasskeyName = ref('')
+const renamingPasskey = ref(false)
 
 async function loadPasskeys() {
   passkeysLoading.value = true
   try {
-    passkeys.value = await listPasskeys()
+    const [list, diag] = await Promise.all([
+      listPasskeys(),
+      getPasskeyDiagnostics().catch(() => null),
+    ])
+    passkeys.value = list
+    passkeyDiagnostics.value = diag
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '获取通行密钥列表失败。')
   } finally {
     passkeysLoading.value = false
+  }
+}
+
+function startRenamePasskey(item: PasskeyItem) {
+  editingPasskeyId.value = item.id
+  editingPasskeyName.value = item.name || ''
+}
+
+function cancelRenamePasskey() {
+  editingPasskeyId.value = ''
+  editingPasskeyName.value = ''
+}
+
+async function confirmRenamePasskey(item: PasskeyItem) {
+  if (renamingPasskey.value) return
+  const trimmed = editingPasskeyName.value.trim()
+  if (!trimmed || trimmed.length > 80) {
+    toast.warning('名称长度需为 1 - 80 个字符。')
+    return
+  }
+  renamingPasskey.value = true
+  try {
+    const updated = await renamePasskey(item.id, trimmed)
+    passkeys.value = passkeys.value.map(entry => (entry.id === item.id ? updated : entry))
+    cancelRenamePasskey()
+    toast.success('通行密钥名称已更新。')
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '重命名失败。')
+  } finally {
+    renamingPasskey.value = false
+  }
+}
+
+// ── 2FA 重生恢复码 ──
+const regenOpen = ref(false)
+const regenForm = ref({ password: '', code: '' })
+const regenLoading = ref(false)
+
+function openRegenCodes() {
+  regenForm.value = { password: '', code: '' }
+  regenOpen.value = true
+}
+
+async function confirmRegenCodes() {
+  if (regenLoading.value) return
+  const code = regenForm.value.code.replace(/\s/g, '')
+  if (!regenForm.value.password || !/^\d{6}$/.test(code)) {
+    toast.warning('请输入登录密码与当前 6 位动态验证码。')
+    return
+  }
+  regenLoading.value = true
+  try {
+    const { recoveryCodes: fresh } = await regenerateRecoveryCodes(regenForm.value.password, code)
+    regenOpen.value = false
+    setupData.value = null
+    recoveryCodes.value = fresh ?? []
+    setupOpen.value = true
+    toast.success('恢复码已重新生成，旧恢复码已失效。')
+    await loadTwoFactor()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '重新生成恢复码失败。')
+  } finally {
+    regenLoading.value = false
+  }
+}
+
+// ── 活跃登录设备会话管理 ──
+const sessions = ref<ActiveSessionItem[]>([])
+const sessionsLoading = ref(false)
+const revokingSessionId = ref('')
+const revokingOthers = ref(false)
+
+function formatDeviceLabel(ua: string) {
+  if (!ua) return '未知设备'
+  const os = /Windows/i.test(ua) ? 'Windows' : /Macintosh|Mac OS/i.test(ua) ? 'macOS' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Android/i.test(ua) ? 'Android' : /Linux/i.test(ua) ? 'Linux' : '未知系统'
+  const browser = /Edg\//i.test(ua) ? 'Edge' : /Chrome\//i.test(ua) ? 'Chrome' : /Firefox\//i.test(ua) ? 'Firefox' : /Safari\//i.test(ua) ? 'Safari' : '浏览器'
+  return `${os} · ${browser}`
+}
+
+async function loadSessions() {
+  sessionsLoading.value = true
+  try {
+    sessions.value = await listActiveSessions()
+  } catch {
+    // 兼容未启会话管理的旧后端
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function handleRevokeSession(item: ActiveSessionItem) {
+  if (revokingSessionId.value) return
+  const confirmed = await confirmDialog({
+    title: '下线设备',
+    message: `确认将「${formatDeviceLabel(item.userAgent)} (${item.ip || '未知 IP'})」强制退出登录吗？`,
+    confirmText: '强制下线',
+    variant: 'danger',
+  })
+  if (!confirmed) return
+  revokingSessionId.value = item.id
+  try {
+    await revokeSession(item.id)
+    toast.success('该设备会话已失效。')
+    await loadSessions()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '下线设备失败。')
+  } finally {
+    revokingSessionId.value = ''
+  }
+}
+
+async function handleRevokeOthers() {
+  if (revokingOthers.value) return
+  const confirmed = await confirmDialog({
+    title: '退出其他全部设备',
+    message: '将撤销除当前设备外的全部活跃登录会话，其他设备需重新登录。确认继续？',
+    confirmText: '全部退出',
+    variant: 'danger',
+  })
+  if (!confirmed) return
+  revokingOthers.value = true
+  try {
+    const { revoked } = await revokeOtherSessions()
+    toast.success(`已退出其他 ${revoked} 台设备。`)
+    await loadSessions()
+  } catch (error: any) {
+    toast.error(error?.response?.data?.message || '操作失败。')
+  } finally {
+    revokingOthers.value = false
   }
 }
 
@@ -328,6 +467,7 @@ async function handleDeletePasskey(item: PasskeyItem) {
 onMounted(() => {
   void loadTwoFactor()
   void loadPasskeys()
+  void loadSessions()
   void load()
   void loadAuditLogs()
 })
@@ -366,14 +506,14 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           个。恢复码可在手机丢失时代替动态码登录，每个仅能使用一次。
         </p>
         <p v-else class="text-[13px] text-[var(--ui-text-muted)]">尚未开启两步验证，建议立即开启以防密码泄露。</p>
-        <UiButton
-          v-if="twoFactor?.enabled"
-          variant="danger-outline"
-          class="shrink-0 max-sm:min-h-10"
-          @click="openDisable"
-        >
-          <ShieldOff class="size-4" aria-hidden="true" />关闭两步验证
-        </UiButton>
+        <div v-if="twoFactor?.enabled" class="flex flex-wrap items-center gap-2 shrink-0">
+          <UiButton variant="outline" class="max-sm:min-h-10" @click="openRegenCodes">
+            <KeyRound class="size-4" aria-hidden="true" />重新生成恢复码
+          </UiButton>
+          <UiButton variant="danger-outline" class="max-sm:min-h-10" @click="openDisable">
+            <ShieldOff class="size-4" aria-hidden="true" />关闭两步验证
+          </UiButton>
+        </div>
         <UiButton v-else variant="primary" class="shrink-0 max-sm:min-h-10" :disabled="!twoFactor" @click="openSetup">
           <ShieldCheck class="size-4" aria-hidden="true" />开启两步验证
         </UiButton>
@@ -394,6 +534,22 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         <UiBadge :variant="passkeys.length ? 'success' : 'default'" dot>{{ passkeys.length ? `已绑定 ${passkeys.length} 个` : '未绑定' }}</UiBadge>
       </div>
       <div class="grid gap-4 p-4 sm:p-6">
+        <div
+          v-if="passkeyDiagnostics"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3.5 py-2.5 text-xs"
+        >
+          <div class="min-w-0">
+            <span class="font-medium text-[var(--ui-text)]">当前识别站点：</span>
+            <code class="font-mono text-[var(--ui-text-muted)]">{{ passkeyDiagnostics.effectiveOrigin || '未配置' }}</code>
+            <span class="ml-2 text-[var(--ui-text-subtle)]">RP ID: <code>{{ passkeyDiagnostics.effectiveRpId || '—' }}</code></span>
+          </div>
+          <UiBadge :variant="passkeyDiagnostics.httpsReady ? 'success' : 'warning'" dot>
+            {{ passkeyDiagnostics.httpsReady ? 'HTTPS 就绪' : '反代/HTTPS 未就绪' }}
+          </UiBadge>
+          <p v-if="!passkeyDiagnostics.httpsReady && passkeyDiagnostics.hint" class="w-full text-[var(--ui-warning)]">
+            {{ passkeyDiagnostics.hint }}
+          </p>
+        </div>
         <UiAlert
           v-if="!passkeySupported"
           variant="warning"
@@ -426,25 +582,88 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             :key="item.id"
             class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
           >
-            <div class="min-w-0">
+            <div v-if="editingPasskeyId === item.id" class="flex min-w-0 flex-1 items-center gap-2">
+              <UiInput v-model="editingPasskeyName" :maxlength="80" class="h-8 flex-1" @enter="confirmRenamePasskey(item)" />
+              <UiButton size="icon" variant="primary" class="size-8" :loading="renamingPasskey" aria-label="保存名称" @click="confirmRenamePasskey(item)">
+                <Check v-if="!renamingPasskey" class="size-3.5" aria-hidden="true" />
+              </UiButton>
+              <UiButton size="icon" variant="ghost" class="size-8" :disabled="renamingPasskey" aria-label="取消" @click="cancelRenamePasskey">
+                <X class="size-3.5" aria-hidden="true" />
+              </UiButton>
+            </div>
+            <div v-else class="min-w-0">
               <p class="truncate text-[13px] font-medium text-[var(--ui-text)]">{{ item.name || '未命名通行密钥' }}</p>
               <p class="mt-0.5 text-xs text-[var(--ui-text-subtle)]">
                 添加于 {{ formatTime(item.createdAt) }}
                 <template v-if="item.lastUsedAt"> · 最近使用 {{ formatTime(item.lastUsedAt) }}</template>
               </p>
             </div>
-            <UiButton
-              size="sm"
-              variant="danger-outline"
-              :loading="passkeyDeletingId === item.id"
-              :disabled="Boolean(passkeyDeletingId && passkeyDeletingId !== item.id)"
-              @click="handleDeletePasskey(item)"
-            >
-              <Trash2 v-if="passkeyDeletingId !== item.id" class="size-3.5" aria-hidden="true" />删除
-            </UiButton>
+            <div v-if="editingPasskeyId !== item.id" class="flex items-center gap-1.5">
+              <UiButton size="sm" variant="ghost" aria-label="重命名通行密钥" @click="startRenamePasskey(item)">
+                <Pencil class="size-3.5" aria-hidden="true" />改名
+              </UiButton>
+              <UiButton
+                size="sm"
+                variant="danger-outline"
+                :loading="passkeyDeletingId === item.id"
+                :disabled="Boolean(passkeyDeletingId && passkeyDeletingId !== item.id)"
+                @click="handleDeletePasskey(item)"
+              >
+                <Trash2 v-if="passkeyDeletingId !== item.id" class="size-3.5" aria-hidden="true" />删除
+              </UiButton>
+            </div>
           </li>
         </ul>
         <p v-else-if="!passkeysLoading" :class="hintClass">暂未绑定通行密钥。添加后即可在登录页一键使用指纹、面容或安全密钥登录。</p>
+      </div>
+    </section>
+
+    <!-- 活跃登录设备（所有用户可见） -->
+    <section :class="cardClass" aria-labelledby="sessions-title">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Laptop class="size-4" aria-hidden="true" /></span>
+          <div class="min-w-0">
+            <h2 id="sessions-title" class="text-[15px] font-semibold text-[var(--ui-text)]">活跃登录设备</h2>
+            <p :class="hintClass">查看当前账号所有未过期的登录设备，可随时将异常或闲置设备强制下线。</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <UiButton v-if="sessions.filter(s => !s.current).length" size="sm" variant="danger-outline" :loading="revokingOthers" @click="handleRevokeOthers">
+            <LogOut v-if="!revokingOthers" class="size-3.5" aria-hidden="true" />退出其他设备
+          </UiButton>
+          <UiButton size="sm" variant="ghost" :loading="sessionsLoading" @click="loadSessions">
+            <RefreshCw v-if="!sessionsLoading" class="size-3.5" aria-hidden="true" />
+          </UiButton>
+        </div>
+      </div>
+      <div class="relative min-h-20 p-4 sm:p-6">
+        <UiSpinner v-if="sessionsLoading && !sessions.length" overlay label="正在读取活跃会话…" />
+        <ul v-if="sessions.length" class="divide-y divide-[var(--ui-border)] rounded-xl border border-[var(--ui-border)]">
+          <li v-for="item in sessions" :key="item.id" class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[13px] font-medium text-[var(--ui-text)]">{{ formatDeviceLabel(item.userAgent) }}</span>
+                <UiBadge v-if="item.current" variant="success" dot>当前设备</UiBadge>
+                <span v-if="item.ip" class="font-mono text-xs text-[var(--ui-text-subtle)]">{{ item.ip }}</span>
+              </div>
+              <p class="mt-0.5 text-xs text-[var(--ui-text-subtle)]">
+                登录于 {{ formatTime(item.createdAt) }} · 最近活跃 {{ formatTime(item.lastSeenAt) }}
+              </p>
+            </div>
+            <UiButton
+              v-if="!item.current"
+              size="sm"
+              variant="danger-outline"
+              :loading="revokingSessionId === item.id"
+              :disabled="Boolean(revokingSessionId && revokingSessionId !== item.id)"
+              @click="handleRevokeSession(item)"
+            >
+              <LogOut v-if="revokingSessionId !== item.id" class="size-3.5" aria-hidden="true" />下线
+            </UiButton>
+          </li>
+        </ul>
+        <p v-else-if="!sessionsLoading" :class="hintClass">当前会话未记录设备列表，重新登录后将自动记录。</p>
       </div>
     </section>
 
@@ -668,6 +887,28 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <template #footer>
         <UiButton class="max-sm:min-h-10" :disabled="disabling" @click="disableOpen = false">取消</UiButton>
         <UiButton type="submit" form="twofa-disable-form" variant="danger" class="max-sm:min-h-10" :loading="disabling">确认关闭</UiButton>
+      </template>
+    </UiDialog>
+
+    <!-- 重新生成恢复码 -->
+    <UiDialog v-model:open="regenOpen" title="重新生成恢复码" description="验证密码和当前 6 位动态码后，将生成 8 个新恢复码并立即作废原有恢复码。" max-width="420px" :prevent-close="regenLoading">
+      <form id="twofa-regen-form" class="grid gap-4" @submit.prevent="confirmRegenCodes">
+        <div class="grid gap-1.5">
+          <label for="twofa-regen-password" :class="labelClass">登录密码</label>
+          <UiInput id="twofa-regen-password" v-model="regenForm.password" class="max-sm:h-11 max-sm:text-base" type="password" show-password autocomplete="current-password" placeholder="请输入登录密码">
+            <template #prefix><Lock class="size-4" /></template>
+          </UiInput>
+        </div>
+        <div class="grid gap-1.5">
+          <label for="twofa-regen-code" :class="labelClass">6 位动态验证码</label>
+          <UiInput id="twofa-regen-code" v-model="regenForm.code" class="max-sm:h-11 max-sm:text-base [&_input]:font-mono [&_input]:tracking-[0.2em]" :maxlength="7" autocomplete="one-time-code" placeholder="123456">
+            <template #prefix><KeyRound class="size-4" /></template>
+          </UiInput>
+        </div>
+      </form>
+      <template #footer>
+        <UiButton class="max-sm:min-h-10" :disabled="regenLoading" @click="regenOpen = false">取消</UiButton>
+        <UiButton type="submit" form="twofa-regen-form" variant="primary" class="max-sm:min-h-10" :loading="regenLoading">生成新恢复码</UiButton>
       </template>
     </UiDialog>
   </div>

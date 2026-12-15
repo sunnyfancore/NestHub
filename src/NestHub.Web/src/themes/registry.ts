@@ -63,16 +63,40 @@ export function getThemeDef(name?: string | null): ThemeDef {
   return themeMap.get(resolveTheme(name))!
 }
 
+const navLoaders: Record<NavLayout, () => Promise<unknown>> = {
+  classic: () => import('@/styles/portal/nav-classic.css'),
+  topbar: () => import('@/styles/portal/nav-topbar.css'),
+  dock: () => import('@/styles/portal/nav-dock.css'),
+  workspace: () => import('@/styles/portal/nav-workspace.css'),
+}
+
+const navPromises = new Map<NavLayout, Promise<void>>()
+
+function loadNavLayout(nav: NavLayout): Promise<void> {
+  const cached = navPromises.get(nav)
+  if (cached) return cached
+  const pending = navLoaders[nav]().then(
+    () => undefined,
+    (error: unknown) => {
+      navPromises.delete(nav)
+      console.warn(`[NestHub] 布局样式加载失败：${nav}`, error)
+    },
+  )
+  navPromises.set(nav, pending)
+  return pending
+}
+
 const skinPromises = new Map<ThemeName, Promise<void>>()
 
 /**
- * 按需加载主题皮肤样式；同一主题的加载中或已完成的 Promise 会被复用。
+ * 按需加载主题皮肤与对应导航布局样式；同一主题的加载中或已完成的 Promise 会被复用。
  * 加载失败时移除缓存以便下次重试，皮肤缺失不会阻断页面渲染。
  */
 export function loadThemeSkin(name?: string | null): Promise<void> {
   const theme = getThemeDef(name)
+  const navReady = loadNavLayout(theme.nav)
   const cached = skinPromises.get(theme.name)
-  if (cached) return cached
+  if (cached) return Promise.all([navReady, cached]).then(() => undefined)
   const pending = theme.loadSkin().then(
     () => undefined,
     (error: unknown) => {
@@ -81,5 +105,5 @@ export function loadThemeSkin(name?: string | null): Promise<void> {
     },
   )
   skinPromises.set(theme.name, pending)
-  return pending
+  return Promise.all([navReady, pending]).then(() => undefined)
 }

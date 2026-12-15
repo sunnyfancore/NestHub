@@ -1,5 +1,5 @@
 import { http } from '@/api/http'
-import type { AuthResponse, ProfileResponse, TotpRequiredResponse, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
+import type { ActiveSessionItem, AuthResponse, ProfileResponse, TotpRequiredResponse, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
 /** 登录；账号开启两步验证且未携带 totpCode 时返回 requiresTotp 而非令牌。 */
 export async function login(payload: {
@@ -51,5 +51,24 @@ export async function enableTwoFactor(code: string): Promise<{ recoveryCodes: st
 
 export async function disableTwoFactor(password: string, code: string): Promise<{ message: string }> {
   const { data } = await http.post<{ message: string }>('/auth/2fa/disable', { password, code })
+  return data
+}
+
+export async function regenerateRecoveryCodes(password: string, code: string): Promise<{ recoveryCodes: string[] }> {
+  const { data } = await http.post<{ recoveryCodes: string[] }>('/auth/2fa/recovery-codes', { password, code })
+  return data
+}
+
+export async function listActiveSessions(): Promise<ActiveSessionItem[]> {
+  const { data } = await http.get<ActiveSessionItem[]>('/auth/sessions')
+  return data
+}
+
+export async function revokeSession(id: string): Promise<void> {
+  await http.delete(`/auth/sessions/${encodeURIComponent(id)}`)
+}
+
+export async function revokeOtherSessions(): Promise<{ revoked: number }> {
+  const { data } = await http.post<{ revoked: number }>('/auth/sessions/revoke-others', {})
   return data
 }

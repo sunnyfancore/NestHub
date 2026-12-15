@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios'
+import { isHttpError } from '@/api/http'
 import { onBeforeUnmount, onMounted, ref, toRaw, watch, type Ref } from 'vue'
 import { fetchPortalConditional, type PortalFetchResult } from '@/api/portal'
 import { AUTH_TOKEN_KEY, onSameIdentityRenewal, useAuthStore } from '@/stores/auth'
@@ -434,7 +434,7 @@ export function usePortalResource({ saving = ref(false), onApplied }: PortalOpti
       return true
     } catch (error) {
       if (current() && !background) {
-        portalError.value = (isAxiosError(error) && error.response?.data?.message) || '导航暂时无法加载，请检查网络后重试。'
+        portalError.value = (isHttpError(error) && error.response?.data?.message) || '导航暂时无法加载，请检查网络后重试。'
       }
       return false
     } finally {

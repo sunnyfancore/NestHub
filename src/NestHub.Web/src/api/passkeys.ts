@@ -5,7 +5,12 @@ import type {
   ServerCreationOptions,
   ServerRequestOptions,
 } from '@/lib/webauthn'
-import type { AuthResponse, PasskeyItem } from '@/types/models'
+import type { AuthResponse, PasskeyDiagnostics, PasskeyItem } from '@/types/models'
+
+export async function getPasskeyDiagnostics(): Promise<PasskeyDiagnostics> {
+  const { data } = await http.get<PasskeyDiagnostics>('/auth/passkeys/diagnostics')
+  return data
+}
 
 export async function listPasskeys(): Promise<PasskeyItem[]> {
   const { data } = await http.get<PasskeyItem[]>('/auth/passkeys')
@@ -26,6 +31,11 @@ export async function verifyPasskeyRegister(
 
 export async function deletePasskey(id: string): Promise<void> {
   await http.delete(`/auth/passkeys/${encodeURIComponent(id)}`)
+}
+
+export async function renamePasskey(id: string, name: string): Promise<PasskeyItem> {
+  const { data } = await http.patch<PasskeyItem>(`/auth/passkeys/${encodeURIComponent(id)}`, { name })
+  return data
 }
 
 export async function getPasskeyLoginOptions(email?: string): Promise<ServerRequestOptions> {

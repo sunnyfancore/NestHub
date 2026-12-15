@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "axios": "^1.15.0",
     "clsx": "^2.1.1",
     "font-awesome": "^4.7.0",
     "lucide-vue-next": "^1.0.0",

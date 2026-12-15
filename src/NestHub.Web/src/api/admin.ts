@@ -14,8 +14,10 @@ import type {
   RestoreMode,
   RestorePreview,
   RestoreResult,
+  RestoreShareStrategy,
   SaveBackupConfigRequest,
   SecurityAuditLog,
+  ServerBackupFileItem,
 } from '@/types/models'
 
 function tenantParams(targetTenantId?: string) {
@@ -122,13 +124,56 @@ export async function previewRestore(
 
 /** 执行 JSON 备份恢复：merge 跳过已存在的链接，replace 先清空当前租户的分类与链接。 */
 export async function restoreBackup(
-  payload: { mode: RestoreMode; restoreSite: boolean; backup: unknown; sourceTenantId?: string },
+  payload: {
+    mode: RestoreMode
+    restoreSite: boolean
+    restoreWidgets?: boolean
+    shareStrategy?: RestoreShareStrategy
+    backup: unknown
+    sourceTenantId?: string
+  },
   targetTenantId?: string,
 ): Promise<RestoreResult> {
   const { data } = await http.post<RestoreResult>('/admin/restore', payload, {
     params: tenantParams(targetTenantId),
     timeout: 120000,
   })
+  return data
+}
+
+export async function listServerBackupFiles(): Promise<ServerBackupFileItem[]> {
+  const { data } = await http.get<ServerBackupFileItem[]>('/admin/backup/files')
+  return data
+}
+
+export async function previewServerBackupFile(
+  fileName: string,
+  sourceTenantId?: string,
+): Promise<RestorePreview> {
+  const params = sourceTenantId ? { sourceTenantId } : {}
+  const { data } = await http.post<RestorePreview>(
+    `/admin/backup/files/${encodeURIComponent(fileName)}/preview`,
+    {},
+    { params, timeout: 60000 },
+  )
+  return data
+}
+
+export async function restoreServerBackupFile(
+  fileName: string,
+  payload: {
+    mode: RestoreMode
+    restoreSite: boolean
+    restoreWidgets?: boolean
+    shareStrategy?: RestoreShareStrategy
+    sourceTenantId?: string
+  },
+): Promise<RestoreResult> {
+  const { data } = await http.post<RestoreResult>(
+    `/admin/backup/files/${encodeURIComponent(fileName)}/restore`,
+    payload,
+    { timeout: 120000 },
+  )
   return data
 }
 

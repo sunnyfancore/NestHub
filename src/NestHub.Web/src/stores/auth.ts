@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios'
+import { isHttpError } from '@/api/http'
 import { defineStore } from 'pinia'
 import { getProfile, login, renewToken } from '@/api/auth'
 import { getPasskeyLoginOptions, verifyPasskeyLogin } from '@/api/passkeys'
@@ -165,7 +165,7 @@ export const useAuthStore = defineStore('auth', {
         }
         return true
       }).catch(error => {
-        const status = isAxiosError(error) && error.response?.status
+        const status = isHttpError(error) && error.response?.status
         if ((status === 401 || status === 403) && current() && renewPromise === pending) this.clear()
         return false
       }).finally(() => {

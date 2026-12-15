@@ -1,22 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue'
 import {
+  Activity,
   ArrowRight,
   ArrowUpRight,
   Building2,
+  CloudUpload,
   ExternalLink,
+  Flame,
   FolderTree,
   HardDriveDownload,
+  ImageOff,
   Link2,
   Palette,
+  Server,
   Share2,
+  ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-vue-next'
-import { getAppInfo, type AppInfo } from '@/api/app'
+import { getAppInfo, getDashboardSummary, type AppInfo } from '@/api/app'
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { UiBadge, UiButton, UiSpinner } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import type { DashboardSummary } from '@/types/models'
 
 interface KpiCard { label: string; value: string; hint: string; icon: Component; to: string; tone: 'accent' | 'slate'; numeric: boolean }
 interface QuickAction { title: string; description: string; to: string; icon: Component }
@@ -24,6 +31,7 @@ interface QuickAction { title: string; description: string; to: string; icon: Co
 const authStore = useAuthStore()
 const loading = ref(false)
 const appInfo = ref<AppInfo | null>(null)
+const summary = ref<DashboardSummary | null>(null)
 const loadError = ref('')
 
 async function load() {
@@ -32,13 +40,33 @@ async function load() {
   loadError.value = ''
 
   try {
-    appInfo.value = await getAppInfo()
+    const [info, cockpit] = await Promise.all([
+      getAppInfo(),
+      getDashboardSummary().catch(() => null),
+    ])
+    appInfo.value = info
+    summary.value = cockpit
   } catch (error: any) {
     loadError.value = error?.response?.data?.message || '获取后台概览失败。'
   } finally {
     loading.value = false
   }
 }
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+}
+
+const cacheHitRate = computed(() => {
+  const ops = summary.value?.ops
+  if (!ops) return '—'
+  const total = ops.cacheHits + ops.cacheMisses
+  return total > 0 ? `${((ops.cacheHits / total) * 100).toFixed(1)}%` : '—'
+})
+
+const abnormalLinks = computed(() => (summary.value?.brokenLinkCount ?? 0) + (summary.value?.intranetLinkCount ?? 0))
 
 onMounted(load)
 
@@ -151,6 +179,93 @@ const quickActions: QuickAction[] = [
           </div>
         </div>
       </RouterLink>
+    </section>
+
+    <!-- Cockpit: Health, Security, Top Links & Ops -->
+    <section v-if="summary" aria-label="运行驾驶舱" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <!-- Health & Security -->
+      <div class="grid gap-3 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 sm:p-5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ui-text)]">
+            <Activity class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />空间健康与安全
+          </h2>
+          <RouterLink to="/admin/links" class="text-xs font-medium text-[var(--ui-accent)] hover:underline">去处理</RouterLink>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <RouterLink to="/admin/links" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+            <div class="text-xs text-[var(--ui-text-subtle)]">异常 / 失效链接</div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-xl font-semibold tabular-nums" :class="(summary.brokenLinkCount ?? 0) > 0 ? 'text-[var(--ui-danger)]' : 'text-[var(--ui-text)]'">
+                {{ abnormalLinks }}
+              </span>
+              <span class="text-[11px] text-[var(--ui-text-muted)]">失效 {{ summary.brokenLinkCount ?? 0 }} · 超时 {{ summary.intranetLinkCount ?? 0 }}</span>
+            </div>
+          </RouterLink>
+          <RouterLink to="/admin/links" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+            <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><ImageOff class="size-3" aria-hidden="true" />待修复破图</div>
+            <div class="mt-1 text-xl font-semibold tabular-nums" :class="(summary.brokenIconCount ?? 0) > 0 ? 'text-[var(--ui-warning)]' : 'text-[var(--ui-text)]'">
+              {{ summary.brokenIconCount ?? 0 }}
+            </div>
+          </RouterLink>
+        </div>
+        <div v-if="summary.security" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] px-3 py-2.5 text-xs">
+          <span class="inline-flex items-center gap-1.5 font-medium text-[var(--ui-text)]">
+            <ShieldCheck class="size-3.5 text-[var(--ui-accent)]" aria-hidden="true" />账户安全
+          </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UiBadge :variant="summary.security.twoFactorEnabled ? 'success' : 'warning'" dot>2FA {{ summary.security.twoFactorEnabled ? '已开启' : '未开启' }}</UiBadge>
+            <UiBadge :variant="summary.security.passkeyCount > 0 ? 'success' : 'outline'">Passkey {{ summary.security.passkeyCount }}</UiBadge>
+            <UiBadge variant="outline">活跃设备 {{ summary.security.activeSessionCount }}</UiBadge>
+            <RouterLink to="/admin/security" class="ml-1 font-medium text-[var(--ui-accent)] hover:underline">管理</RouterLink>
+          </div>
+        </div>
+        <div v-if="summary.backup" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] px-3 py-2.5 text-xs">
+          <span class="inline-flex items-center gap-1.5 font-medium text-[var(--ui-text)]">
+            <CloudUpload class="size-3.5 text-[var(--ui-accent)]" aria-hidden="true" />自动备份
+          </span>
+          <div class="flex items-center gap-2">
+            <UiBadge :variant="summary.backup.lastError ? 'danger' : summary.backup.enabled ? 'success' : 'outline'" dot>
+              {{ summary.backup.lastError ? '最近失败' : summary.backup.enabled ? '已启用' : '未启用' }}
+            </UiBadge>
+            <RouterLink to="/admin/backup" class="font-medium text-[var(--ui-accent)] hover:underline">查看</RouterLink>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Frequent Links -->
+      <div class="grid content-start gap-3 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 sm:p-5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ui-text)]">
+            <Flame class="size-4 text-[var(--ui-warning)]" aria-hidden="true" />最常访问书签
+          </h2>
+          <span class="text-xs text-[var(--ui-text-subtle)]">Top {{ summary.topLinks?.length ?? 0 }}</span>
+        </div>
+        <ul v-if="summary.topLinks?.length" class="divide-y divide-[var(--ui-border)]">
+          <li v-for="link in summary.topLinks.slice(0, 6)" :key="link.id" class="flex items-center justify-between gap-3 py-2 text-[13px]">
+            <a :href="link.url" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[var(--ui-text)] hover:text-[var(--ui-accent)]">
+              {{ link.title }}
+            </a>
+            <UiBadge variant="outline" class="hidden shrink-0 sm:inline-flex">{{ link.categoryName || '未分类' }}</UiBadge>
+            <span class="shrink-0 font-mono text-xs tabular-nums text-[var(--ui-text-muted)]">{{ link.clickCount }} 次</span>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-[var(--ui-text-subtle)]">暂无点击记录，前往门户访问书签后将在此展示热度榜。</p>
+
+        <div v-if="summary.ops" class="mt-1 grid grid-cols-3 gap-2 border-t border-[var(--ui-border)] pt-3 text-xs">
+          <div>
+            <span class="inline-flex items-center gap-1 text-[var(--ui-text-subtle)]"><Server class="size-3" aria-hidden="true" />缓存命中</span>
+            <p class="mt-0.5 font-semibold tabular-nums text-[var(--ui-text)]">{{ cacheHitRate }}</p>
+          </div>
+          <div>
+            <span class="text-[var(--ui-text-subtle)]">图标磁盘缓存</span>
+            <p class="mt-0.5 font-semibold tabular-nums text-[var(--ui-text)]">{{ formatBytes(summary.ops.iconCacheBytes) }} ({{ summary.ops.iconCacheFiles }})</p>
+          </div>
+          <div>
+            <span class="text-[var(--ui-text-subtle)]">DB 连接 / 等待</span>
+            <p class="mt-0.5 font-semibold tabular-nums text-[var(--ui-text)]">{{ summary.ops.dbOpenConns }} / {{ summary.ops.dbWaitCount }}</p>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Quick actions -->

@@ -18,6 +18,7 @@ import { ensureFontAwesome, portalHasConfiguredFaIcons } from '@/composables/use
 import { usePortalFeedback } from '@/composables/usePortalFeedback'
 import { usePortalResource } from '@/composables/usePortalResource'
 import { usePortalTheme } from '@/composables/usePortalTheme'
+import { usePwaStatus } from '@/composables/usePwaStatus'
 import { useSidebarKeyboard } from '@/composables/useSidebarKeyboard'
 import { heatScore } from '@/lib/linkHeat'
 import type { IndexedLink } from '@/lib/pinyin'
@@ -87,6 +88,7 @@ function readWorkspaceView(): WorkspaceViewMode {
 const router = useRouter()
 const authStore = useAuthStore()
 const { timeText, dateText, greeting } = useClock()
+const { isOffline, updateReady, reloadForUpdate } = usePwaStatus()
 const { notifySuccess, notifyError, notifyWarning, notifyInfo, confirmDanger } = usePortalFeedback()
 const network = useNetworkZone()
 
@@ -108,6 +110,7 @@ const activeChildTabs = ref<Record<string, string>>({})
 const mobileSidebarOpen = ref(false)
 const selectedTopCategoryId = ref('')
 const dockCategoryId = ref('')
+const selectedTag = ref('')
 const workspaceViewMode = ref<WorkspaceViewMode>(readWorkspaceView())
 const activeSectionId = ref('')
 const paletteVisible = ref(false)
@@ -311,6 +314,7 @@ watch(
     activeChildTabs.value = {}
     selectedTopCategoryId.value = ''
     dockCategoryId.value = ''
+    selectedTag.value = ''
     activeSectionId.value = ''
     scrollTarget = null
     destroySortables()
@@ -598,9 +602,44 @@ function setActiveChildTab(category: PortalCategory, childId: string) {
   })
 }
 
+function parseLinkTags(raw?: string | null): string[] {
+  if (!raw) return []
+  return raw.split(/[,，;；\s]+/).map(item => item.trim()).filter(Boolean)
+}
+
+const hotTags = computed<Array<{ tag: string; count: number }>>(() => {
+  const counts = new Map<string, number>()
+  for (const { link } of linkEntries.value) {
+    const seen = new Set<string>()
+    for (const tag of parseLinkTags(link.tags)) {
+      const key = tag.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, 14)
+})
+
+function linkMatchesSelectedTag(link: PortalLink): boolean {
+  const active = selectedTag.value
+  if (!active) return true
+  const needle = active.toLowerCase()
+  return parseLinkTags(link.tags).some(tag => tag.toLowerCase() === needle)
+}
+
+function toggleTagFilter(tag: string) {
+  selectedTag.value = selectedTag.value === tag ? '' : tag
+}
+
 function categoryDisplayLinks(category: PortalCategory): PortalLink[] {
   const containerId = activeLinkContainerId(category)
-  return containerId ? sortedLinksMap.value.get(containerId) || [] : []
+  const list = containerId ? sortedLinksMap.value.get(containerId) || [] : []
+  if (!selectedTag.value) return list
+  return list.filter(linkMatchesSelectedTag)
 }
 
 function activeLinkContainerId(category: PortalCategory) {
@@ -2429,6 +2468,49 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <div v-if="isOffline || updateReady" class="portal-pwa-bar" role="status" aria-live="polite">
+          <span v-if="isOffline" class="portal-pwa-pill portal-pwa-pill--offline">
+            <span class="portal-pwa-dot" aria-hidden="true"></span>
+            当前处于离线状态 · 正在浏览本地缓存
+          </span>
+          <button
+            v-if="updateReady"
+            type="button"
+            class="portal-pwa-pill portal-pwa-pill--update"
+            @click="reloadForUpdate"
+          >
+            发现新版本 · 点击刷新生效
+          </button>
+        </div>
+
+        <section
+          v-if="hotTags.length && categories.length"
+          class="portal-tag-bar"
+          aria-label="按标签筛选书签"
+        >
+          <button
+            type="button"
+            class="portal-tag-chip"
+            :class="{ 'is-active': !selectedTag }"
+            :aria-pressed="!selectedTag"
+            @click="selectedTag = ''"
+          >
+            全部
+          </button>
+          <button
+            v-for="item in hotTags"
+            :key="item.tag"
+            type="button"
+            class="portal-tag-chip"
+            :class="{ 'is-active': selectedTag === item.tag }"
+            :aria-pressed="selectedTag === item.tag"
+            @click="toggleTagFilter(item.tag)"
+          >
+            <span>#{{ item.tag }}</span>
+            <span class="portal-tag-chip__count">{{ item.count }}</span>
+          </button>
+        </section>
+
         <section
           v-if="frequentLinks.length && categories.length"
           class="portal-frequent"
@@ -2497,6 +2579,7 @@ onBeforeUnmount(() => {
 
           <section
             v-for="category in visibleCategories"
+            v-show="!selectedTag || categoryDisplayLinks(category).length > 0"
             :id="anchorId(category.id)"
             :key="category.id"
             class="portal-section"
@@ -2591,6 +2674,12 @@ onBeforeUnmount(() => {
                       :class="{ 'is-standby': channelOf(link) === 'standby' }"
                       :title="channelOf(link) === 'standby' ? '当前通道：备用地址' : '当前通道：主地址'"
                     >{{ channelOf(link) === 'standby' ? '备' : '主' }}</span>
+                    <span
+                      v-if="portal?.canEdit && link.checkStatus === 3"
+                      class="portal-card__dead"
+                      title="上次巡检不可达 · 建议检查或右键切换备用链"
+                      aria-label="链接上次巡检不可达"
+                    ></span>
                   </span>
 
                   <div class="portal-card__copy">

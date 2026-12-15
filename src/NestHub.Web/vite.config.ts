@@ -56,10 +56,6 @@ export default defineConfig({
             return 'vue'
           }
 
-          if (id.includes('node_modules/axios/')) {
-            return 'http'
-          }
-
           return undefined
         },
       },
