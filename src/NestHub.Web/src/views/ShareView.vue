@@ -9,7 +9,7 @@ import '@/styles/share.css'
 
 interface Info { categoryName: string; requiresPassword: boolean; expireAt: string | null }
 interface ShareLinkItem { title: string; url: string; description?: string; iconUrl?: string | null; fontIcon?: string | null }
-interface Content { categories: { name: string; links: ShareLinkItem[] }[] }
+interface Content { categories: { name: string; links: ShareLinkItem[] }[]; importToken?: string }
 const route = useRoute()
 // Public password failures must not trigger the application's login/token renewal interceptor.
 const client = createHttpClient({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api', timeout: 15000, auth: false })
@@ -40,7 +40,7 @@ async function importToMySpace() {
   try {
     const { data } = await http.post<{ categoriesCreated: number; linksCreated: number; linksSkipped: number }>(
       `/shares/public/${encodeURIComponent(code.value)}/import`,
-      { password: password.value || undefined },
+      { password: password.value || undefined, importToken: content.value.importToken || undefined },
       { timeout: 60000 },
     )
     importNotice.value = `已转存到你的空间：新建分类 ${data.categoriesCreated} 个，导入链接 ${data.linksCreated} 条，跳过重复 ${data.linksSkipped} 条。`
@@ -107,7 +107,9 @@ async function load() {
 }
 let previousReferrer: string | null = null, referrerMeta: HTMLMetaElement | null = null, addedReferrer = false
 let robotsMeta: HTMLMetaElement | null = null
+let previousDark = false
 onMounted(() => {
+  previousDark = document.documentElement.classList.contains('dark')
   try {
     const saved = localStorage.getItem(SHARE_DARK_KEY)
     applyShareDark(saved === '1' || (saved === null && window.matchMedia('(prefers-color-scheme: dark)').matches))
@@ -118,7 +120,7 @@ onMounted(() => {
   referrerMeta.content = 'no-referrer'
   robotsMeta = document.createElement('meta'); robotsMeta.name = 'robots'; robotsMeta.content = 'noindex,nofollow'; document.head.append(robotsMeta)
 })
-onBeforeUnmount(() => { controller?.abort(); clearRetry(); password.value = ''; robotsMeta?.remove(); if (addedReferrer) referrerMeta?.remove(); else if (referrerMeta && previousReferrer !== null) referrerMeta.content = previousReferrer })
+onBeforeUnmount(() => { document.documentElement.classList.toggle('dark', previousDark); controller?.abort(); clearRetry(); password.value = ''; robotsMeta?.remove(); if (addedReferrer) referrerMeta?.remove(); else if (referrerMeta && previousReferrer !== null) referrerMeta.content = previousReferrer })
 watch(code, load, { immediate: true })
 </script>
 
@@ -169,6 +171,7 @@ watch(code, load, { immediate: true })
             v-if="isLoggedIn"
             class="share-btn share-btn--primary"
             type="button"
+            title="将当前分享的分类与书签合并转存到你的空间（15 分钟内不重复扣减访问次数）"
             :disabled="importing || loading"
             @click="importToMySpace"
           >

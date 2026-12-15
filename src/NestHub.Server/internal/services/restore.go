@@ -152,9 +152,22 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 			}
 			revoked = int(n)
 		case "rebind":
-			old, err = sharePaths(ctx, tx, id)
-			if err != nil {
-				return nil, err
+			// Never rebind existing tenant shares to categories imported from another tenant's backup.
+			if req.SourceTenantID != "" && req.SourceTenantID != id {
+				res, e := tx.ExecContext(ctx, "DELETE FROM share_links WHERE tenant_id=?", id)
+				if e != nil {
+					return nil, e
+				}
+				n, e := res.RowsAffected()
+				if e != nil {
+					return nil, e
+				}
+				revoked = int(n)
+			} else {
+				old, err = sharePaths(ctx, tx, id)
+				if err != nil {
+					return nil, err
+				}
 			}
 		default:
 			return nil, BadRequest("分享策略无效。")
@@ -342,6 +355,10 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 		if json.Unmarshal(raw, &req.Backup) != nil {
 			return req, bad
 		}
+		req.SourceTenantID = source
+		if req.SourceTenantID == "" && req.Backup.TenantID != "" {
+			req.SourceTenantID = req.Backup.TenantID
+		}
 		return req, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(pack.Tenants))
@@ -352,8 +369,8 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 	seen := map[string]bool{}
 	for dec.More() {
 		var item struct {
-			TenantID, TenantName string
-			Backup               *BackupExportDTO
+			TenantName string
+			Backup     *BackupExportDTO
 			BackupExportDTO
 		}
 		var key string

@@ -35,6 +35,10 @@ func NotFound(msg string) error {
 	return &StatusError{Code: 404, Message: msg}
 }
 
+func Conflict(msg string) error {
+	return &StatusError{Code: 409, Message: msg}
+}
+
 func BadGateway(msg string) error {
 	return &StatusError{Code: 502, Message: msg}
 }

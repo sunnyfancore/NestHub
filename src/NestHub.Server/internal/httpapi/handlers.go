@@ -56,6 +56,8 @@ func NewServer(
 ) *Server {
 	jwtSvc := security.NewJWTService(cfg.Jwt)
 	emailSvc := services.NewEmailService(store)
+	shareSvc := services.NewShareService(store)
+	shareSvc.SetSigningKey(cfg.Jwt.SecretKey)
 	return &Server{
 		cfg:           cfg,
 		store:         store,
@@ -73,7 +75,7 @@ func NewServer(
 		siteSvc:       services.NewSiteSettingService(store, portalCache, uploadDir),
 		adminSvc:      services.NewAdminService(store, portalCache),
 		superAdminSvc: services.NewSuperAdminService(store, portalCache, sessionCache),
-		shareSvc:      services.NewShareService(store),
+		shareSvc:      shareSvc,
 		transitionSvc: services.NewTransitionService(store),
 		iconSvc:       services.NewSiteIconService(filepath.Join(cfg.Updates.DataPath, "cache", "icons")),
 		updateSvc:     services.NewSystemUpdateService(cfg, shutdownFn, nil),
@@ -756,7 +758,7 @@ func (s *Server) handleLinkCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	tc := resolveTargetTenant(r)
 	create := func() (*services.PortalLinkDTO, error) { return s.linkSvc.Create(r.Context(), req, tc) }
-	res, err := s.retries.run(tc.TenantID, r.Header.Get("X-Idempotency-Key"), create)
+	res, err := s.retries.run(tc.TenantID, r.Header.Get("X-Idempotency-Key"), req, create)
 	if err != nil {
 		writeError(w, err)
 		return

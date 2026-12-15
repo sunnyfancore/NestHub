@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"github.com/go-chi/chi/v5"
 	"nesthub/internal/db"
 	"nesthub/internal/services"
@@ -107,18 +110,26 @@ type retryCache struct {
 	locks [64]sync.Mutex
 }
 type retry struct {
+	digest  string
 	value   *services.PortalLinkDTO
 	expires time.Time
 }
 
-// Serialize identical keys through creation, caching only successful responses.
-func (c *retryCache) run(tenant, key string, create func() (*services.PortalLinkDTO, error)) (*services.PortalLinkDTO, error) {
+func payloadDigest(v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// Serialize identical keys through creation, binding cached responses to the request payload digest.
+func (c *retryCache) run(tenant, key string, payload any, create func() (*services.PortalLinkDTO, error)) (*services.PortalLinkDTO, error) {
 	if key == "" {
 		return create()
 	}
 	if len(key) < 8 || len(key) > 128 {
 		return nil, services.BadRequest("幂等键长度应为 8 到 128。")
 	}
+	digest := payloadDigest(payload)
 	key = tenant + "/" + key
 	var hash byte
 	for i := range key {
@@ -131,6 +142,9 @@ func (c *retryCache) run(tenant, key string, create func() (*services.PortalLink
 	item := c.items[key]
 	c.Unlock()
 	if time.Now().Before(item.expires) {
+		if item.digest != "" && item.digest != digest {
+			return nil, services.Conflict("幂等键已被其他内容使用，请更换后重试。")
+		}
 		return item.value, nil
 	}
 	v, err := create()
@@ -151,13 +165,14 @@ func (c *retryCache) run(tenant, key string, create func() (*services.PortalLink
 		}
 		delete(c.items, oldest)
 	}
-	c.items[key] = retry{v, time.Now().Add(10 * time.Minute)}
+	c.items[key] = retry{digest: digest, value: v, expires: time.Now().Add(10 * time.Minute)}
 	return v, nil
 }
 func (s *Server) importShare(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password         *string
 		TargetCategoryID string
+		ImportToken      string
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &in); err != nil {
@@ -166,7 +181,7 @@ func (s *Server) importShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	share, e := s.shareSvc.Read(ctx, chi.URLParam(r, "code"), in.Password)
+	share, e := s.shareSvc.ReadForImport(ctx, chi.URLParam(r, "code"), in.Password, in.ImportToken)
 	if e != nil {
 		writeError(w, e)
 		return

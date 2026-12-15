@@ -161,6 +161,7 @@ export function createHttpClient(options: ClientOptions) {
       : undefined
 
     let response: Response
+    let data: any
     try {
       response = await fetch(buildUrl(options.baseURL, req.url, req.params), {
         method: req.method,
@@ -169,6 +170,7 @@ export function createHttpClient(options: ClientOptions) {
         signal: controller.signal,
         credentials: 'same-origin',
       })
+      data = await parseResponseBody(response, req.responseType)
     } catch (err: any) {
       if (timedOut) {
         throw new HttpError(`请求超时（${timeoutMs}ms）`, { code: 'ECONNABORTED' })
@@ -182,7 +184,6 @@ export function createHttpClient(options: ClientOptions) {
       if (req.signal) req.signal.removeEventListener('abort', onExternalAbort)
     }
 
-    const data = await parseResponseBody(response, req.responseType)
     const result: HttpResponse<T> = {
       data,
       status: response.status,

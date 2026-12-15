@@ -49,7 +49,10 @@ async function setup(unauthorized = false, sourceTab = false, initialStorage = {
         query: async query => query.url ? [{ id: 9, url: 'https://nest.example/' }] : [{ id: 3, title: 'Example', url: 'https://example.com/', favIconUrl: 'https://example.com/branding/icon.png' }],
         get: async id => { assert.equal(id, 7); return { title: 'Source page', url: 'https://source.example/' }; }
       },
-      permissions: { request: async value => { permissionRequests.push(value); return permissionsGranted; } },
+      permissions: {
+        contains: async value => typeof options.permissionsContains === 'function' ? options.permissionsContains(value) : permissionsGranted,
+        request: async value => { permissionRequests.push(value); return permissionsGranted; }
+      },
       scripting: { executeScript: async options => {
         assert.equal(options.target.tabId, 9);
         assert.equal(options.args[0], 'https://nest.example');
@@ -805,33 +808,37 @@ test('v1.9.0 duplicate bookmark can be edited inline via PUT /api/links/{id}', a
   assert.match(app.element('status').textContent, /已更新/);
 });
 
-test('v1.9.0 network failure enqueues offline pending save and retries with stable X-Idempotency-Key', async () => {
+test('v1.9.0 network failure enqueues offline pending save and retries with exact same X-Idempotency-Key', async () => {
   let failPost = true;
-  const idempotencyKeys = [];
+  const sentKeys = [];
   const app = await setup(false, false, {}, true, {
     respond: (url, init) => {
       if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
       if (init.method === 'POST' && url.includes('/api/links')) {
+        sentKeys.push(init.headers['X-Idempotency-Key']);
         if (failPost) throw new TypeError('Failed to fetch');
-        idempotencyKeys.push(init.headers['X-Idempotency-Key']);
         return { status: 200, body: { id: 'saved-1' } };
       }
       return { status: 200, body: {} };
     }
   });
   await app.element('saveForm').handlers.submit({ preventDefault() {} });
-  assert.equal(app.storage.pendingSaves.items.length, 1);
+  const queues = app.storage.pendingQueues;
+  assert.ok(queues && Object.keys(queues).length === 1);
+  const [queueKey] = Object.keys(queues);
+  assert.equal(queues[queueKey].length, 1);
   assert.equal(app.element('pendingBox').hidden, false);
   assert.match(app.element('status').textContent, /离线待同步队列/);
 
-  const queuedKey = app.storage.pendingSaves.items[0].idempotencyKey;
+  const queuedKey = queues[queueKey][0].idempotencyKey;
   assert.ok(queuedKey && queuedKey.length >= 8);
+  assert.equal(sentKeys[0], queuedKey, 'initial failed POST and queued item share the exact same idempotency key');
 
   failPost = false;
   await app.element('retryPending').handlers.click();
-  assert.equal(idempotencyKeys.length, 1);
-  assert.equal(idempotencyKeys[0], queuedKey, 'retried offline save preserves its idempotency key');
-  assert.equal(app.storage.pendingSaves, undefined);
+  assert.equal(sentKeys.length, 2);
+  assert.equal(sentKeys[1], sentKeys[0], 'retried offline save preserves the initial POST idempotency key');
+  assert.equal(app.storage.pendingQueues, undefined);
   assert.equal(app.element('pendingBox').hidden, true);
 });
 
@@ -855,4 +862,147 @@ test('v1.9.0 multi-site profile switcher switches connection and isolates caches
   assert.equal(app.storage.connection.tenantId, 'tenant-b');
   assert.equal(app.element('spaceName').textContent, '公司空间');
   assert.equal(app.element('category').value, 'cat-b');
+});
+
+test('v1.9.0 audit P1-1: disconnect removes active profile credentials and removing active profile disconnects', async () => {
+  const siteProfiles = [
+    { site: 'https://nest.example', tenantId: 'tenant-id', tenantName: '空间 A', token: 'test-token', authMode: 'apiKey', source: 'manual', expiresAtUtc: null },
+    { site: 'https://work.example', tenantId: 'tenant-b', tenantName: '公司空间', token: 'tok-b', authMode: 'apiKey', source: 'manual', expiresAtUtc: null }
+  ];
+  const app = await setup(false, false, { siteProfiles });
+  await app.element('disconnect').handlers.click();
+  assert.equal(app.storage.connection, undefined);
+  assert.equal(app.storage.siteProfiles.length, 1);
+  assert.equal(app.storage.siteProfiles[0].site, 'https://work.example', 'active profile token must be purged on disconnect');
+
+  const app2 = await setup(false, false, { siteProfiles });
+  app2.element('profileSelect').value = 'https://nest.example\0tenant-id';
+  await app2.element('removeProfile').handlers.click();
+  assert.equal(app2.storage.connection, undefined, 'removing active profile must disconnect active session');
+  assert.equal(app2.element('connectionForm').hidden, false);
+  assert.equal(app2.storage.siteProfiles.length, 1);
+});
+
+test('v1.9.0 audit P1-2: failed profile switch (denied permission or bad token) preserves original connection and categories', async () => {
+  const siteProfiles = [
+    { site: 'https://nest.example', tenantId: 'tenant-id', tenantName: '空间 A', token: 'tok-a', authMode: 'apiKey', source: 'manual', expiresAtUtc: null },
+    { site: 'https://work.example', tenantId: 'tenant-b', tenantName: '公司空间', token: 'tok-b', authMode: 'apiKey', source: 'manual', expiresAtUtc: null }
+  ];
+  const app = await setup(false, false, { siteProfiles }, false, {
+    permissionsContains: value => value.origins[0] === 'https://nest.example/*'
+  });
+  app.element('profileSelect').value = 'https://work.example\0tenant-b';
+  await app.element('switchProfile').handlers.click();
+  assert.equal(app.permissionRequests.length, 1, 'must request missing target origin permission');
+  assert.equal(app.storage.connection.site, 'https://nest.example', 'denied switch must keep original connection');
+  assert.equal(app.element('spaceName').textContent, '我的空间');
+  assert.equal(app.element('category').value, 'category-id');
+  assert.match(app.element('status').textContent, /已保留当前连接/);
+});
+
+test('v1.9.0 audit P1-4 & P2-1: concurrent flush preserves newly enqueued item, retries 429/503 and drops permanent 400', async () => {
+  let releaseFirstFlush;
+  let firstFlushEntered = false;
+  let mode = 'slow-first';
+  const app = await setup(false, false, {
+    connection: { site: 'https://nest.example', token: 'test-token', tenantId: 'tenant-id', sessionVersion: 1 },
+    pendingQueues: {
+      'https://nest.example\ntenant-id\n1': [
+        { idempotencyKey: 'item-key-1111', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'A', url: 'https://a.example/' }, categoryName: '工具', createdAt: 1 },
+        { idempotencyKey: 'item-key-2222', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'B', url: 'https://b.example/' }, categoryName: '工具', createdAt: 2 },
+        { idempotencyKey: 'item-key-3333', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'C', url: 'https://c.example/' }, categoryName: '工具', createdAt: 3 }
+      ],
+      'https://other.example\ntenant-x\n1': [
+        { idempotencyKey: 'other-key-9999', targetTenant: 'tenant-x', payload: { categoryId: 'c', title: 'X', url: 'https://x.example/' }, categoryName: '其他', createdAt: 1 }
+      ]
+    }
+  }, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (init.method === 'POST' && url.includes('/api/links')) {
+        const key = init.headers['X-Idempotency-Key'];
+        if (key === 'item-key-1111') return { status: 200, body: { id: 'ok-1' } };
+        if (key === 'item-key-2222') return { status: 429, body: { message: 'rate limited' } };
+        if (key === 'item-key-3333') return { status: 400, body: { message: 'invalid category' } };
+        if (mode === 'offline-new') return { status: 503, body: { message: 'unavailable' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  // Wait for the non-blocking init() auto-flush to settle.
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  // After init auto-flush completes:
+  // item-1 succeeded (removed), item-2 hit 429 (kept!), item-3 hit 400 (dropped!), other session's queue untouched!
+  const ownQueue = app.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
+  assert.equal(ownQueue.length, 1);
+  assert.equal(ownQueue[0].idempotencyKey, 'item-key-2222', '429 transient error must be kept while 400 permanent error is dropped');
+  assert.equal(app.storage.pendingQueues['https://other.example\ntenant-x\n1'].length, 1, 'other site queue must remain isolated');
+
+  // Now simulate concurrent enqueue while a manual flush is in-flight
+  const origFetch = app.context.fetch;
+  app.context.fetch = async (url, init) => {
+    if (init?.method === 'POST' && init?.headers?.['X-Idempotency-Key'] === 'item-key-2222' && !firstFlushEntered) {
+      firstFlushEntered = true;
+      await new Promise(resolve => { releaseFirstFlush = resolve; });
+      return { ok: true, status: 200, json: async () => ({ id: 'ok-2' }) };
+    }
+    return origFetch(url, init);
+  };
+  mode = 'offline-new';
+  const flushPromise = app.element('retryPending').handlers.click();
+  for (let i = 0; i < 5 && !firstFlushEntered; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstFlushEntered, true);
+  // While item-2 is mid-flush, user submits a new URL that hits 503 and enqueues
+  app.element('url').value = 'https://new-offline.example/';
+  app.element('title').value = 'New Offline';
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  releaseFirstFlush();
+  await flushPromise;
+
+  const afterQueue = app.storage.pendingQueues['https://nest.example\ntenant-id\n1'];
+  assert.equal(afterQueue.length, 1, 'newly enqueued item during flush must NOT be overwritten');
+  assert.equal(afterQueue[0].payload.url, 'https://new-offline.example/');
+});
+
+test('v1.9.0 audit P2-2: editing URL stays in PUT edit mode and cancelEdit restores original page fields', async () => {
+  let putRequest = null;
+  const app = await setup(false, false, {}, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) {
+        return {
+          status: 200,
+          body: {
+            ...portalBody(),
+            categories: [{
+              id: 'category-id', name: '工具',
+              links: [{ id: 'link-99', categoryId: 'category-id', title: 'Old Title', url: 'https://example.com/', description: 'Old desc', tags: 'dev', isPinned: false }],
+              children: []
+            }]
+          }
+        };
+      }
+      if (init.method === 'PUT' && url.includes('/api/links/link-99')) {
+        putRequest = { url, body: JSON.parse(init.body) };
+        return { status: 200, body: { id: 'link-99' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  await app.element('editExisting').handlers.click();
+  editUrl(app, 'https://example.com/moved');
+  assert.equal(app.element('saveLabel').textContent, '更新已有收藏', 'changing URL in edit mode must keep edit mode');
+  assert.equal(app.element('cancelEdit').hidden, false);
+
+  // Cancel restores original source page URL & title
+  await app.element('cancelEdit').handlers.click();
+  assert.equal(app.element('url').value, 'https://example.com/');
+  assert.equal(app.element('title').value, 'Example');
+  assert.equal(app.element('saveLabel').textContent, '添加到 NestHub');
+
+  // Re-enter edit mode, change URL, and submit -> MUST send PUT to link-99!
+  await app.element('editExisting').handlers.click();
+  editUrl(app, 'https://example.com/updated-path');
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.ok(putRequest, 'must submit PUT even after URL was modified');
+  assert.equal(putRequest.body.url, 'https://example.com/updated-path');
 });

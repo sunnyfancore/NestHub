@@ -88,6 +88,7 @@ type BackupWidgets struct {
 }
 type BackupExportDTO struct {
 	SchemaVersion int                    `json:"schemaVersion"`
+	TenantID      string                 `json:"tenantId,omitempty"`
 	Widgets       *BackupWidgets         `json:"widgets"`
 	Site          *BackupSiteDTO         `json:"site"`
 	Categories    []AdminCategoryItemDTO `json:"categories"`
@@ -320,7 +321,7 @@ func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext)
 	if err != nil {
 		return nil, err
 	}
-	return &BackupExportDTO{SchemaVersion: 2, Widgets: &BackupWidgets{w.NoteContent, w.Todos},
+	return &BackupExportDTO{SchemaVersion: 2, TenantID: tc.TenantID, Widgets: &BackupWidgets{w.NoteContent, w.Todos},
 		Site:       site,
 		Categories: cats,
 		Links:      links,

@@ -2,11 +2,15 @@ package services
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,14 +70,56 @@ type PublicShareContentDTO struct {
 	CategoryName string              `json:"categoryName"`
 	ExpireAt     *time.Time          `json:"expireAt"`
 	Categories   []SharedCategoryDTO `json:"categories"`
+	ImportToken  string              `json:"importToken,omitempty"`
 }
 
 type ShareService struct {
-	store *db.Store
+	store   *db.Store
+	signKey []byte
 }
 
 func NewShareService(store *db.Store) *ShareService {
-	return &ShareService{store: store}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return &ShareService{store: store, signKey: key}
+}
+
+func (s *ShareService) SetSigningKey(secret string) {
+	if strings.TrimSpace(secret) == "" {
+		return
+	}
+	sum := sha256.Sum256([]byte("nesthub-share-import:" + secret))
+	s.signKey = sum[:]
+}
+
+func (s *ShareService) signImportToken(code, shareID string) string {
+	exp := time.Now().UTC().Add(15 * time.Minute).Unix()
+	payload := fmt.Sprintf("%s.%d", shareID, exp)
+	mac := hmac.New(sha256.New, s.signKey)
+	mac.Write([]byte("share-import:" + code + ":" + payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *ShareService) verifyImportToken(code, token string) (string, bool) {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 3 || parts[0] == "" {
+		return "", false
+	}
+	exp, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || exp <= time.Now().UTC().Unix() {
+		return "", false
+	}
+	got, err := hex.DecodeString(parts[2])
+	if err != nil {
+		return "", false
+	}
+	payload := parts[0] + "." + parts[1]
+	mac := hmac.New(sha256.New, s.signKey)
+	mac.Write([]byte("share-import:" + code + ":" + payload))
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return "", false
+	}
+	return parts[0], true
 }
 
 func newShareToken() (string, error) {
@@ -298,6 +344,11 @@ type resolvedShare struct {
 }
 
 func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare, error) {
+	return s.resolveWithQuota(ctx, code, true)
+}
+
+func (s *ShareService) resolveWithQuota(ctx context.Context, code string, enforceQuota bool) (*resolvedShare, error) {
+	code = strings.TrimSpace(code)
 	notFoundErr := NotFound("分享不存在、已过期或已撤销。")
 	if !isValidShareToken(code) {
 		return nil, notFoundErr
@@ -306,11 +357,13 @@ func (s *ShareService) resolve(ctx context.Context, code string) (*resolvedShare
 	var sl models.ShareLink
 	var accessToken, pwdHash, note sql.NullString
 	var expireRaw, createdRaw, updatedRaw any
-	err := s.store.Read().QueryRowContext(ctx,
-		`SELECT id, tenant_id, category_id, share_code, access_token, password_hash, note, expire_at, created_at, updated_at
-		 FROM share_links WHERE access_token = ? AND (max_views IS NULL OR view_count < max_views) LIMIT 1`,
-		code,
-	).Scan(&sl.ID, &sl.TenantID, &sl.CategoryID, &sl.ShareCode, &accessToken, &pwdHash, &note, &expireRaw, &createdRaw, &updatedRaw)
+	query := `SELECT id, tenant_id, category_id, share_code, access_token, password_hash, note, expire_at, created_at, updated_at
+		 FROM share_links WHERE access_token = ?`
+	if enforceQuota {
+		query += ` AND (max_views IS NULL OR view_count < max_views)`
+	}
+	query += ` LIMIT 1`
+	err := s.store.Read().QueryRowContext(ctx, query, code).Scan(&sl.ID, &sl.TenantID, &sl.CategoryID, &sl.ShareCode, &accessToken, &pwdHash, &note, &expireRaw, &createdRaw, &updatedRaw)
 	if err == sql.ErrNoRows {
 		return nil, notFoundErr
 	}
@@ -360,13 +413,31 @@ func (s *ShareService) GetPublicInfo(ctx context.Context, code string) (*PublicS
 }
 
 func (s *ShareService) Read(ctx context.Context, code string, password *string) (*PublicShareContentDTO, error) {
+	return s.read(ctx, code, password, true, "")
+}
+
+// ReadForImport verifies share access for one-click import. When a valid short-lived
+// importToken issued by Read() is presented, the import reuses that already-consumed view
+// (so max_views=1 shares can be viewed and imported without double-counting). Direct API
+// imports without a valid importToken still enforce and consume one view quota.
+func (s *ShareService) ReadForImport(ctx context.Context, code string, password *string, importToken string) (*PublicShareContentDTO, error) {
+	if shareID, ok := s.verifyImportToken(strings.TrimSpace(code), importToken); ok {
+		return s.read(ctx, code, password, false, shareID)
+	}
+	return s.read(ctx, code, password, true, "")
+}
+
+func (s *ShareService) read(ctx context.Context, code string, password *string, consumeView bool, expectedShareID string) (*PublicShareContentDTO, error) {
 	if password != nil && RuneLen(*password) > 32 {
 		return nil, BadRequest("访问密码不能超过 32 位。")
 	}
 
-	res, err := s.resolve(ctx, code)
+	res, err := s.resolveWithQuota(ctx, code, consumeView)
 	if err != nil {
 		return nil, err
+	}
+	if expectedShareID != "" && res.share.ID != expectedShareID {
+		return nil, NotFound("分享不存在、已过期或已撤销。")
 	}
 
 	if res.share.PasswordHash != nil && *res.share.PasswordHash != "" {
@@ -454,23 +525,29 @@ func (s *ShareService) Read(ctx context.Context, code string, password *string) 
 	}
 
 	// Re-verify share is still active/unexpired/unrevoked after loading
-	if _, err := s.resolve(ctx, code); err != nil {
+	if _, err := s.resolveWithQuota(ctx, code, consumeView); err != nil {
 		return nil, err
 	}
 
-	// 在最后一次权限检查后原子占用名额，避免并发超限。
-	result, err := s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count=view_count+1,last_viewed_at=? WHERE id=? AND (max_views IS NULL OR view_count<max_views)`, s.store.TimeArg(time.Now().UTC()), res.share.ID)
-	if err != nil {
-		return nil, err
+	if consumeView {
+		// 在最后一次权限检查后原子占用名额，避免并发超限。
+		result, err := s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count=view_count+1,last_viewed_at=? WHERE id=? AND (max_views IS NULL OR view_count<max_views)`, s.store.TimeArg(time.Now().UTC()), res.share.ID)
+		if err != nil {
+			return nil, err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return nil, NotFound("分享不存在、已过期或已撤销。")
+		}
 	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return nil, NotFound("分享不存在、已过期或已撤销。")
-	}
-	return &PublicShareContentDTO{
+	dto := &PublicShareContentDTO{
 		CategoryName: res.categoryName,
 		ExpireAt:     res.share.ExpireAt,
 		Categories:   categories,
-	}, nil
+	}
+	if consumeView {
+		dto.ImportToken = s.signImportToken(strings.TrimSpace(code), res.share.ID)
+	}
+	return dto, nil
 }
 
 // ImportShare uses the same transactional URL deduplication as merge restore.

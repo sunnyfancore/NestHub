@@ -213,3 +213,69 @@ func TestAccountCooldownAndKeyRestrictions(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditFixesSecurityAndConsistency(t *testing.T) {
+	_, store, cfg, h, _ := setupTestServer(t)
+	jwt := testSession(t, h, cfg)
+
+	// P2-6: Reusing X-Idempotency-Key with a different payload must return 409 Conflict.
+	folder := decodeWave[struct{ ID string }](t, expectJSON(t, h, "POST", "/api/categories", jwt, payload{"name": "审计分类"}, 200))
+	postLink := func(key, title, url string, want int) {
+		body, _ := json.Marshal(payload{"categoryId": folder.ID, "title": title, "url": url})
+		req := httptest.NewRequest("POST", "/api/links", strings.NewReader(string(body)))
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		req.Header.Set("X-Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("idempotency key=%s want=%d got=%d body=%s", key, want, w.Code, w.Body.String())
+		}
+	}
+	postLink("audit-key-0001", "链接A", "https://a.example.org", 200)
+	postLink("audit-key-0001", "链接A", "https://a.example.org", 200)
+	postLink("audit-key-0001", "链接B", "https://b.example.org", 409)
+
+	// P2-4: max_views=1 share can be viewed once and then imported using its importToken without burning a 2nd view.
+	maxOne := 1
+	share := decodeWave[services.ShareLinkItemDTO](t, expectJSON(t, h, "POST", "/api/shares", jwt, payload{
+		"categoryId": folder.ID, "neverExpires": true, "maxViews": maxOne,
+	}, 200))
+	pub := "/api/shares/public/" + share.ShareCode
+	viewResp := decodeWave[services.PublicShareContentDTO](t, expectJSON(t, h, "POST", pub+"/access", "", payload{}, 200))
+	if viewResp.ImportToken == "" {
+		t.Fatal("expected importToken on public share access")
+	}
+	// A second view must now fail (quota=1 exhausted).
+	expectJSON(t, h, "POST", pub+"/access", "", payload{}, 404)
+	// Direct import without importToken must also fail (quota exhausted).
+	expectJSON(t, h, "POST", pub+"/import", jwt, payload{}, 404)
+	// Import with valid importToken from the legitimate view must succeed!
+	expectJSON(t, h, "POST", pub+"/import", jwt, payload{"importToken": viewResp.ImportToken}, 200)
+
+	// P2-5: Cross-tenant replace restore must force-revoke existing shares even if shareStrategy=rebind.
+	share2 := decodeWave[services.ShareLinkItemDTO](t, expectJSON(t, h, "POST", "/api/shares", jwt, payload{
+		"categoryId": folder.ID, "neverExpires": true,
+	}, 200))
+	backupPayload := payload{
+		"mode":           "replace",
+		"shareStrategy":  "rebind",
+		"sourceTenantId": "other-source-tenant",
+		"backup": payload{
+			"schemaVersion": 2,
+			"categories":    []payload{{"id": "c-other", "name": "审计分类"}},
+			"links":         []payload{{"categoryId": "c-other", "title": "他人链接", "url": "https://other.example.org"}},
+		},
+	}
+	res := decodeWave[payload](t, expectJSON(t, h, "POST", "/api/admin/restore", jwt, backupPayload, 200))
+	if res["sharesRevoked"] != 1.0 && res["sharesRevoked"] != 2.0 {
+		t.Fatalf("expected cross-tenant replace to revoke existing shares, got %v", res["sharesRevoked"])
+	}
+	expectJSON(t, h, "POST", "/api/shares/public/"+share2.ShareCode+"/access", "", payload{}, 404)
+
+	// P1-6: Revoking a device session directly in DB (multi-instance simulation without local cache invalidation) must reject immediately.
+	expectJSON(t, h, "GET", "/api/auth/sessions", jwt, nil, 200)
+	if _, err := store.DB.Exec("UPDATE user_sessions SET revoked_at=?", store.TimeArg(time.Now().UTC())); err != nil {
+		t.Fatal(err)
+	}
+	expectJSON(t, h, "GET", "/api/auth/sessions", jwt, nil, 401)
+}
