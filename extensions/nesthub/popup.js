@@ -282,11 +282,12 @@ async function disconnect() {
     else await chrome.storage.local.remove(['siteProfiles']);
     renderSiteProfiles(remaining);
   }
+  await migrateLegacyPendingSaves();
   if (active) await clearPendingQueueFor(active);
   else if (storedConn) await clearPendingQueueFor(storedConn);
   // An explicit disconnect pauses automatic reconnection until the user connects again.
   await chrome.storage.local.set({ autoConnectPaused: true });
-  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken', 'linkIndex', 'recentSaves', 'pendingSaves']);
+  await chrome.storage.local.remove(['connection', 'categoryCache', 'lastCategory', 'email', 'draftToken', 'linkIndex', 'recentSaves']);
   resetConnectionView();
 }
 async function request(path, body, method, selected, extraHeaders = {}) {
@@ -381,10 +382,19 @@ async function loadPendingQueuesMap() {
           merged.push(item);
         }
       }
-      queues[legacyKey] = merged.slice(0, maxPendingSaves);
+      // Preserve every migrated legacy item losslessly even when the new queue is already at capacity.
+      queues[legacyKey] = merged;
     }
   }
   return queues;
+}
+async function migrateLegacyPendingSaves() {
+  await withPendingQueueLock(async () => {
+    const { pendingSaves } = await chrome.storage.local.get('pendingSaves');
+    if (pendingSaves === undefined) return;
+    const queues = await loadPendingQueuesMap();
+    await persistPendingQueuesMap(queues);
+  });
 }
 async function persistPendingQueuesMap(queues) {
   const keys = Object.keys(queues);
@@ -430,14 +440,15 @@ async function enqueuePendingSave(selected, targetTenant, payload, categoryName,
     const key = pendingQueueKey(selected);
     const queues = await loadPendingQueuesMap();
     const existing = sanitizePendingItems(queues[key]).filter(item => item.payload.url !== payload.url);
-    existing.unshift({
+    const nextItem = {
       idempotencyKey: idempotencyKey || makeIdempotencyKey(),
       targetTenant,
       payload,
       categoryName,
       createdAt: Date.now()
-    });
-    const bounded = existing.slice(0, maxPendingSaves);
+    };
+    const limit = existing.length > maxPendingSaves ? Math.min(existing.length + 1, maxPendingSaves * 2) : maxPendingSaves;
+    const bounded = [nextItem, ...existing].slice(0, limit);
     queues[key] = bounded;
     await persistPendingQueuesMap(queues);
     renderPendingQueue(bounded);
@@ -719,7 +730,8 @@ async function connectWithToken(site, token, source = 'manual', expiresAtUtc = n
   // Persist the validated connection before displaying success. Popup closure cannot lose it.
   const linkIndex = { ...sessionIdentity(candidate), ...portalLinkIndex(portal) };
   await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal), linkIndex });
-  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves', 'pendingSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
+  try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
+  await migrateLegacyPendingSaves().catch(() => {});
   ++categoryRequest;
   ++profileOpSeq;
   connection = candidate;
@@ -1067,6 +1079,7 @@ async function init() {
     $('title').value = sourcePageTitle;
     updateDuplicate();
   }
+  await migrateLegacyPendingSaves().catch(() => {});
   const saved = normalizeConnection(settings.connection);
   if (saved) {
     await openConnection(saved, settings.categoryCache, settings.lastCategory, settings);

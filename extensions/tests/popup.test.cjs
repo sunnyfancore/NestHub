@@ -1104,3 +1104,64 @@ test('v1.9.0 audit P2-2: cancelEdit restores the category selected prior to ente
   await app.element('cancelEdit').handlers.click();
   assert.equal(app.element('category').value, 'cat-1', 'cancelEdit must restore the prior category selection');
 });
+
+test('v1.9.0 audit legacy migration edge cases: lossless overflow merge, reconnect preservation, and cross-session disconnect safety', async () => {
+  // 1. Coexistence & capacity overflow: 20 items in pendingQueues + 2 distinct items in legacy pendingSaves -> all 22 preserved & synced!
+  const twentyItems = Array.from({ length: 20 }, (_, i) => ({
+    idempotencyKey: `new-key-${String(i).padStart(4, '0')}`,
+    targetTenant: 'tenant-id',
+    payload: { categoryId: 'category-id', title: `New ${i}`, url: `https://new${i}.example/` },
+    categoryName: '工具',
+    createdAt: i + 1
+  }));
+  const legacyTwo = [
+    { idempotencyKey: 'legacy-overflow-1', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'Leg1', url: 'https://leg1.example/' }, categoryName: '工具', createdAt: 100 },
+    { idempotencyKey: 'legacy-overflow-2', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'Leg2', url: 'https://leg2.example/' }, categoryName: '工具', createdAt: 101 }
+  ];
+  const synced = [];
+  const app1 = await setup(false, false, {
+    connection: { site: 'https://nest.example', token: 'test-token', tenantId: 'tenant-id', sessionVersion: 1 },
+    pendingQueues: { 'https://nest.example\ntenant-id\n1': twentyItems },
+    pendingSaves: { site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1, items: legacyTwo }
+  }, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (init.method === 'POST' && url.includes('/api/links')) {
+        synced.push(init.headers['X-Idempotency-Key']);
+        return { status: 200, body: { id: 'ok' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(synced.length, 22, 'all 20 new + 2 legacy items must survive lossless merge and sync');
+  assert.ok(synced.includes('legacy-overflow-1') && synced.includes('legacy-overflow-2'));
+  assert.equal(app1.storage.pendingSaves, undefined);
+  assert.equal(app1.storage.pendingQueues, undefined);
+
+  // 2. Reconnect via connectWithToken must migrate legacy pendingSaves instead of deleting it
+  const app2 = await setup(false, false, {
+    connection: undefined,
+    pendingSaves: {
+      site: 'https://other.example', tenantId: 'other-tenant', sessionVersion: 1,
+      items: [{ idempotencyKey: 'other-legacy-01', targetTenant: 'other-tenant', payload: { categoryId: 'c1', title: 'Other', url: 'https://other.example/1' }, categoryName: '旧', createdAt: 1 }]
+    }
+  });
+  app2.element('site').value = 'https://nest.example';
+  app2.element('token').value = 'nh_new_token';
+  await app2.element('connectionForm').handlers.submit({ preventDefault() {}, submitter: {} });
+  assert.equal(app2.storage.pendingSaves, undefined);
+  assert.equal(app2.storage.pendingQueues?.['https://other.example\nother-tenant\n1']?.length, 1, 'reconnect must migrate and preserve other session legacy queue');
+
+  // 3. Disconnecting active session A must NOT delete session B's legacy pendingSaves
+  const app3 = await setup(false, false, {
+    connection: { site: 'https://nest.example', token: 'test-token', tenantId: 'tenant-id', sessionVersion: 1 },
+    pendingSaves: {
+      site: 'https://work.example', tenantId: 'tenant-b', sessionVersion: 1,
+      items: [{ idempotencyKey: 'work-legacy-01', targetTenant: 'tenant-b', payload: { categoryId: 'c2', title: 'Work', url: 'https://work.example/1' }, categoryName: '工作', createdAt: 1 }]
+    }
+  });
+  await app3.element('disconnect').handlers.click();
+  assert.equal(app3.storage.pendingSaves, undefined);
+  assert.equal(app3.storage.pendingQueues?.['https://work.example\ntenant-b\n1']?.length, 1, 'disconnecting A must preserve migrated legacy queue of B');
+});
