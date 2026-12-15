@@ -32,7 +32,7 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   const openedTabs = [], updatedTabs = [], fetches = [], broadcasts = [];
   const pages = options.pages || {};
   // v1.8.0 surfaces: context menus, omnibox suggestions, toolbar badges and fake timers for the 2 s badge flash.
-  const menus = [], suggestions = [], badges = [], titles = [], timers = [];
+  const menus = [], suggestions = [], badges = [], icons = [], titles = [], timers = [];
   let defaultSuggestion = null;
   let listener, nextTabId = 1000;
   vm.runInNewContext(source, {
@@ -68,8 +68,10 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
         onInputChanged: on('omnibox.onInputChanged'), onInputEntered: on('omnibox.onInputEntered')
       },
       action: {
+        setIcon: async value => { icons.push({ ...value }); },
         setBadgeText: async value => { badges.push({ ...value }); },
         setBadgeBackgroundColor: async () => {},
+        setBadgeTextColor: async () => {},
         setTitle: async value => { titles.push({ ...value }); }
       },
       runtime: {
@@ -147,7 +149,7 @@ function setup(initialTabs = [{ id: 7, url: 'https://example.com/' }], failRegis
   });
   const app = {
     storage, registered, windows, injected, removed, send, openedTabs, updatedTabs, tabs, browserWindows, perms, calls, hooks, clock,
-    fetches, broadcasts, pages, menus, suggestions, badges, titles, timers,
+    fetches, broadcasts, pages, menus, suggestions, badges, icons, titles, timers,
     get defaultSuggestion() { return defaultSuggestion; },
     /** Types into the `nh` omnibox keyword and resolves with the suggestions Chrome would show. */
     omniboxInput: text => new Promise(resolve => emit('omnibox.onInputChanged', text, list => { suggestions.push(list); resolve(list); })),
@@ -816,18 +818,21 @@ test('context menu saves the current page in one step with the remembered catego
     categoryId: 'c-last', title: 'Example page', url: 'https://example.com/page', iconUrl: 'https://example.com/favicon.ico',
     description: '', tags: '', isPinned: false
   });
-  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  assert.equal(app.icons.at(-1).tabId, 7);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-saved-32.png');
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' });
   assert.equal(app.timers.at(-1).ms, 2000);
   assert.deepEqual({ ...app.storage.recentSaves.items[0] }, { url: 'https://example.com/page', categoryName: '工具', title: 'Example page' });
   assert.equal(JSON.stringify(app.storage.recentSaves).includes('session-token'), false, 'the index never stores the token');
   app.flushTimers();
   await settle();
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-32.png', 'the flash resets to default icon after two seconds');
   assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' }, 'the flash clears after two seconds');
   // The page is now known in this space, so another click never posts a duplicate.
   app.clickMenu({ menuItemId: 'nesthub-save-page', pageUrl: 'https://example.com/page' }, pageTab);
   await settle();
   assert.equal(linkPosts(app).length, 1);
-  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-saved-32.png');
 });
 
 test('concurrent clicks share one request and link targets fall back to the first cached category', async () => {
@@ -858,7 +863,8 @@ test('a 401 during one-click save recovers the same session once and retries wit
   const posts = linkPosts(app);
   assert.deepEqual(posts.map(post => post.init.headers.Authorization), ['Bearer session-token', 'Bearer renewed-token']);
   assert.equal(app.storage.connection.token, 'renewed-token');
-  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  assert.equal(app.icons.at(-1).tabId, 7);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-saved-32.png');
 });
 
 test('one-click save fails visibly with ! when disconnected, rejected, switched or not a web page', async () => {
@@ -960,25 +966,29 @@ test('saved badge is off by default and never sets badges or touches tabs', asyn
   assert.equal(app.updatedTabs.length + app.openedTabs.length, 0);
 });
 
-test('opt-in saved badge marks bookmarked pages with ✓ and clears others without redirecting', async () => {
+test('opt-in saved badge marks bookmarked pages with corner-checked icon and clears others without redirecting', async () => {
   const app = quickApp({ settings: { showSavedBadge: true } });
   app.updateTab(7, { url: 'https://github.com/', status: 'complete' });
   await settle();
-  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '✓' });
+  assert.equal(app.icons.at(-1).tabId, 7);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-saved-32.png');
+  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' });
   app.updateTab(7, { url: 'https://accounts.example/oauth/authorize' });
   await settle();
-  assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' });
+  assert.equal(app.icons.at(-1).tabId, 7);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-32.png');
   app.tabs.push({ id: 9, windowId: 1, url: 'https://fanyi.baidu.com/' });
   app.emit('tabs.onActivated', { tabId: 9 });
   await settle();
-  assert.deepEqual(app.badges.at(-1), { tabId: 9, text: '✓' });
+  assert.equal(app.icons.at(-1).tabId, 9);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-saved-32.png');
   assert.equal(app.updatedTabs.length + app.openedTabs.length, 0, 'the badge never navigates or reopens tabs');
   // Without the optional tabs permission the badge stays inert even when the setting is on.
   app.perms.tabs = false;
-  const count = app.badges.length;
+  const count = app.icons.length;
   app.updateTab(9, { url: 'https://github.com/', status: 'complete' });
   await settle();
-  assert.equal(app.badges.length, count);
+  assert.equal(app.icons.length, count);
 });
 
 test('saving showSavedBadge requires the tabs permission and switching it off clears badges', async () => {
@@ -995,6 +1005,8 @@ test('saving showSavedBadge requires the tabs permission and switching it off cl
   await app.send({ type: 'settings-save', settings: { openOnStartup: false, openOnNewTab: true, startupUrl: 'https://nav.example/', floatingEnabled: false, showSavedBadge: false } }, popup);
   await settle();
   assert.equal(app.storage.showSavedBadge, false);
+  assert.equal(app.icons.at(-1).tabId, 7);
+  assert.equal(app.icons.at(-1).path[32], 'icons/icon-32.png', 'turning the badge off resets icon on open tabs');
   assert.deepEqual(app.badges.at(-1), { tabId: 7, text: '' }, 'turning the badge off clears it from open tabs');
 });
 

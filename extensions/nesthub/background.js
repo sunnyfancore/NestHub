@@ -768,7 +768,9 @@ const menuLinkId = 'nesthub-save-link';
 const badgeFlashMs = 2000;
 const maxOmniboxSuggestions = 6;
 const maxRecentSaves = 30;
-const badgeColors = { saved: '#16a34a', error: '#dc2626' };
+const badgeColors = { error: '#dc2626' };
+const defaultIconPaths = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' };
+const savedIconPaths = { 16: 'icons/icon-saved-16.png', 32: 'icons/icon-saved-32.png', 48: 'icons/icon-saved-48.png', 128: 'icons/icon-saved-128.png' };
 const quickSaveFlights = new Map(); // normalized URL -> in-flight save promise, so double clicks never POST twice
 const badgeFlashes = new Map(); // tabId (or 'global') -> timer of an active ✓ / ! flash
 let bookmarkIndex = null;
@@ -913,16 +915,23 @@ chrome.omnibox?.onInputChanged.addListener((text, suggest) => {
 });
 chrome.omnibox?.onInputEntered.addListener((text, disposition) => { handleOmniboxEnter(text, disposition).catch(console.error); });
 
-/** Shows ✓ (saved) or ! (failed) on the toolbar icon for two seconds, then restores the optional saved badge. */
+/** Shows the crisp corner-checked icon (saved) or white-on-red ! (failed) for two seconds, then restores the optional saved state. */
 function flashBadge(tabId, ok, detail = '') {
   const key = Number.isInteger(tabId) ? tabId : 'global';
   const target = key === 'global' ? {} : { tabId };
   clearTimeout(badgeFlashes.get(key));
-  chrome.action?.setBadgeBackgroundColor?.({ ...target, color: ok ? badgeColors.saved : badgeColors.error })?.catch?.(() => {});
-  chrome.action?.setBadgeText?.({ ...target, text: ok ? '✓' : '!' })?.catch?.(() => {});
+  if (ok) {
+    chrome.action?.setIcon?.({ ...target, path: savedIconPaths })?.catch?.(() => {});
+    chrome.action?.setBadgeText?.({ ...target, text: '' })?.catch?.(() => {});
+  } else {
+    chrome.action?.setBadgeBackgroundColor?.({ ...target, color: badgeColors.error })?.catch?.(() => {});
+    chrome.action?.setBadgeTextColor?.({ ...target, color: '#ffffff' })?.catch?.(() => {});
+    chrome.action?.setBadgeText?.({ ...target, text: '!' })?.catch?.(() => {});
+  }
   chrome.action?.setTitle?.({ ...target, title: detail ? `NestHub：${detail}` : '添加到 NestHub' })?.catch?.(() => {});
   badgeFlashes.set(key, setTimeout(() => {
     badgeFlashes.delete(key);
+    chrome.action?.setIcon?.({ ...target, path: defaultIconPaths })?.catch?.(() => {});
     chrome.action?.setTitle?.({ ...target, title: '添加到 NestHub' })?.catch?.(() => {});
     chrome.action?.setBadgeText?.({ ...target, text: '' })?.catch?.(() => {});
     if (key !== 'global') refreshSavedBadge(tabId).catch(() => {});
@@ -1040,25 +1049,30 @@ async function savedBadgeEnabled() {
   return savedBadgeActive;
 }
 /**
- * Sets ✓ on a tab whose address is in the local bookmark index, or clears it. Only touches the toolbar badge —
- * it never updates, redirects or reloads the tab.
+ * Swaps to the crisp corner-checked toolbar icon on tabs whose address is in the local bookmark index, or resets it.
+ * Only touches the toolbar action icon/tooltip — it never updates, redirects or reloads the tab.
  */
 async function refreshSavedBadge(tabId, knownTab) {
-  if (!Number.isInteger(tabId) || badgeFlashes.has(tabId) || !chrome.action?.setBadgeText) return;
+  if (!Number.isInteger(tabId) || badgeFlashes.has(tabId) || !chrome.action?.setIcon) return;
   if (!await savedBadgeEnabled()) return;
   const tab = knownTab?.url ? knownTab : await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || badgeFlashes.has(tabId)) return;
   const url = normalizeLinkUrl(tab.url);
   const saved = Boolean(url) && (await loadBookmarkIndex()).urls.has(url);
   if (badgeFlashes.has(tabId)) return;
-  if (saved) await chrome.action.setBadgeBackgroundColor({ tabId, color: badgeColors.saved }).catch(() => {});
-  await chrome.action.setBadgeText({ tabId, text: saved ? '✓' : '' }).catch(() => {});
+  await chrome.action.setIcon({ tabId, path: saved ? savedIconPaths : defaultIconPaths }).catch(() => {});
+  await chrome.action.setBadgeText?.({ tabId, text: '' })?.catch?.(() => {});
+  await chrome.action.setTitle?.({ tabId, title: saved ? '已收藏到 NestHub' : '添加到 NestHub' })?.catch?.(() => {});
 }
-/** Clears every per-tab saved badge after the feature is switched off or the tabs permission is revoked. */
+/** Resets every per-tab saved icon/badge after the feature is switched off or the tabs permission is revoked. */
 async function clearSavedBadges() {
-  if (!chrome.action?.setBadgeText) return;
+  if (!chrome.action?.setIcon && !chrome.action?.setBadgeText) return;
   for (const tab of await chrome.tabs.query({}).catch(() => [])) {
-    if (Number.isInteger(tab.id) && !badgeFlashes.has(tab.id)) await chrome.action.setBadgeText({ tabId: tab.id, text: '' }).catch(() => {});
+    if (Number.isInteger(tab.id) && !badgeFlashes.has(tab.id)) {
+      await chrome.action.setIcon?.({ tabId: tab.id, path: defaultIconPaths })?.catch?.(() => {});
+      await chrome.action.setBadgeText?.({ tabId: tab.id, text: '' })?.catch?.(() => {});
+      await chrome.action.setTitle?.({ tabId: tab.id, title: '添加到 NestHub' })?.catch?.(() => {});
+    }
   }
 }
 async function refreshActiveSavedBadges() {
