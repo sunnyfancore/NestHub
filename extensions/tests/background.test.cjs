@@ -1134,3 +1134,73 @@ test('site-portal-changed queued for a new connection while an older sync is in 
   assert.equal(app.storage.linkIndex.site, 'https://b.example');
   assert.equal(app.storage.linkIndex.entries[0].t, 'Site B Link');
 });
+
+test('a stale site-portal-changed blocked on permissions.contains cannot overwrite a newer connection queued pending sync', async () => {
+  let releaseFirstFetch;
+  let releaseStalePerm;
+  let permCalls = 0;
+  let fetchCalls = 0;
+  const app = quickApp({
+    fetch: async url => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        await new Promise(resolve => { releaseFirstFetch = resolve; });
+        return {
+          status: 200,
+          body: {
+            isAuthenticated: true, canEdit: true,
+            tenant: { id: 't1', name: 'A' },
+            editor: { categoryOptions: [{ id: 'c1', name: 'A', level: 0 }] },
+            featuredLinks: [], categories: []
+          }
+        };
+      }
+      assert.match(String(url), /^https:\/\/b\.example\/api\/portal/);
+      return {
+        status: 200,
+        body: {
+          isAuthenticated: true, canEdit: true,
+          tenant: { id: 't2', name: 'B' },
+          editor: { categoryOptions: [{ id: 'c2', name: 'B', level: 0 }] },
+          featuredLinks: [],
+          categories: [{
+            id: 'c2', name: 'B',
+            links: [{ id: 'lb2', title: 'Site B Fresh', url: 'https://siteb-fresh.example/', categoryName: 'B' }],
+            children: []
+          }]
+        }
+      };
+    }
+  });
+  app.hooks.permissionsContains = async () => {
+    permCalls += 1;
+    // Block the 2nd permission check (the stale second message from site A) until after site B queues its sync.
+    if (permCalls === 2) await new Promise(resolve => { releaseStalePerm = resolve; });
+  };
+
+  const senderA = { tab: { id: 8, url: 'https://nav.example/' }, frameId: 0, origin: 'https://nav.example' };
+  const firstPromise = app.send({ type: 'site-portal-changed' }, senderA);
+  await settle();
+
+  // Second message from A blocks inside permissions.contains.
+  const staleAPromise = app.send({ type: 'site-portal-changed' }, senderA);
+  await settle();
+
+  // Switch active connection to B and queue B's sync.
+  app.storage.connection = { site: 'https://b.example', token: 'tok-b', authMode: 'session', source: 'website', expiresAtUtc: '2030-01-01T00:00:00Z', tenantId: 't2', sessionVersion: 2 };
+  app.storage.site = 'https://b.example';
+  const senderB = { tab: { id: 9, url: 'https://b.example/' }, frameId: 0, origin: 'https://b.example' };
+  assert.equal((await app.send({ type: 'site-portal-changed' }, senderB)).ok, true);
+
+  // Now release the stale A permission check: it must reject as stale and NOT clobber B's queued sync!
+  releaseStalePerm();
+  assert.equal((await staleAPromise).ok, false);
+
+  // Complete A's first fetch -> trailing sync must refresh B!
+  releaseFirstFetch();
+  await firstPromise;
+  await settle();
+  assert.equal(fetchCalls, 2);
+  assert.equal(app.storage.linkIndex.site, 'https://b.example');
+  assert.equal(app.storage.linkIndex.entries[0].t, 'Site B Fresh');
+});

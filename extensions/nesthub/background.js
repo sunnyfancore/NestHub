@@ -403,8 +403,11 @@ function schedulePortalIndexSync(site, current) {
       const latestSite = siteOrigin(latest?.site || settings.site);
       if (!latest || !latestSite || connectionKeyOf(latest) !== key) return;
       if (!await hasSitePermission(latestSite)) return;
-      if (portalIndexSyncFlight) { portalIndexSyncPending = { site: latestSite, current: latest }; return; }
-      await runPortalIndexSync(latestSite, latest);
+      // Re-verify active connection after async permission check so a stale callback cannot overwrite a newer switch.
+      const rechecked = normalizeConnection((await chrome.storage.local.get('connection')).connection);
+      if (!rechecked || connectionKeyOf(rechecked) !== key) return;
+      if (portalIndexSyncFlight) { portalIndexSyncPending = { site: latestSite, current: rechecked }; return; }
+      await runPortalIndexSync(latestSite, rechecked);
     }).catch(() => {});
   }, delay);
 }
@@ -416,15 +419,18 @@ async function handleSitePortalChanged(sender) {
   const current = normalizeConnection(settings.connection);
   const site = siteOrigin(current?.site || settings.site);
   if (!current || !site || siteOrigin(sender.tab.url) !== site || (sender.origin && sender.origin !== site)) return { ok: false };
-  if (!await hasSitePermission(site)) return { ok: false };
   const key = connectionKeyOf(current);
+  if (!await hasSitePermission(site)) return { ok: false };
+  // Re-verify active connection after async permission check so an older blocked call can never overwrite a newer site's pending sync.
+  const latest = normalizeConnection((await chrome.storage.local.get('connection')).connection);
+  if (!latest || connectionKeyOf(latest) !== key) return { ok: false };
   if (portalIndexSyncFlight) {
-    portalIndexSyncPending = { site, current };
+    portalIndexSyncPending = { site, current: latest };
     return { ok: true, status: 'queued' };
   }
   const elapsed = lastPortalIndexSyncKey === key ? now() - lastPortalIndexSyncAt : portalIndexSyncThrottleMs;
   if (elapsed >= 0 && elapsed < portalIndexSyncThrottleMs) {
-    schedulePortalIndexSync(site, current);
+    schedulePortalIndexSync(site, latest);
     return { ok: true, status: 'throttled' };
   }
   if (portalIndexSyncTimer) {
@@ -432,7 +438,7 @@ async function handleSitePortalChanged(sender) {
     portalIndexSyncTimer = null;
     portalIndexSyncTimerKey = '';
   }
-  return runPortalIndexSync(site, current);
+  return runPortalIndexSync(site, latest);
 }
 
 /** Registers site-sync.js only for the bound NestHub origin while its host permission is granted. */
