@@ -36,14 +36,16 @@ const editingLink = ref<PortalLink | null>(null)
 const page = ref(1)
 const pageSize = ref(20)
 
-const categoryOptions = computed<PortalCategoryOption[]>(() =>
-  categories.value.map((item) => ({
+const categoryOptions = computed<PortalCategoryOption[]>(() => {
+  const privateParents = new Set(categories.value.filter(i => i.isPrivate).map(i => i.id))
+  return categories.value.map((item) => ({
     id: item.id,
     parentId: item.parentId,
     name: item.parentName ? `${item.parentName} / ${item.name}` : item.name,
     level: item.parentId ? 2 : 1,
-  })),
-)
+    isPrivate: Boolean(item.isPrivate || (item.parentId && privateParents.has(item.parentId))),
+  }))
+})
 
 const filterOptions = computed(() => categoryOptions.value.map(({ id, name }) => ({ value: id, label: name })))
 const pinnedOnly = ref(false)

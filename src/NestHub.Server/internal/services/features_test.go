@@ -163,12 +163,103 @@ func TestPrivateTreeAndTokens(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, tc := range []*models.TenantContext{{TenantID: "a"}, {TenantID: "a", IsAPIKey: true}, {TenantID: "b"}} {
+	for _, tc := range []*models.TenantContext{
+		{TenantID: "a", SessionID: "sess-1"},
+		{TenantID: "a", SessionID: "sess-2"},
+		{TenantID: "a", SessionID: "sess-1", IsAPIKey: true},
+		{TenantID: "b", SessionID: "sess-1"},
+	} {
 		for _, d := range []time.Duration{-time.Minute, time.Minute} {
-			token := v.sign("test", "a", time.Now().Add(d).Unix())
-			if got := svc.Unlocked(t.Context(), tc, false, token, "test"); got != (tc.TenantID == "a" && !tc.IsAPIKey && d > 0) {
-				t.Fatal("invalid token decision")
+			token := v.sign("test", "a", "sess-1", time.Now().Add(d).Unix())
+			want := tc.TenantID == "a" && tc.SessionID == "sess-1" && !tc.IsAPIKey && d > 0
+			if got := svc.Unlocked(t.Context(), tc, false, token, "test"); got != want {
+				t.Fatalf("invalid token decision for %+v (d=%v): got %v want %v", tc, d, got, want)
 			}
 		}
+	}
+}
+
+func TestChatRejectsPrivateContext(t *testing.T) {
+	store := featureStore(t)
+	svc := NewAdminService(store, cache.NewPortalCache())
+	ctx := t.Context()
+	now := store.TimeArg(time.Now())
+	if _, e := store.DB.Exec("INSERT INTO folders(id,tenant_id,name,is_private,created_at,updated_at) VALUES('pub','a','Public',0,?,?),('priv','a','Secret',1,?,?),('privchild','a','SecretChild',0,?,?)", now, now, now, now, now, now); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := store.DB.Exec("UPDATE folders SET parent_id='priv' WHERE id='privchild'"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,created_at,updated_at) VALUES('bpriv','a','privchild','Vault','https://vault.example',?,?)", now, now); e != nil {
+		t.Fatal(e)
+	}
+	a := AIInput{Enabled: true, BaseURL: "https://example.org/v1", Model: "test", APIKey: "fixture"}
+	if _, e := svc.AIConfig(ctx, "a", &a); e != nil {
+		t.Fatal(e)
+	}
+	called := false
+	mockService(t, aiClient, func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(500)
+	})
+	for _, in := range []*LinkInput{
+		{URL: "https://vault.example", CategoryID: "priv"},
+		{URL: "https://vault.example", CategoryID: "privchild"},
+		{URL: "https://vault.example", LinkID: "bpriv"},
+	} {
+		_, e := svc.Chat(ctx, "a", in)
+		if se, ok := AsStatusError(e); !ok || se.Code != 403 {
+			t.Fatalf("expected 403 for private AI input %+v, got %v", in, e)
+		}
+	}
+	if called {
+		t.Fatal("external AI endpoint should not be called for private category or link")
+	}
+}
+
+func TestTrashRestoreIsolationAndOrphanPrivacy(t *testing.T) {
+	store := featureStore(t)
+	c := cache.NewPortalCache()
+	svc := NewAdminService(store, c)
+	ctx := t.Context()
+	t1 := store.TimeArg(time.Now().UTC().Add(-2 * time.Hour))
+	t0 := store.TimeArg(time.Now().UTC().Add(-3 * time.Hour))
+	if _, e := store.DB.Exec("INSERT INTO folders(id,tenant_id,name,is_private,created_at,updated_at) VALUES('pub','a','Public',0,?,?),('f1','a','Work',0,?,?)", t0, t0, t0, t0); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,deleted_at,created_at,updated_at) VALUES('l-old','a','f1','OldDeleted','https://old.example',?,?,?),('l-cur','a','f1','Current','https://cur.example',NULL,?,?)", t1, t0, t0, t0, t0); e != nil {
+		t.Fatal(e)
+	}
+	// Soft-delete f1 -> l-cur gets f1's deleted_at, l-old keeps its earlier t1.
+	if e := trashFolder(ctx, store, c, "a", "f1"); e != nil {
+		t.Fatal(e)
+	}
+	// Restore f1 -> only l-cur should be restored; l-old must stay in trash.
+	res, e := svc.ChangeTrash(ctx, "a", TrashSelection{CategoryIDs: []string{"f1"}}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	counts := res.(map[string]int64)
+	if counts["categoriesRestored"] != 1 || counts["linksRestored"] != 1 {
+		t.Fatalf("expected 1 category + 1 cascade link restored, got %+v", counts)
+	}
+	var oldDel any
+	if e = store.Read().QueryRowContext(ctx, "SELECT deleted_at FROM bookmarks WHERE id='l-old'").Scan(&oldDel); e != nil || oldDel == nil {
+		t.Fatalf("independently deleted link should remain in trash, got deleted_at=%v err=%v", oldDel, e)
+	}
+	// Orphan link restore: delete folder f1 and purge it, leaving an orphaned deleted link pointing to missing folder 'missing-folder'.
+	if _, e := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,deleted_at,created_at,updated_at) VALUES('l-orphan','a','missing-folder','Secret','https://secret.example',?,?,?)", t1, t0, t0); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = svc.ChangeTrash(ctx, "a", TrashSelection{LinkIDs: []string{"l-orphan"}}, false); e != nil {
+		t.Fatal(e)
+	}
+	var restoredFolder string
+	var isPriv bool
+	if e = store.Read().QueryRowContext(ctx, "SELECT b.folder_id, f.is_private FROM bookmarks b JOIN folders f ON f.id=b.folder_id WHERE b.id='l-orphan' AND b.deleted_at IS NULL").Scan(&restoredFolder, &isPriv); e != nil {
+		t.Fatal(e)
+	}
+	if restoredFolder == "pub" || !isPriv {
+		t.Fatalf("orphan link must restore to private recovery folder, got folder=%s isPrivate=%v", restoredFolder, isPriv)
 	}
 }

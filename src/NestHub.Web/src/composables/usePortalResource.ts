@@ -11,6 +11,9 @@ type Source = 'cache' | 'network'
 type Auth = ReturnType<typeof useAuthStore>
 interface PortalOptions {
   saving?: Ref<boolean>
+  /** 隐私分类处于解锁态时暂停普通后台覆盖，并交由隐私通道刷新。 */
+  privacyActive?: Ref<boolean>
+  onPrivateBackgroundSync?: () => Promise<void>
   /** 数据已赋值，DOM 相关初始化需在回调中等待 nextTick。 */
   onApplied?: (data: PortalResponse, source: Source) => void
 }
@@ -171,8 +174,9 @@ function whenIdle(task: () => void) {
   else setTimeout(task, 0)
 }
 
-/** 网络数据先渲染，空闲时再序列化写入本地缓存。会话切换或新的预取会作废尚未执行的写入。 */
+/** 网络数据先渲染，空闲时再序列化写入本地缓存。会话切换或新的预取会作废尚未执行的写入；绝不持久化隐私解锁快照。 */
 function schedulePersist(auth: Auth, session: number, publicView: boolean, ts: number, etag: string | null, data: PortalResponse) {
+  if (data.privacyUnlocked) return
   const ticket = ++persistTicket
   whenIdle(async () => {
     try {
@@ -312,7 +316,7 @@ function equalData(a: unknown, b: unknown): boolean {
 }
 
 /** 管理一个门户页面的加载及后台同步。首次挂载由页面调用 loadPortal。 */
-export function usePortalResource({ saving = ref(false), onApplied }: PortalOptions = {}) {
+export function usePortalResource({ saving = ref(false), privacyActive, onPrivateBackgroundSync, onApplied }: PortalOptions = {}) {
   const auth = useAuthStore()
   const portal = ref<PortalResponse | null>(null)
   const source = ref<Source | null>(null)
@@ -356,6 +360,12 @@ export function usePortalResource({ saving = ref(false), onApplied }: PortalOpti
     else localStorage.removeItem(VIEW_KEY)
   }, { flush: 'sync' })
 
+  function cancelPending() {
+    revision++
+    cancelRequest()
+    loading.value = syncing = syncPending = false
+  }
+
   /** 保存后或手动刷新时传 true，跳过缓存及先前的后台请求。 */
   async function loadPortal(forceRefresh = false): Promise<boolean> {
     return load(forceRefresh, false)
@@ -383,7 +393,7 @@ export function usePortalResource({ saving = ref(false), onApplied }: PortalOpti
     const session = auth.sessionVersion
     const id = ++revision
     const current = () => !disposed && id === revision && session === auth.sessionVersion &&
-      auth.token === localStorage.getItem(AUTH_TOKEN_KEY) && !(background && saving.value)
+      auth.token === localStorage.getItem(AUTH_TOKEN_KEY) && !(background && saving.value) && !privacyActive?.value
     loading.value = !background
     syncing = background
     if (!background) portalError.value = ''
@@ -446,12 +456,16 @@ export function usePortalResource({ saving = ref(false), onApplied }: PortalOpti
     }
   }
 
-  /** 聚合焦点、可见性与扩展通知，保存期间延迟处理扩展事件。 */
+  /** 聚合焦点、可见性与扩展通知，保存期间延迟处理扩展事件；隐私解锁期间改走隐私通道刷新，避免普通快照覆盖私密视图。 */
   async function syncPortalInBackground() {
     if (!started || disposed || loading.value || saving.value || syncing ||
         (!syncPending && (document.hidden || Date.now() - lastSync < 2000))) return
     syncPending = false
     lastSync = Date.now()
+    if (privacyActive?.value) {
+      if (onPrivateBackgroundSync) await onPrivateBackgroundSync()
+      return
+    }
     await load(true, true)
   }
 
@@ -483,5 +497,5 @@ export function usePortalResource({ saving = ref(false), onApplied }: PortalOpti
     document.removeEventListener('visibilitychange', syncPortalInBackground)
   })
 
-  return { portal, source, isPublicView, loading, portalError, loadPortal, syncPortalInBackground }
+  return { portal, source, isPublicView, loading, portalError, loadPortal, syncPortalInBackground, cancelPending }
 }

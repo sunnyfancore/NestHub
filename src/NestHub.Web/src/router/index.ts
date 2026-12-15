@@ -158,6 +158,18 @@ const router = createRouter({
           component: () => import('@/views/admin/AdminSiteView.vue'),
           meta: { targetTenantId: '00000000-0000-0000-0000-000000000001' },
         },
+        {
+          path: 'public-trash',
+          name: 'admin-public-trash',
+          component: () => import('@/views/admin/AdminTrashView.vue'),
+          meta: { targetTenantId: '00000000-0000-0000-0000-000000000001' },
+        },
+        {
+          path: 'public-submissions',
+          name: 'admin-public-submissions',
+          component: () => import('@/views/admin/AdminSubmissionsView.vue'),
+          meta: { targetTenantId: '00000000-0000-0000-0000-000000000001' },
+        },
       ],
     },
   ],

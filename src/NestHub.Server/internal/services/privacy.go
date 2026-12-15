@@ -86,14 +86,14 @@ func (s *PortalService) PrivacyPin(ctx context.Context, tc *models.TenantContext
 	return map[string]bool{"configured": v.pin != ""}, nil
 }
 
-// sign 将签名绑定到当前 PIN 哈希，重设 PIN 或更改账号密码均使旧令牌失效。
-func (v privacyState) sign(secret, id string, exp int64) string {
+// sign 将签名绑定到当前会话与 PIN 哈希，切换会话、重设 PIN 或更改账号密码均使旧令牌失效。
+func (v privacyState) sign(secret, id, sessionID string, exp int64) string {
 	m := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(m, "privacy:%s:%d:%d:%s", id, v.version, exp, v.pin)
+	fmt.Fprintf(m, "privacy:%s:%s:%d:%d:%s", id, sessionID, v.version, exp, v.pin)
 	return strconv.FormatInt(exp, 10) + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// Unlock 校验独立密码或未设置时的登录密码。
+// Unlock 校验独立密码或未设置时的登录密码，并将令牌绑定到当前登录会话。
 func (s *PortalService) Unlock(ctx context.Context, tc *models.TenantContext, in PrivacyInput, secret string) (any, error) {
 	v, e := s.privacy(ctx, tc.TenantID)
 	if e != nil {
@@ -107,10 +107,10 @@ func (s *PortalService) Unlock(ctx context.Context, tc *models.TenantContext, in
 		return nil, Forbidden("解锁密码错误。")
 	}
 	exp := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Second)
-	return map[string]any{"expiresAtUtc": exp, "unlockToken": v.sign(secret, tc.TenantID, exp.Unix())}, nil
+	return map[string]any{"expiresAtUtc": exp, "unlockToken": v.sign(secret, tc.TenantID, tc.SessionID, exp.Unix())}, nil
 }
 
-// Unlocked 始终拒绝公开视图、API Key 和过期令牌。
+// Unlocked 始终拒绝公开视图、API Key、跨会话和过期令牌。
 func (s *PortalService) Unlocked(ctx context.Context, tc *models.TenantContext, public bool, token, secret string) bool {
 	if public || tc == nil || tc.IsAPIKey || token == "" || len(token) > 128 {
 		return false
@@ -121,7 +121,7 @@ func (s *PortalService) Unlocked(ctx context.Context, tc *models.TenantContext, 
 		return false
 	}
 	v, e := s.privacy(ctx, tc.TenantID)
-	return e == nil && tc.TokenVersion == v.version && hmac.Equal([]byte(token), []byte(v.sign(secret, tc.TenantID, exp)))
+	return e == nil && tc.TokenVersion == v.version && hmac.Equal([]byte(token), []byte(v.sign(secret, tc.TenantID, tc.SessionID, exp)))
 }
 
 // PrivatePortal 仅供通过二次验证的请求直接构建，不使用共享快照。

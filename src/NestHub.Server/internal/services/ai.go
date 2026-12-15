@@ -79,6 +79,20 @@ func (s *AdminService) Chat(ctx context.Context, tenant string, in *LinkInput) (
 		for _, f := range visibleFolders(folders) {
 			names[f.ID] = f.Name
 		}
+		if cid := strings.TrimSpace(in.CategoryID); cid != "" {
+			if _, ok := names[cid]; !ok {
+				return nil, Forbidden("私密分类下的链接不支持使用外部 AI 整理。")
+			}
+		}
+		if lid := strings.TrimSpace(in.LinkID); lid != "" {
+			var folderID sql.NullString
+			err = s.store.Read().QueryRowContext(ctx, "SELECT folder_id FROM bookmarks WHERE tenant_id=? AND id=? AND deleted_at IS NULL", tenant, lid).Scan(&folderID)
+			if err == nil && folderID.Valid && folderID.String != "" {
+				if _, ok := names[folderID.String]; !ok {
+					return nil, Forbidden("私密分类下的链接不支持使用外部 AI 整理。")
+				}
+			}
+		}
 		payload, _ := json.Marshal(map[string]any{"categories": names, "url": in.URL, "title": in.Title, "description": in.Description})
 		prompt = "根据链接生成简短简介、逗号分隔标签、分类 ID 和名称。只返回 JSON 对象，字符串字段 description,tags,suggestedCategoryId,suggestedCategoryName。数据：" + string(payload)
 		tokens = 512

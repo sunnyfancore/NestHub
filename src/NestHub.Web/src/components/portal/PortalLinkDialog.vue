@@ -120,7 +120,27 @@ function isValidUrl(value: string): boolean {
   }
 }
 
+const isPrivateContext = computed(() => {
+  const byId = new Map(props.categoryOptions.map(o => [o.id, o]))
+  const isCatPrivate = (id?: string | null): boolean => {
+    if (!id) return false
+    const seen = new Set<string>()
+    let cur = byId.get(id)
+    while (cur && !seen.has(cur.id)) {
+      if (cur.isPrivate) return true
+      seen.add(cur.id)
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    }
+    return false
+  }
+  return isCatPrivate(form.value.categoryId) || isCatPrivate(props.link?.categoryId)
+})
+
 async function autoSuggestAi() {
+  if (isPrivateContext.value) {
+    toast.warning('私密分类下的链接不支持使用外部 AI 整理。')
+    return
+  }
   const url = form.value.url.trim()
   if (!isValidUrl(url)) {
     errors.value.url = '请先输入有效的 URL（需包含 http:// 或 https://）。'
@@ -130,7 +150,13 @@ async function autoSuggestAi() {
   suggestingAi.value = true
   try {
     const res = await suggestLinkWithAi(
-      { url, title: form.value.title.trim() || undefined, description: form.value.description?.trim() || undefined },
+      {
+        url,
+        title: form.value.title.trim() || undefined,
+        description: form.value.description?.trim() || undefined,
+        categoryId: form.value.categoryId || undefined,
+        linkId: props.link?.id || undefined,
+      },
       props.targetTenantId,
     )
     if (requestId !== metaRequestId || !props.modelValue) return
@@ -360,8 +386,8 @@ function handleSubmit() {
               class="shrink-0 px-2.5"
               variant="outline"
               :loading="suggestingAi"
-              :disabled="submitting || !form.url.trim()"
-              title="使用已配置的 AI 接口自动生成描述、标签并推荐分类"
+              :disabled="submitting || !form.url.trim() || isPrivateContext"
+              :title="isPrivateContext ? '私密分类下的链接不支持使用外部 AI 整理' : '使用已配置的 AI 接口自动生成描述、标签并推荐分类'"
               @click="autoSuggestAi"
             >
               <Wand2 v-if="!suggestingAi" class="size-4" />AI 整理

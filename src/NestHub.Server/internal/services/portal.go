@@ -68,10 +68,11 @@ type PortalCategoryDTO struct {
 }
 
 type PortalCategoryOptionDTO struct {
-	ID       string  `json:"id"`
-	ParentID *string `json:"parentId"`
-	Name     string  `json:"name"`
-	Level    int     `json:"level"`
+	ID        string  `json:"id"`
+	ParentID  *string `json:"parentId"`
+	Name      string  `json:"name"`
+	Level     int     `json:"level"`
+	IsPrivate bool    `json:"isPrivate"`
 }
 
 type PortalEditorDTO struct {
@@ -253,10 +254,11 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 		childFolders := childrenByParent[root.ID]
 		childDTOs := make([]PortalCategoryDTO, 0, len(childFolders))
 		options = append(options, PortalCategoryOptionDTO{
-			ID:       root.ID,
-			ParentID: nil,
-			Name:     root.Name,
-			Level:    0,
+			ID:        root.ID,
+			ParentID:  nil,
+			Name:      root.Name,
+			Level:     0,
+			IsPrivate: root.IsPrivate,
 		})
 		for _, ch := range childFolders {
 			chLinks := linksByFolder[ch.ID]
@@ -274,10 +276,11 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 				Children:    []PortalCategoryDTO{},
 			})
 			options = append(options, PortalCategoryOptionDTO{
-				ID:       ch.ID,
-				ParentID: ch.ParentID,
-				Name:     ch.Name,
-				Level:    1,
+				ID:        ch.ID,
+				ParentID:  ch.ParentID,
+				Name:      ch.Name,
+				Level:     1,
+				IsPrivate: root.IsPrivate || ch.IsPrivate,
 			})
 		}
 		categories = append(categories, PortalCategoryDTO{

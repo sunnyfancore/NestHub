@@ -1242,35 +1242,62 @@ test('v2.0.0 batch-collect current window tabs filters internal/self pages and p
   assert.match(app.element('status').textContent, /已收拢 2 个标签页/);
 });
 
-test('v2.0.0 optional Chrome bookmarks import and mirror export keep unrelated bookmarks untouched', async () => {
+test('v2.0.0 optional Chrome bookmarks import and safe incremental mirror export never delete user bookmarks', async () => {
   let batchBody = null;
-  const createdBookmarks = [];
   const removedTrees = [];
+  const removedIds = [];
   let nextBmId = 100;
-  const bookmarksMock = {
-    getTree: async () => [{
-      id: '0', title: '',
-      children: [
-        { id: '1', title: '书签栏', children: [{ id: '10', title: '前端工具', children: [{ id: '11', title: 'Vue', url: 'https://vuejs.org/' }, { id: '12', title: 'JS', url: 'javascript:void(0)' }] }] },
-        { id: '2', title: '其他书签', children: [{ id: '20', title: 'NestHub 导航 · 我的空间', children: [] }, { id: '21', title: '个人保留', url: 'https://keep.example/' }] }
-      ]
-    }],
-    getChildren: async id => id === '2' ? [{ id: '20', title: 'NestHub 导航 · 我的空间' }, { id: '21', title: '个人保留', url: 'https://keep.example/' }] : [],
-    removeTree: async id => { removedTrees.push(id); },
-    create: async node => { const created = { id: String(++nextBmId), ...node }; createdBookmarks.push(created); return created; }
+  // In-memory bookmark store simulating Chrome bookmarks API.
+  const nodes = new Map([
+    ['0', { id: '0', parentId: null, title: '' }],
+    ['1', { id: '1', parentId: '0', title: '书签栏' }],
+    ['10', { id: '10', parentId: '1', title: '前端工具' }],
+    ['11', { id: '11', parentId: '10', title: 'Vue', url: 'https://vuejs.org/' }],
+    ['12', { id: '12', parentId: '10', title: 'JS', url: 'javascript:void(0)' }],
+    ['2', { id: '2', parentId: '0', title: '其他书签' }],
+    // Pre-existing user folder with the EXACT SAME title as NestHub's mirror folder!
+    ['20', { id: '20', parentId: '2', title: 'NestHub 导航 · 我的空间' }],
+    ['201', { id: '201', parentId: '20', title: '用户自己建的同名目录书签', url: 'https://user-same-name.example/' }],
+    ['21', { id: '21', parentId: '2', title: '个人保留', url: 'https://keep.example/' }]
+  ]);
+  const buildTree = id => {
+    const node = nodes.get(id);
+    if (!node) return null;
+    if (node.url) return { ...node };
+    const children = [...nodes.values()].filter(n => n.parentId === id).map(n => buildTree(n.id));
+    return { ...node, children };
   };
+  let failOnCreateTitle = null;
+  const bookmarksMock = {
+    getTree: async () => [buildTree('0')],
+    get: async id => (nodes.has(String(id)) ? [{ ...nodes.get(String(id)) }] : Promise.reject(new Error('not found'))),
+    getChildren: async id => [...nodes.values()].filter(n => n.parentId === String(id)).map(n => ({ ...n })),
+    removeTree: async id => { removedTrees.push(String(id)); throw new Error('removeTree must NEVER be called'); },
+    remove: async id => { removedIds.push(String(id)); nodes.delete(String(id)); },
+    update: async (id, patch) => {
+      const cur = nodes.get(String(id));
+      if (!cur) throw new Error('not found');
+      const next = { ...cur, ...patch };
+      nodes.set(String(id), next);
+      return { ...next };
+    },
+    create: async node => {
+      if (failOnCreateTitle && node.title === failOnCreateTitle) throw new Error('simulated bookmark write error');
+      const created = { id: String(++nextBmId), ...node };
+      nodes.set(created.id, created);
+      return { ...created };
+    }
+  };
+  let portalCategories = [
+    { id: 'c1', name: '常用', links: [{ id: 'l1', title: 'GitHub', url: 'https://github.com/' }, { id: 'l2', title: 'MDN', url: 'https://developer.mozilla.org/' }], children: [] },
+    { id: 'c2', name: '待删分类', links: [{ id: 'l3', title: 'OldLink', url: 'https://old.example/' }], children: [] }
+  ];
   const app = await setup(false, false, {}, true, {
     permissionsContains: () => false,
     bookmarks: bookmarksMock,
     respond: (url, init) => {
       if (url.includes('/api/portal')) {
-        return {
-          status: 200,
-          body: {
-            ...portalBody(),
-            categories: [{ id: 'c1', name: '常用', links: [{ title: 'GitHub', url: 'https://github.com/' }], children: [] }]
-          }
-        };
+        return { status: 200, body: { ...portalBody(), categories: portalCategories } };
       }
       if (url.includes('/api/admin/links/batch-create')) {
         batchBody = JSON.parse(init.body);
@@ -1281,15 +1308,100 @@ test('v2.0.0 optional Chrome bookmarks import and mirror export keep unrelated b
   });
   await app.element('loadChromeBookmarks').handlers.click();
   assert.equal(app.element('chromeFolderRow').hidden, false);
-  assert.equal(app.element('chromeFolderSelect').options.length, 2);
   app.element('chromeFolderSelect').value = '10';
   await app.element('importChromeFolder').handlers.click();
   assert.equal(batchBody.newCategoryName, '前端工具');
   assert.deepEqual(batchBody.links.map(l => l.url), ['https://vuejs.org/'], 'non-http bookmarks must be filtered out');
 
+  // 1st export: must NOT delete pre-existing same-name folder '20' or its child '201'.
   await app.element('exportToChromeBookmarks').handlers.click();
-  assert.deepEqual(removedTrees, ['20'], 'only the dedicated NestHub mirror folder is replaced');
-  assert.ok(createdBookmarks.some(b => b.title === 'NestHub 导航 · 我的空间' && b.parentId === '2'));
-  assert.ok(createdBookmarks.some(b => b.url === 'https://github.com/'));
-  assert.match(app.element('status').textContent, /已镜像 1 条书签/);
+  assert.deepEqual(removedTrees, [], 'removeTree must NEVER be called');
+  assert.ok(nodes.has('20') && nodes.has('201'), 'pre-existing same-name user folder and its bookmarks must remain untouched');
+  const mirrorMap = app.storage.chromeBookmarkMirrors['https://nest.example|tenant-id'];
+  assert.ok(mirrorMap?.rootId && mirrorMap.rootId !== '20', 'mirror creates its own tracked root ID');
+  const c1FolderId = mirrorMap.folders.c1;
+  const c2FolderId = mirrorMap.folders.c2;
+  assert.ok(c1FolderId && c2FolderId);
+
+  // User manually adds personal bookmarks inside both managed folders!
+  nodes.set('901', { id: '901', parentId: c1FolderId, title: '用户手加书签A', url: 'https://user-a.example/' });
+  nodes.set('902', { id: '902', parentId: c2FolderId, title: '用户手加书签B', url: 'https://user-b.example/' });
+
+  // 2nd export: c1 removes l2 (MDN) and updates l1 title; c2 is removed from NestHub.
+  portalCategories = [
+    { id: 'c1', name: '常用精选', links: [{ id: 'l1', title: 'GitHub HQ', url: 'https://github.com/' }], children: [] }
+  ];
+  await app.element('exportToChromeBookmarks').handlers.click();
+  assert.deepEqual(removedTrees, []);
+  assert.ok(nodes.has('901'), 'user-added bookmark inside kept managed folder must survive re-export');
+  assert.ok(nodes.has('902') && nodes.has(c2FolderId), 'managed folder containing user-added bookmark must NOT be deleted');
+  assert.equal(nodes.get(c1FolderId).title, '常用精选', 'managed folder updated in-place');
+  assert.equal(nodes.get(mirrorMap.links['c1:l1']).title, 'GitHub HQ', 'managed bookmark updated in-place');
+  assert.ok(!nodes.has(mirrorMap.links['c1:l2']), 'removed NestHub bookmark l2 is pruned');
+  assert.ok(!nodes.has(mirrorMap.links['c2:l3']), 'removed NestHub bookmark l3 is pruned');
+
+  // 3rd export with partial write failure: existing bookmarks must remain intact!
+  portalCategories = [
+    { id: 'c1', name: '常用精选', links: [{ id: 'l1', title: 'GitHub HQ', url: 'https://github.com/' }, { id: 'l4', title: 'BoomLink', url: 'https://boom.example/' }], children: [] }
+  ];
+  failOnCreateTitle = 'BoomLink';
+  await app.element('exportToChromeBookmarks').handlers.click();
+  assert.match(app.element('status').textContent, /simulated bookmark write error/);
+  assert.ok(nodes.has(mirrorMap.links['c1:l1']), 'existing managed bookmark must NOT be lost on partial failure');
+  assert.ok(nodes.has('901') && nodes.has('201'), 'user bookmarks must remain intact on partial failure');
+});
+
+test('v2.0.0 batch-collect chunks >100 tabs and cancels cleanly if disconnected mid-batch', async () => {
+  const manyTabs = Array.from({ length: 125 }, (_, i) => ({
+    id: i + 1, title: `Tab ${i + 1}`, url: `https://tab-${i + 1}.example/`
+  }));
+  const batchCalls = [];
+  const app = await setup(false, false, {}, true, {
+    permissionsContains: () => true,
+    tabsQuery: query => query.active ? [manyTabs[0]] : manyTabs,
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (url.includes('/api/admin/links/batch-create')) {
+        const body = JSON.parse(init.body);
+        batchCalls.push(body);
+        return { status: 200, body: { categoryId: 'cat-chunked', categoryName: '大量标签', created: body.links.length, skipped: 0 } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  app.element('batchCategoryName').value = '大量标签';
+  await app.element('collectAllTabs').handlers.click();
+  assert.equal(batchCalls.length, 2, '125 tabs must chunk into 2 batch-create requests (100 + 25)');
+  assert.equal(batchCalls[0].links.length, 100);
+  assert.equal(batchCalls[0].newCategoryName, '大量标签');
+  assert.equal(batchCalls[1].links.length, 25);
+  assert.equal(batchCalls[1].categoryId, 'cat-chunked', 'second chunk must reuse categoryId returned by first chunk');
+  assert.match(app.element('status').textContent, /已收拢 125 个标签页/);
+
+  // Disconnect mid-batch after chunk 1 -> chunk 2 must NOT be sent!
+  let releaseChunk1;
+  const chunk1Started = new Promise(resolve => { releaseChunk1 = resolve; });
+  const abortBatchCalls = [];
+  let resolveFetch1;
+  const app2 = await setup(false, false, {}, true, {
+    permissionsContains: () => true,
+    tabsQuery: query => query.active ? [manyTabs[0]] : manyTabs,
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (url.includes('/api/admin/links/batch-create')) {
+        abortBatchCalls.push(JSON.parse(init.body));
+        releaseChunk1();
+        return new Promise(resolve => { resolveFetch1 = () => resolve({ status: 200, body: { categoryId: 'cat-x', created: 100, skipped: 0 } }); });
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  app2.element('batchCategoryName').value = '中断测试';
+  const batchPromise = app2.element('collectAllTabs').handlers.click();
+  await chunk1Started;
+  // User disconnects while chunk 1 is in-flight!
+  await app2.element('disconnect').handlers.click();
+  resolveFetch1();
+  await batchPromise;
+  assert.equal(abortBatchCalls.length, 1, 'chunk 2 must NOT be dispatched after disconnect');
 });

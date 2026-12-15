@@ -180,6 +180,8 @@ const privacyDialogVisible = ref(false)
 const submitDialogVisible = ref(false)
 /** 隐私分类解锁令牌：仅驻留内存，绝不写入 localStorage 或缓存。 */
 const privacyToken = ref('')
+const privacyActive = computed(() => Boolean(privacyToken.value))
+let privacyExpiryTimer = 0
 const bingWallpaperUrl = ref('')
 const probingLinks = ref(false)
 let bingWallpaperPromise: Promise<void> | null = null
@@ -242,8 +244,13 @@ const {
   loading,
   portalError,
   loadPortal,
+  cancelPending,
 } = usePortalResource({
   saving,
+  privacyActive,
+  async onPrivateBackgroundSync() {
+    await reloadPortalData(true)
+  },
   onApplied(data: PortalResponse) {
     initSearchEngine(data)
     initExpandedMenu(data)
@@ -310,10 +317,13 @@ const {
 watch(
   [() => authStore.sessionVersion, isPublicView],
   () => {
+    ++privacyReloadSeq
+    clearPrivacyExpiryTimer()
     privacyToken.value = ''
     privacyDialogVisible.value = false
     submitDialogVisible.value = false
     probedIntranetKey = ''
+    network.clearIntranetDetected()
     closeAllPopovers()
     mobileSidebarOpen.value = false
     qrDialogVisible.value = false
@@ -455,12 +465,12 @@ watch(
   { immediate: true },
 )
 
-// 内外网自动探测切换：仅在站点开启且当前处于 auto 模式时单次 400ms 轻量探测。
+// 内外网自动探测切换：仅在站点开启且当前处于 auto 模式时单次 400ms 轻量探测，仅影响当前租户内存态，不覆盖持久化偏好。
 watch(
   () => [portal.value?.tenant.id, portal.value?.site.intranetAutoSwitch, portal.value?.site.intranetProbeUrl] as const,
   ([tenantId, enabled, probeUrl]) => {
     if (!tenantId || !enabled || !probeUrl || network.mode.value !== 'auto') return
-    const key = `${tenantId}|${probeUrl}`
+    const key = `${authStore.sessionVersion}|${tenantId}|${probeUrl}`
     if (probedIntranetKey === key) return
     let parsed: URL
     try {
@@ -471,13 +481,21 @@ watch(
     }
     if (window.location.protocol === 'https:' && parsed.protocol === 'http:') return
     probedIntranetKey = key
+    const expectedSession = authStore.sessionVersion
+    const expectedView = isPublicView.value
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 400)
     void fetch(parsed.href, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: controller.signal })
       .then(() => {
-        if (!portalDisposed && network.mode.value === 'auto') {
-          network.setMode('standby')
-          void notifyInfo('已探测到内网环境，自动切换至备用内网链')
+        if (
+          !portalDisposed &&
+          network.mode.value === 'auto' &&
+          authStore.sessionVersion === expectedSession &&
+          isPublicView.value === expectedView &&
+          portal.value?.tenant.id === tenantId
+        ) {
+          network.setIntranetDetected(tenantId, true)
+          void notifyInfo('已探测到内网环境，本次访问将优先使用备用内网链')
         }
       })
       .catch(() => {
@@ -540,22 +558,85 @@ async function probeMonitoredLinks() {
   }
 }
 
+function clearPrivacyExpiryTimer() {
+  if (privacyExpiryTimer) {
+    window.clearTimeout(privacyExpiryTimer)
+    privacyExpiryTimer = 0
+  }
+}
+
+/** 同步抹除内存中所有私密分类、链接、弹窗及搜索建议，保证离线与竞态下老板键即时生效。 */
+function scrubPrivateDataLocally() {
+  closeAllPopovers()
+  searchSuggestions.value = []
+  searchSuggestionsVisible.value = false
+  paletteVisible.value = false
+  qrDialogVisible.value = false
+  currentQrLink.value = null
+  linkDialogVisible.value = false
+  categoryDialogVisible.value = false
+  editingLink.value = null
+  editingCategory.value = null
+
+  const current = portal.value
+  if (!current || !current.privacyUnlocked) return
+  const privateCatIds = new Set<string>()
+  const visibleCats: PortalCategory[] = []
+  for (const cat of current.categories) {
+    if (cat.isPrivate) {
+      privateCatIds.add(cat.id)
+      for (const ch of cat.children) privateCatIds.add(ch.id)
+      continue
+    }
+    const visibleChildren = cat.children.filter((ch) => {
+      if (ch.isPrivate) {
+        privateCatIds.add(ch.id)
+        return false
+      }
+      return true
+    })
+    visibleCats.push({ ...cat, children: visibleChildren })
+  }
+  const visibleEditor = current.editor
+    ? {
+        categoryOptions: current.editor.categoryOptions.filter(
+          (opt) => !opt.isPrivate && !privateCatIds.has(opt.id) && (!opt.parentId || !privateCatIds.has(opt.parentId)),
+        ),
+      }
+    : null
+  portal.value = {
+    ...current,
+    privacyUnlocked: false,
+    categories: visibleCats,
+    featuredLinks: current.featuredLinks.filter((l) => !privateCatIds.has(l.categoryId)),
+    editor: visibleEditor,
+  }
+}
+
 /** 统一重新加载门户：隐私模式解锁期间绕过 localStorage 缓存直接向服务端拉取。 */
 async function reloadPortalData(force = true): Promise<boolean> {
   const token = privacyToken.value
   if (!token) {
     return loadPortal(force)
   }
+  cancelPending()
   const seq = ++privacyReloadSeq
   const view = isPublicView.value
   const session = authStore.sessionVersion
   try {
     const data = await getPortal(view, token)
-    if (portalDisposed || seq !== privacyReloadSeq || view !== isPublicView.value || session !== authStore.sessionVersion) {
+    if (
+      portalDisposed ||
+      seq !== privacyReloadSeq ||
+      token !== privacyToken.value ||
+      view !== isPublicView.value ||
+      session !== authStore.sessionVersion
+    ) {
       return false
     }
     if (!data.privacyUnlocked) {
-      privacyToken.value = ''
+      void lockPrivateCategories(true)
+      return false
     }
     portal.value = data
     initSearchEngine(data)
@@ -574,27 +655,46 @@ async function reloadPortalData(force = true): Promise<boolean> {
   }
 }
 
-async function handlePrivacyUnlocked(token: string) {
-  privacyToken.value = token
+async function handlePrivacyUnlocked(payload: { token: string; expiresAtUtc: string }) {
+  cancelPending()
+  clearPrivacyExpiryTimer()
+  privacyToken.value = payload.token
+  const expMs = Date.parse(payload.expiresAtUtc)
+  const ttlMs = Number.isFinite(expMs) ? Math.max(1000, expMs - Date.now()) : 30 * 60 * 1000
+  privacyExpiryTimer = window.setTimeout(() => {
+    privacyExpiryTimer = 0
+    if (!portalDisposed && privacyToken.value) {
+      void lockPrivateCategories(true)
+    }
+  }, Math.min(ttlMs, 35 * 60 * 1000))
+
   const ok = await reloadPortalData(true)
   if (ok && portal.value?.privacyUnlocked) {
     void notifySuccess('私密分类已解锁，按 Ctrl+Shift+P 可随时一键隐藏。')
   } else {
+    clearPrivacyExpiryTimer()
     privacyToken.value = ''
+    scrubPrivateDataLocally()
     void notifyError('私密分类解锁未能加载，请重新验证。')
   }
 }
 
-async function lockPrivateCategories() {
-  if (!privacyToken.value) return
+async function lockPrivateCategories(expired = false) {
+  const hadPrivate = Boolean(privacyToken.value || portal.value?.privacyUnlocked)
+  ++privacyReloadSeq
+  clearPrivacyExpiryTimer()
   privacyToken.value = ''
-  await loadPortal(true)
-  void notifyInfo('私密分类已隐藏')
+  cancelPending()
+  scrubPrivateDataLocally()
+  if (hadPrivate) {
+    void notifyInfo(expired ? '私密分类解锁已到期，已自动隐藏' : '私密分类已隐藏')
+  }
+  await loadPortal(true).catch(() => false)
 }
 
 function togglePrivacyLock() {
-  if (privacyToken.value) {
-    void lockPrivateCategories()
+  if (privacyToken.value || portal.value?.privacyUnlocked) {
+    void lockPrivateCategories(false)
   } else {
     privacyDialogVisible.value = true
   }
@@ -899,7 +999,10 @@ function openAdmin() {
 async function logout() {
   const confirmed = await confirmDanger('确认退出登录吗？', '退出确认', '退出')
   if (!confirmed) return
+  ++privacyReloadSeq
+  clearPrivacyExpiryTimer()
   privacyToken.value = ''
+  scrubPrivateDataLocally()
   authStore.clear()
   isPublicView.value = false
   await loadPortal(true)
@@ -1056,8 +1159,9 @@ async function runSearch() {
  * @param useStandby 强制使用备用地址（若存在）
  */
 async function openLink(link: PortalLink, useStandby = false) {
+  const tenantId = portal.value?.tenant.id
   let pending: Window | null = null
-  if (!useStandby && network.needsProbe(link)) {
+  if (!useStandby && network.needsProbe(link, tenantId)) {
     pending = window.open('', '_blank')
     if (pending) {
       try {
@@ -1072,7 +1176,7 @@ async function openLink(link: PortalLink, useStandby = false) {
       }
     }
   }
-  const resolved = await network.resolve(link, useStandby)
+  const resolved = await network.resolve(link, useStandby, tenantId)
   if (pending && !pending.closed) pending.location.replace(resolved.url)
   else if (!pending) window.open(resolved.url, '_blank', 'noopener,noreferrer')
   if (resolved.switched) void notifyInfo('已自动切换至备用地址')
@@ -1114,7 +1218,7 @@ function cycleNetworkMode() {
 }
 
 function channelOf(link: PortalLink) {
-  return network.channelOf(link)
+  return network.channelOf(link, portal.value?.tenant.id)
 }
 
 function toggleLinkSortMode() {
@@ -1973,6 +2077,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   portalDisposed = true
+  ++privacyReloadSeq
+  clearPrivacyExpiryTimer()
   ++sortableGeneration
   closeSearchSuggestions()
   document.removeEventListener('visibilitychange', handleMotionVisibility)

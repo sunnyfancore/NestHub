@@ -118,6 +118,8 @@ async function load() {
     }
     if (ai) {
       aiConfig.value = { ...ai, apiKey: '', clearApiKey: false }
+    } else {
+      aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false }
     }
     customEngines.value = (result.customSearchEngines ?? []).map(item => ({ ...item }))
     savedEnginesSnapshot.value = JSON.stringify(customEngines.value)
@@ -189,6 +191,8 @@ async function handleWallpaperChange(event: Event) {
 
 async function saveAiSettings() {
   if (aiSaving.value) return
+  const currentRequest = requestId
+  const tenant = targetTenantId.value
   aiSaving.value = true
   try {
     const saved = await updateAiConfig(
@@ -199,28 +203,36 @@ async function saveAiSettings() {
         apiKey: aiConfig.value.apiKey.trim() || undefined,
         clearApiKey: aiConfig.value.clearApiKey,
       },
-      targetTenantId.value,
+      tenant,
     )
+    if (currentRequest !== requestId || tenant !== targetTenantId.value) return
     aiConfig.value = { ...saved, apiKey: '', clearApiKey: false }
     toast.success('AI 智能整理配置已保存。')
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '保存 AI 配置失败。')
+    if (currentRequest === requestId && tenant === targetTenantId.value) {
+      toast.error(error?.response?.data?.message || '保存 AI 配置失败。')
+    }
   } finally {
-    aiSaving.value = false
+    if (currentRequest === requestId) aiSaving.value = false
   }
 }
 
 async function runAiTest() {
   if (aiTesting.value) return
+  const currentRequest = requestId
+  const tenant = targetTenantId.value
   aiTesting.value = true
   try {
-    const res = await testAiConfig(targetTenantId.value)
+    const res = await testAiConfig(tenant)
+    if (currentRequest !== requestId || tenant !== targetTenantId.value) return
     if (res.ok) toast.success(`${res.message || 'AI 接口连接成功'}（${res.latencyMs}ms）`)
     else toast.error(res.message || 'AI 接口连接测试失败')
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || 'AI 接口测试失败。')
+    if (currentRequest === requestId && tenant === targetTenantId.value) {
+      toast.error(error?.response?.data?.message || 'AI 接口测试失败。')
+    }
   } finally {
-    aiTesting.value = false
+    if (currentRequest === requestId) aiTesting.value = false
   }
 }
 
@@ -329,7 +341,16 @@ async function saveCustomEngines() {
   }
 }
 
-watch(targetTenantId, () => { ready.value = false; saving.value = false; uploading.value = false; void load() }, { immediate: true })
+watch(targetTenantId, () => {
+  ready.value = false
+  saving.value = false
+  uploading.value = false
+  uploadingWallpaper.value = false
+  aiSaving.value = false
+  aiTesting.value = false
+  aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false }
+  void load()
+}, { immediate: true })
 
 const cardClass = 'rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]'
 const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'

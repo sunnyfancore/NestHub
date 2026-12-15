@@ -221,6 +221,8 @@ const allSections: NavSection[] = [
       { label: '公共分类', to: '/admin/public-categories', icon: Grid2x2 },
       { label: '公共链接', to: '/admin/public-links', icon: Link2 },
       { label: '公共站点', to: '/admin/public-site', icon: Globe },
+      { label: '公共投稿', to: '/admin/public-submissions', icon: Inbox },
+      { label: '公共回收站', to: '/admin/public-trash', icon: Trash2 },
       { label: '应用更新', to: '/admin/updates', icon: RefreshCw },
     ],
   },

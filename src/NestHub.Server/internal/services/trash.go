@@ -3,8 +3,10 @@ package services
 import (
 	"context"
 	"database/sql"
+	"github.com/google/uuid"
 	"nesthub/internal/cache"
 	"nesthub/internal/db"
+	"strings"
 	"time"
 )
 
@@ -13,6 +15,7 @@ const retention = 30 * 24 * time.Hour
 type TrashSelection struct {
 	CategoryIDs, LinkIDs []string
 	PurgeAll             bool
+	TargetCategoryID     string
 }
 type trashNode struct {
 	parent  string
@@ -162,19 +165,34 @@ func (s *AdminService) ChangeTrash(ctx context.Context, tenant string, in TrashS
 	for _, id := range in.LinkIDs {
 		selected[id] = true
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT id,COALESCE(folder_id,'') FROM bookmarks WHERE tenant_id=? AND deleted_at IS NOT NULL", tenant)
+	rows, e := tx.QueryContext(ctx, "SELECT id,COALESCE(folder_id,''),deleted_at FROM bookmarks WHERE tenant_id=? AND deleted_at IS NOT NULL", tenant)
 	if e != nil {
 		return nil, e
 	}
 	links := map[string]string{}
 	for rows.Next() {
 		var id, f string
-		if e = rows.Scan(&id, &f); e != nil {
+		var rawDeleted any
+		if e = rows.Scan(&id, &f, &rawDeleted); e != nil {
 			rows.Close()
 			return nil, e
 		}
-		if selected[id] || cats[f] || purge && in.PurgeAll {
+		if purge {
+			if selected[id] || cats[f] || in.PurgeAll {
+				links[id] = f
+			}
+			continue
+		}
+		if selected[id] {
 			links[id] = f
+			continue
+		}
+		if cats[f] {
+			linkDeleted := db.NullTimePtr(rawDeleted)
+			folderDeleted := nodes[f].deleted
+			if linkDeleted != nil && folderDeleted != nil && linkDeleted.UTC().Equal(folderDeleted.UTC()) {
+				links[id] = f
+			}
 		}
 	}
 	rows.Close()
@@ -218,13 +236,47 @@ func (s *AdminService) ChangeTrash(ctx context.Context, tenant string, in TrashS
 		n, _ := res.RowsAffected()
 		nc += n
 	}
+	_ = first
+	orphanFallback := ""
+	resolveOrphanFolder := func() (string, error) {
+		if orphanFallback != "" {
+			return orphanFallback, nil
+		}
+		if target := strings.TrimSpace(in.TargetCategoryID); target != "" {
+			if n, ok := nodes[target]; ok && n.deleted == nil {
+				orphanFallback = target
+				return orphanFallback, nil
+			}
+			return "", BadRequest("指定的恢复目标分类不存在。")
+		}
+		const privateRecoveryName = "回收站恢复（私密）"
+		var existingID string
+		err := tx.QueryRowContext(ctx, "SELECT id FROM folders WHERE tenant_id=? AND parent_id IS NULL AND name=? AND is_private=1 AND deleted_at IS NULL LIMIT 1", tenant, privateRecoveryName).Scan(&existingID)
+		if err == nil && existingID != "" {
+			orphanFallback = existingID
+			return orphanFallback, nil
+		}
+		if err != nil && err != sql.ErrNoRows {
+			return "", err
+		}
+		nowArg := s.store.TimeArg(time.Now().UTC())
+		newID := uuid.NewString()
+		if _, err = tx.ExecContext(ctx, "INSERT INTO folders(id,tenant_id,parent_id,name,is_private,sort_order,created_at,updated_at) VALUES(?,?,NULL,?,1,0,?,?)", newID, tenant, privateRecoveryName, nowArg, nowArg); err != nil {
+			return "", err
+		}
+		orphanFallback = newID
+		return orphanFallback, nil
+	}
 	for id, f := range links {
 		var res sql.Result
 		if purge {
 			res, e = tx.ExecContext(ctx, "DELETE FROM bookmarks WHERE tenant_id=? AND id=? AND deleted_at IS NOT NULL", tenant, id)
 		} else {
-			if _, ok := nodes[f]; !ok && f != "" {
-				f = first
+			if _, ok := nodes[f]; !ok || f == "" {
+				f, e = resolveOrphanFolder()
+				if e != nil {
+					return nil, e
+				}
 			}
 			res, e = tx.ExecContext(ctx, "UPDATE bookmarks SET deleted_at=NULL,folder_id=NULLIF(?,'') WHERE tenant_id=? AND id=? AND deleted_at IS NOT NULL", f, tenant, id)
 		}

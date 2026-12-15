@@ -292,7 +292,7 @@ export async function testAiConfig(targetTenantId?: string): Promise<{ ok: boole
 }
 
 export async function suggestLinkWithAi(
-  payload: { url: string; title?: string; description?: string },
+  payload: { url: string; title?: string; description?: string; categoryId?: string; linkId?: string },
   targetTenantId?: string,
 ): Promise<AiSuggestion> {
   const { data } = await http.post<AiSuggestion>('/admin/ai/suggest', payload, {

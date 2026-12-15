@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { FolderTree, Link2, RefreshCw, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { getTrash, purgeTrash, restoreTrash } from '@/api/admin'
 import { UiAlert, UiBadge, UiButton, UiEmpty, UiSpinner } from '@/components/ui'
@@ -7,10 +8,14 @@ import { confirmDialog, toast } from '@/composables/useFeedback'
 import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import type { TrashResponse } from '@/types/models'
 
+const route = useRoute()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+
 const loading = ref(false)
 const busy = ref(false)
 const loadError = ref('')
 const data = ref<TrashResponse>({ retentionDays: 30, categories: [], links: [] })
+let loadSeq = 0
 
 const totalCount = computed(() => data.value.categories.length + data.value.links.length)
 
@@ -21,73 +26,93 @@ function formatDate(value?: string | null) {
 }
 
 async function load() {
+  const seq = ++loadSeq
+  const tenant = targetTenantId.value
   loading.value = true
   loadError.value = ''
   try {
-    data.value = await getTrash()
+    const res = await getTrash(tenant)
+    if (seq !== loadSeq || tenant !== targetTenantId.value) return
+    data.value = res
   } catch (err: any) {
-    loadError.value = err?.response?.data?.message || err?.message || '加载回收站失败。'
+    if (seq === loadSeq && tenant === targetTenantId.value) {
+      loadError.value = err?.response?.data?.message || err?.message || '加载回收站失败。'
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 async function handleRestoreCategory(id: string) {
+  const tenant = targetTenantId.value
   busy.value = true
   try {
-    const res = await restoreTrash({ categoryIds: [id] })
+    const res = await restoreTrash({ categoryIds: [id] }, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success(`已还原 ${res.categoriesRestored} 个分类及 ${res.linksRestored} 条链接。`)
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '还原失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
   } finally {
     busy.value = false
   }
 }
 
 async function handleRestoreLink(id: string) {
+  const tenant = targetTenantId.value
   busy.value = true
   try {
-    const res = await restoreTrash({ linkIds: [id] })
+    const res = await restoreTrash({ linkIds: [id] }, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success(`已还原 ${res.linksRestored} 条书签${res.categoriesRestored ? `（同步恢复 ${res.categoriesRestored} 个所属分类）` : ''}。`)
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '还原失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
   } finally {
     busy.value = false
   }
 }
 
 async function handlePurge(payload: { categoryIds?: string[]; linkIds?: string[]; purgeAll?: boolean }, message: string) {
+  const tenant = targetTenantId.value
   const confirmed = await confirmDialog({
     title: '彻底删除确认',
     message,
     confirmText: '彻底删除',
     variant: 'danger',
   })
-  if (!confirmed) return
+  if (!confirmed || tenant !== targetTenantId.value) return
   busy.value = true
   try {
-    const res = await purgeTrash(payload)
+    const res = await purgeTrash(payload, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success(`已彻底清理 ${res.categoriesPurged} 个分类、${res.linksPurged} 条书签。`)
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '彻底删除失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '彻底删除失败')
   } finally {
     busy.value = false
   }
 }
 
+watch(() => route.path, () => {
+  ++loadSeq
+  data.value = { retentionDays: 30, categories: [], links: [] }
+  loadError.value = ''
+  void load()
+})
+
 onMounted(() => { void load() })
+onBeforeUnmount(() => { ++loadSeq })
 </script>
 
 <template>
   <div class="admin-page space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">回收站</h2>
+        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">{{ targetTenantId ? '公共回收站' : '回收站' }}</h2>
         <p class="mt-1 mb-0 text-xs text-[var(--ui-text-muted)]">
           已删除的分类与书签将保留 {{ data.retentionDays }} 天，到期后由后台自动永久清理。
         </p>

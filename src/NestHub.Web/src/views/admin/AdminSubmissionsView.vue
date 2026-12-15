@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Check, ExternalLink, RefreshCw, Trash2, X } from 'lucide-vue-next'
 import {
   approveSubmission,
@@ -14,6 +15,10 @@ import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import type { AdminCategoryItem, LinkSubmissionItem } from '@/types/models'
 
 type FilterStatus = 'pending' | 'approved' | 'rejected' | 'all'
+
+const route = useRoute()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+let loadSeq = 0
 
 const statusFilter = ref<FilterStatus>('pending')
 const loading = ref(false)
@@ -47,16 +52,21 @@ function statusLabel(status: LinkSubmissionItem['status']) {
 }
 
 async function load() {
+  const seq = ++loadSeq
+  const tenant = targetTenantId.value
   loading.value = true
   loadError.value = ''
   try {
-    const [list, cats] = await Promise.all([getSubmissions(statusFilter.value), getAdminCategories()])
+    const [list, cats] = await Promise.all([getSubmissions(statusFilter.value, tenant), getAdminCategories(tenant)])
+    if (seq !== loadSeq || tenant !== targetTenantId.value) return
     items.value = list
     categories.value = cats
   } catch (err: any) {
-    loadError.value = err?.response?.data?.message || err?.message || '加载投稿列表失败。'
+    if (seq === loadSeq && tenant === targetTenantId.value) {
+      loadError.value = err?.response?.data?.message || err?.message || '加载投稿列表失败。'
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -79,6 +89,7 @@ async function submitApprove() {
     toast.warning('请先选择归属分类')
     return
   }
+  const tenant = targetTenantId.value
   approving.value = true
   try {
     await approveSubmission(activeItem.value.id, {
@@ -87,46 +98,51 @@ async function submitApprove() {
       url: approveForm.value.url.trim(),
       description: approveForm.value.description.trim() || undefined,
       tags: approveForm.value.tags.trim() || undefined,
-    })
+    }, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success('已审核通过并收录到导航空间。')
     approveOpen.value = false
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '审核通过失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '审核通过失败')
   } finally {
     approving.value = false
   }
 }
 
 async function handleReject(item: LinkSubmissionItem) {
+  const tenant = targetTenantId.value
   busyId.value = item.id
   try {
-    await rejectSubmission(item.id)
+    await rejectSubmission(item.id, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success('已标记为拒绝')
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '操作失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '操作失败')
   } finally {
     busyId.value = ''
   }
 }
 
 async function handleDelete(item: LinkSubmissionItem) {
+  const tenant = targetTenantId.value
   const ok = await confirmDialog({
     title: '删除投稿记录',
     message: `确定删除投稿「${item.title}」？`,
     confirmText: '删除',
     variant: 'danger',
   })
-  if (!ok) return
+  if (!ok || tenant !== targetTenantId.value) return
   busyId.value = item.id
   try {
-    await deleteSubmission(item.id)
+    await deleteSubmission(item.id, tenant)
+    if (tenant !== targetTenantId.value) return
     toast.success('已删除投稿记录')
     await load()
   } catch (err: any) {
-    toast.error(err?.response?.data?.message || '删除失败')
+    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '删除失败')
   } finally {
     busyId.value = ''
   }
@@ -138,14 +154,25 @@ function setFilter(next: FilterStatus) {
   void load()
 }
 
+watch(() => route.path, () => {
+  ++loadSeq
+  approveOpen.value = false
+  activeItem.value = null
+  items.value = []
+  categories.value = []
+  loadError.value = ''
+  void load()
+})
+
 onMounted(() => { void load() })
+onBeforeUnmount(() => { ++loadSeq })
 </script>
 
 <template>
   <div class="admin-page space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">访客投稿审核</h2>
+        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">{{ targetTenantId ? '公共投稿审核' : '访客投稿审核' }}</h2>
         <p class="mt-1 mb-0 text-xs text-[var(--ui-text-muted)]">
           可在「站点设置」中开启或关闭首页「推荐好站」入口，审核通过后一键收录为书签。
         </p>

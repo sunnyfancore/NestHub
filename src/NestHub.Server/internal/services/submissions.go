@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-type LinkInput struct{ Title, URL, Description, Tags, IconURL string }
+type LinkInput struct {
+	Title, URL, Description, Tags, IconURL string
+	CategoryID, LinkID                     string
+}
 type BatchCreateInput struct {
 	CategoryID, NewCategoryName string
 	Links                       []LinkInput

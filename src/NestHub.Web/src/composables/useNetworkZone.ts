@@ -57,6 +57,8 @@ function readProbeCache(): Record<string, ProbeEntry> {
 // 模块级共享状态：同一页面内多个组件共用模式与探测结果。
 const mode = ref<NetworkMode>(readMode())
 const probes = ref<Record<string, ProbeEntry>>(readProbeCache())
+/** 内存态按租户记录的内网探针命中状态，绝不覆盖 localStorage 长期偏好。 */
+const intranetDetected = ref<Record<string, boolean>>({})
 const inflight = new Map<string, Promise<boolean | null>>()
 
 function persistProbes() {
@@ -141,26 +143,46 @@ export function useNetworkZone() {
     return mode.value
   }
 
+  function setIntranetDetected(tenantId: string, detected: boolean) {
+    if (!tenantId) return
+    intranetDetected.value = { ...intranetDetected.value, [tenantId]: detected }
+  }
+
+  function clearIntranetDetected(tenantId?: string) {
+    if (!tenantId) {
+      intranetDetected.value = {}
+      return
+    }
+    if (tenantId in intranetDetected.value) {
+      const next = { ...intranetDetected.value }
+      delete next[tenantId]
+      intranetDetected.value = next
+    }
+  }
+
   /** 同步推断链接当前生效的通道（auto 模式下未探测时默认主链），用于徽标展示。 */
-  function channelOf(link: NetworkLinkLike): NetworkChannel {
+  function channelOf(link: NetworkLinkLike, tenantId?: string): NetworkChannel {
     if (!link.standbyUrl || mode.value === 'primary') return 'primary'
     if (mode.value === 'standby') return 'standby'
+    if (tenantId && intranetDetected.value[tenantId]) return 'standby'
     const origin = originOf(link.url)
     return origin && cachedReachability(origin) === false ? 'standby' : 'primary'
   }
 
   /** 判断解析是否需要等待网络探测；不需要时可同步打开，避免弹窗拦截。 */
-  function needsProbe(link: NetworkLinkLike) {
+  function needsProbe(link: NetworkLinkLike, tenantId?: string) {
     if (!link.standbyUrl || mode.value !== 'auto') return false
+    if (tenantId && intranetDetected.value[tenantId]) return false
     const origin = originOf(link.url)
     return Boolean(origin && !isUnprobeable(origin) && cachedReachability(origin) === null)
   }
 
   /** 解析链接实际打开地址。forceStandby 为 true 时直接使用备链（若存在）。 */
-  async function resolve(link: NetworkLinkLike, forceStandby = false): Promise<ResolvedNetworkLink> {
+  async function resolve(link: NetworkLinkLike, forceStandby = false, tenantId?: string): Promise<ResolvedNetworkLink> {
     if (!link.standbyUrl) return { url: link.url, channel: 'primary', switched: false }
     if (forceStandby || mode.value === 'standby') return { url: link.standbyUrl, channel: 'standby', switched: false }
     if (mode.value === 'primary') return { url: link.url, channel: 'primary', switched: false }
+    if (tenantId && intranetDetected.value[tenantId]) return { url: link.standbyUrl, channel: 'standby', switched: false }
     const origin = originOf(link.url)
     const reachable = origin ? await probeOrigin(origin) : null
     return reachable === false
@@ -184,5 +206,17 @@ export function useNetworkZone() {
     await Promise.all(Array.from({ length: Math.min(concurrency, origins.length) }, worker))
   }
 
-  return { mode, modeMeta, setMode, cycleMode, channelOf, needsProbe, resolve, prefetch }
+  return {
+    mode,
+    modeMeta,
+    intranetDetected,
+    setMode,
+    cycleMode,
+    setIntranetDetected,
+    clearIntranetDetected,
+    channelOf,
+    needsProbe,
+    resolve,
+    prefetch,
+  }
 }

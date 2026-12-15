@@ -62,6 +62,7 @@ export interface PortalCategoryOption {
   parentId?: string | null
   name: string
   level: number
+  isPrivate?: boolean
 }
 
 export interface PortalEditorData {

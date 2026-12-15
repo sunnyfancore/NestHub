@@ -11,7 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  unlocked: [token: string]
+  unlocked: [payload: { token: string; expiresAtUtc: string }]
 }>()
 
 const secret = ref('')
@@ -39,7 +39,7 @@ async function handleUnlock() {
   try {
     const res = await unlockPrivacy(props.hasPrivacyPin ? { pin: value } : { password: value })
     secret.value = ''
-    emit('unlocked', res.unlockToken)
+    emit('unlocked', { token: res.unlockToken, expiresAtUtc: res.expiresAtUtc })
     emit('update:modelValue', false)
   } catch (err: any) {
     error.value = err?.response?.data?.message || err?.message || '解锁失败，请检查密码后重试。'
