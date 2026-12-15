@@ -252,16 +252,29 @@ func TestAuditFixesSecurityAndConsistency(t *testing.T) {
 	// Import with valid importToken from the legitimate view must succeed!
 	expectJSON(t, h, "POST", pub+"/import", jwt, payload{"importToken": viewResp.ImportToken}, 200)
 
-	// P2-5: Cross-tenant replace restore must force-revoke existing shares even if shareStrategy=rebind.
+	// P2-5: Single-tenant backup with embedded tenantId cannot be spoofed via conflicting sourceTenantId (400),
+	// and cross-tenant replace restore must force-revoke existing shares even if shareStrategy=rebind.
 	share2 := decodeWave[services.ShareLinkItemDTO](t, expectJSON(t, h, "POST", "/api/shares", jwt, payload{
 		"categoryId": folder.ID, "neverExpires": true,
 	}, 200))
-	backupPayload := payload{
+	spoofPayload := payload{
 		"mode":           "replace",
 		"shareStrategy":  "rebind",
-		"sourceTenantId": "other-source-tenant",
+		"sourceTenantId": "spoofed-same-tenant",
 		"backup": payload{
 			"schemaVersion": 2,
+			"tenantId":      "other-source-tenant",
+			"categories":    []payload{{"id": "c-other", "name": "审计分类"}},
+			"links":         []payload{{"categoryId": "c-other", "title": "他人链接", "url": "https://other.example.org"}},
+		},
+	}
+	expectJSON(t, h, "POST", "/api/admin/restore", jwt, spoofPayload, 400)
+	backupPayload := payload{
+		"mode":          "replace",
+		"shareStrategy": "rebind",
+		"backup": payload{
+			"schemaVersion": 2,
+			"tenantId":      "other-source-tenant",
 			"categories":    []payload{{"id": "c-other", "name": "审计分类"}},
 			"links":         []payload{{"categoryId": "c-other", "title": "他人链接", "url": "https://other.example.org"}},
 		},

@@ -48,6 +48,7 @@ let targetTenantId = null;
 let savedUrl = null;
 let editingLinkId = null;
 let editingOriginalUrl = null;
+let editingPreviousCategoryId = null;
 let connecting = false;
 let saving = false;
 let switchingProfile = false;
@@ -71,6 +72,7 @@ const makeIdempotencyKey = () => (typeof crypto !== 'undefined' && typeof crypto
 const isTransientFailure = error => error?.name === 'TimeoutError'
   || error?.message === 'Failed to fetch'
   || error?.retryable === true
+  || error?.status === 408
   || error?.status === 429
   || (typeof error?.status === 'number' && error.status >= 500);
 const isPermanentClientError = error => typeof error?.status === 'number'
@@ -188,6 +190,8 @@ function loadKnownLinks(selected, linkIndex, recentSaves) {
   updateDuplicate();
 }
 function setEditMode(meta, restoreForm = false) {
+  const wasEditing = Boolean(editingLinkId);
+  if (meta && !wasEditing) editingPreviousCategoryId = $('category').value || null;
   editingLinkId = meta?.id || null;
   editingOriginalUrl = meta ? normalizeLinkUrl($('url').value) : null;
   const saveLabel = $('saveLabel');
@@ -203,10 +207,16 @@ function setEditMode(meta, restoreForm = false) {
   } else if (restoreForm) {
     if (sourcePageUrl) $('url').value = sourcePageUrl;
     if (sourcePageTitle) $('title').value = sourcePageTitle;
+    if (editingPreviousCategoryId && [...$('category').options].some(option => option.value === editingPreviousCategoryId)) {
+      $('category').value = editingPreviousCategoryId;
+    }
+    editingPreviousCategoryId = null;
     $('description').value = '';
     $('tags').value = '';
     $('pinned').checked = false;
     status('已取消编辑，恢复为新增收藏。');
+  } else {
+    editingPreviousCategoryId = null;
   }
   updateDuplicate();
 }
@@ -247,6 +257,7 @@ function resetConnectionView() {
   savedUrl = null;
   editingLinkId = null;
   editingOriginalUrl = null;
+  editingPreviousCategoryId = null;
   knownLinks.clear();
   knownLinkMeta.clear();
   if ($('saveLabel')) $('saveLabel').textContent = '添加到 NestHub';
@@ -302,7 +313,7 @@ async function recoverSession(selected) {
   if (!next) {
     if (result?.status === 'rejected') {
       if (connection) resetConnectionView();
-      throw new Error('登录状态或 API 令牌无效或已过期，请在 NestHub 网站重新登录，或重新填写令牌。');
+      throw Object.assign(new Error('登录状态或 API 令牌无效或已过期，请在 NestHub 网站重新登录，或重新填写令牌。'), { status: 401 });
     }
     throw Object.assign(new Error(result?.error || '暂时无法验证登录状态，已保留当前连接，请稍后重试。'), { retryable: true });
   }
@@ -327,11 +338,12 @@ async function api(path, body, method = body === undefined ? 'GET' : 'POST', sel
   if (!selected?.site) throw new Error('请先连接导航站点。');
   let result = await request(path, body, method, selected, extraHeaders);
   if (lostSession(path, result)) {
-    if (selected.candidate) throw new Error('令牌无效或已过期，请确认站点与令牌是否匹配。');
+    const authStatus = result.response.status === 401 ? 401 : 401;
+    if (selected.candidate) throw Object.assign(new Error('令牌无效或已过期，请确认站点与令牌是否匹配。'), { status: authStatus });
     const recovered = await recoverSession(selected);
-    if (!sameSession(selected, recovered) && method !== 'GET') throw Object.assign(new Error(sessionChangedMessage), { sessionChanged: true });
+    if (!sameSession(selected, recovered) && method !== 'GET') throw Object.assign(new Error(sessionChangedMessage), { sessionChanged: true, status: authStatus });
     result = await request(path, body, method, recovered, extraHeaders);
-    if (lostSession(path, result)) throw new Error('登录状态已失效，请重新连接 NestHub。');
+    if (lostSession(path, result)) throw Object.assign(new Error('登录状态已失效，请重新连接 NestHub。'), { status: result.response.status === 401 ? 401 : 401 });
   }
   const { response, data } = result;
   if (response.status === 404 && path === 'site/theme') throw Object.assign(new Error('当前网站版本尚不支持主题同步，请更新网站后重试。'), { status: 404 });
@@ -349,8 +361,30 @@ function sanitizePendingItems(items) {
     : [];
 }
 async function loadPendingQueuesMap() {
-  const { pendingQueues } = await chrome.storage.local.get('pendingQueues');
-  return pendingQueues && typeof pendingQueues === 'object' && !Array.isArray(pendingQueues) ? { ...pendingQueues } : {};
+  const { pendingQueues, pendingSaves } = await chrome.storage.local.get(['pendingQueues', 'pendingSaves']);
+  const queues = pendingQueues && typeof pendingQueues === 'object' && !Array.isArray(pendingQueues) ? { ...pendingQueues } : {};
+  // Migrate any legacy v1.9.0-pre single-key `pendingSaves` into the session-isolated `pendingQueues` map without dropping items.
+  if (pendingSaves && typeof pendingSaves.site === 'string' && Array.isArray(pendingSaves.items)) {
+    const legacyItems = sanitizePendingItems(pendingSaves.items);
+    if (legacyItems.length) {
+      const legacyKey = pendingQueueKey({
+        site: pendingSaves.site,
+        tenantId: typeof pendingSaves.tenantId === 'string' ? pendingSaves.tenantId : null,
+        sessionVersion: Number.isInteger(pendingSaves.sessionVersion) && pendingSaves.sessionVersion > 0 ? pendingSaves.sessionVersion : 1
+      });
+      const current = sanitizePendingItems(queues[legacyKey]);
+      const seen = new Set(current.map(item => item.idempotencyKey));
+      const merged = [...current];
+      for (const item of legacyItems) {
+        if (!seen.has(item.idempotencyKey)) {
+          seen.add(item.idempotencyKey);
+          merged.push(item);
+        }
+      }
+      queues[legacyKey] = merged.slice(0, maxPendingSaves);
+    }
+  }
+  return queues;
 }
 async function persistPendingQueuesMap(queues) {
   const keys = Object.keys(queues);
@@ -363,6 +397,8 @@ async function persistPendingQueuesMap(queues) {
     for (const staleKey of keys.slice(0, keys.length - maxSiteProfiles * 2)) delete queues[staleKey];
   }
   await chrome.storage.local.set({ pendingQueues: queues });
+  // Remove legacy key only after migrated queues have been safely persisted to pendingQueues.
+  await chrome.storage.local.remove(['pendingSaves']);
 }
 async function readPendingQueue(selected = connection) {
   if (!selected) return [];
@@ -507,10 +543,11 @@ function renderSiteProfiles(profiles) {
 async function switchSiteProfile(key) {
   if (switchingProfile) return;
   switchingProfile = true;
+  const opSeq = ++profileOpSeq;
   if ($('switchProfile')) $('switchProfile').disabled = true;
   $('save').disabled = true;
   try {
-    const { siteProfiles, connection: stored } = await chrome.storage.local.get(['siteProfiles', 'connection']);
+    const { siteProfiles } = await chrome.storage.local.get(['siteProfiles']);
     const list = Array.isArray(siteProfiles) ? siteProfiles : [];
     const target = list.find(p => profileKeyOf(p) === key);
     if (!target || !validToken(target.token)) return;
@@ -519,19 +556,28 @@ async function switchSiteProfile(key) {
     const hasPermission = typeof chrome.permissions?.contains === 'function'
       ? await chrome.permissions.contains({ origins: [originPattern] })
       : true;
+    if (opSeq !== profileOpSeq) return;
     if (!hasPermission && !await chrome.permissions.request({ origins: [originPattern] })) {
       throw new Error('需要允许访问目标 NestHub 站点才能切换，已保留当前连接。');
     }
+    if (opSeq !== profileOpSeq) return;
     // Validate the target site & token BEFORE mutating any persisted connection or active UI state.
     const portal = await api('portal?publicView=false', undefined, 'GET', { site: site.origin, token: target.token, candidate: true });
+    if (opSeq !== profileOpSeq) return;
     if (!portal?.isAuthenticated || !portal.canEdit || !validCategories(portal.editor?.categoryOptions) || !portal.tenant?.id) {
       throw new Error('目标站点令牌已失效或无编辑权限，已保留当前连接。');
     }
+    // Re-check persisted profiles & sequence right before commit so concurrent disconnect/remove can never be resurrected.
+    const { siteProfiles: latestProfiles, connection: latestStored } = await chrome.storage.local.get(['siteProfiles', 'connection']);
+    if (opSeq !== profileOpSeq) return;
+    const latestList = Array.isArray(latestProfiles) ? latestProfiles : [];
+    const stillExists = latestList.some(p => profileKeyOf(p) === key && p.token === target.token);
+    if (!stillExists) return;
     const next = normalizeConnection({
       ...target,
       site: site.origin,
       tenantId: portal.tenant.id,
-      sessionVersion: (normalizeConnection(stored)?.sessionVersion || 0) + 1
+      sessionVersion: (normalizeConnection(latestStored)?.sessionVersion || 0) + 1
     });
     if (!next) return;
     const linkIndex = { ...sessionIdentity(next), ...portalLinkIndex(portal) };
@@ -548,11 +594,12 @@ async function switchSiteProfile(key) {
     savedUrl = null;
     editingLinkId = null;
     editingOriginalUrl = null;
+    editingPreviousCategoryId = null;
     $('site').value = next.site;
     $('startupAddress').textContent = `导航地址：${next.site}`;
     renderCategories(portal);
     loadKnownLinks(next, linkIndex, null);
-    renderSiteProfiles(list);
+    renderSiteProfiles(latestList);
     renderPendingQueue(await readPendingQueue(next));
     flushPendingQueue(false).catch(() => {});
     status(`已切换到「${portal.tenant.name || target.tenantName || next.site}」。`);
@@ -603,7 +650,7 @@ function renderCategories(portal, previous) {
   $('connectionForm').hidden = true;
   $('saveForm').hidden = false;
   $('disconnect').hidden = false;
-  $('save').disabled = !$('category').options.length;
+  $('save').disabled = saving || switchingProfile || !$('category').options.length;
   updateDuplicate();
   const notice = sessionNotice;
   sessionNotice = '';
@@ -674,6 +721,7 @@ async function connectWithToken(site, token, source = 'manual', expiresAtUtc = n
   await chrome.storage.local.set({ connection: candidate, site: site.origin, startupUrl: `${site.origin}/`, categoryCache: categoryCacheFor(candidate, portal), linkIndex });
   try { await chrome.storage.local.remove(['draftToken', 'lastCategory', 'email', 'autoConnectPaused', 'recentSaves', 'pendingSaves']); } catch { /* Connection was already persisted; optional cleanup must not undo success. */ }
   ++categoryRequest;
+  ++profileOpSeq;
   connection = candidate;
   renderCategories(portal);
   loadKnownLinks(candidate, linkIndex, null);
@@ -739,7 +787,7 @@ $('connectionForm').addEventListener('submit', async event => {
 });
 $('saveForm').addEventListener('submit', async event => {
   event.preventDefault();
-  if (saving) return;
+  if (saving || switchingProfile) return;
   saving = true;
   $('save').disabled = true;
   let queuedPayload = null;
@@ -766,6 +814,7 @@ $('saveForm').addEventListener('submit', async event => {
       }
       editingLinkId = null;
       editingOriginalUrl = null;
+      editingPreviousCategoryId = null;
       if ($('saveLabel')) $('saveLabel').textContent = '添加到 NestHub';
       if ($('cancelEdit')) $('cancelEdit').hidden = true;
       knownLinkMeta.set(url.href, {
@@ -826,7 +875,7 @@ $('saveForm').addEventListener('keydown', event => {
   if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229) return;
   // Also suppresses the browser's implicit submission so a shortcut never submits twice.
   event.preventDefault();
-  if (event.repeat || saving || $('save').disabled || $('saveForm').hidden) return;
+  if (event.repeat || saving || switchingProfile || $('save').disabled || $('saveForm').hidden) return;
   $('saveForm').requestSubmit($('save'));
 });
 if (/Mac|iPhone|iPad/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || '')) $('saveShortcut').textContent = '⌘↵';

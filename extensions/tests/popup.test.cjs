@@ -1006,3 +1006,101 @@ test('v1.9.0 audit P2-2: editing URL stays in PUT edit mode and cancelEdit resto
   assert.ok(putRequest, 'must submit PUT even after URL was modified');
   assert.equal(putRequest.body.url, 'https://example.com/updated-path');
 });
+
+test('v1.9.0 audit P1-1 & P1-2: switchSiteProfile blocks submit while switching and cannot resurrect credentials after disconnect', async () => {
+  let releasePortal;
+  let portalPending = false;
+  const siteProfiles = [
+    { site: 'https://nest.example', tenantId: 'tenant-id', tenantName: '空间 A', token: 'tok-a', authMode: 'apiKey', source: 'manual', expiresAtUtc: null },
+    { site: 'https://work.example', tenantId: 'tenant-b', tenantName: '公司空间', token: 'tok-b', authMode: 'apiKey', source: 'manual', expiresAtUtc: null }
+  ];
+  const app = await setup(false, false, { siteProfiles });
+  const origFetch = app.context.fetch;
+  app.context.fetch = async (url, init) => {
+    if (url.startsWith('https://work.example/api/portal')) {
+      portalPending = true;
+      await new Promise(resolve => { releasePortal = resolve; });
+      return {
+        ok: true, status: 200,
+        json: async () => ({ isAuthenticated: true, canEdit: true, tenant: { id: 'tenant-b', name: '公司空间' }, editor: { categoryOptions: [{ id: 'cat-b', name: '内网', level: 0 }] } })
+      };
+    }
+    return origFetch(url, init);
+  };
+  app.element('profileSelect').value = 'https://work.example\0tenant-b';
+  const switchPromise = app.element('switchProfile').handlers.click();
+  for (let i = 0; i < 10 && !portalPending; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(portalPending, true);
+  assert.equal(app.element('save').disabled, true, 'save button must stay disabled while switching');
+  const beforeRequests = app.requests.length;
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  assert.equal(app.requests.length, beforeRequests, 'saveForm submit must be ignored while switchingProfile is active');
+
+  // Disconnect while switchSiteProfile is still awaiting portal response
+  await app.element('disconnect').handlers.click();
+  releasePortal();
+  await switchPromise;
+  assert.equal(app.storage.connection, undefined, 'in-flight switchSiteProfile must never resurrect credentials after disconnect');
+  assert.equal(app.element('connectionForm').hidden, false);
+});
+
+test('v1.9.0 audit P2-1 & legacy migration: 408 enqueues offline save and legacy pendingSaves migrates cleanly', async () => {
+  const syncedKeys = [];
+  const app = await setup(false, false, {
+    connection: { site: 'https://nest.example', token: 'test-token', tenantId: 'tenant-id', sessionVersion: 1 },
+    pendingSaves: {
+      site: 'https://nest.example', tenantId: 'tenant-id', sessionVersion: 1,
+      items: [{ idempotencyKey: 'legacy-key-0001', targetTenant: 'tenant-id', payload: { categoryId: 'category-id', title: 'Legacy', url: 'https://legacy.example/' }, categoryName: '工具', createdAt: 1 }]
+    }
+  }, true, {
+    respond: (url, init) => {
+      if (url.includes('/api/portal')) return { status: 200, body: portalBody() };
+      if (init.method === 'POST' && url.includes('/api/links')) {
+        const key = init.headers['X-Idempotency-Key'];
+        syncedKeys.push(key);
+        if (key === 'legacy-key-0001') return { status: 200, body: { id: 'migrated-1' } };
+        return { status: 408, body: { message: 'Request Timeout' } };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(syncedKeys.includes('legacy-key-0001'), 'legacy pendingSaves item must be migrated and synced');
+  assert.equal(app.storage.pendingSaves, undefined, 'legacy key is removed after sync');
+
+  // Submitting a new URL that returns 408 must enqueue into pendingQueues
+  app.element('url').value = 'https://timeout408.example/';
+  app.element('title').value = 'Timeout 408';
+  await app.element('saveForm').handlers.submit({ preventDefault() {} });
+  const queue = app.storage.pendingQueues?.['https://nest.example\ntenant-id\n1'];
+  assert.equal(queue?.length, 1, 'HTTP 408 must be treated as transient and enqueued');
+  assert.equal(queue[0].payload.url, 'https://timeout408.example/');
+});
+
+test('v1.9.0 audit P2-2: cancelEdit restores the category selected prior to entering edit mode', async () => {
+  const app = await setup(false, false, {}, true, {
+    respond: url => {
+      if (url.includes('/api/portal')) {
+        return {
+          status: 200,
+          body: {
+            isAuthenticated: true, canEdit: true,
+            tenant: { id: 'tenant-id', name: '我的空间' },
+            editor: { categoryOptions: [{ id: 'cat-1', name: '默认分类', level: 0 }, { id: 'cat-2', name: '收藏分类', level: 0 }] },
+            categories: [{
+              id: 'cat-2', name: '收藏分类',
+              links: [{ id: 'link-cat2', categoryId: 'cat-2', title: 'Saved', url: 'https://example.com/' }],
+              children: []
+            }]
+          }
+        };
+      }
+      return { status: 200, body: {} };
+    }
+  });
+  assert.equal(app.element('category').value, 'cat-1');
+  await app.element('editExisting').handlers.click();
+  assert.equal(app.element('category').value, 'cat-2', 'edit mode switches to the existing link category');
+  await app.element('cancelEdit').handlers.click();
+  assert.equal(app.element('category').value, 'cat-1', 'cancelEdit must restore the prior category selection');
+});

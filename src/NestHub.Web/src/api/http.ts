@@ -176,7 +176,7 @@ export function createHttpClient(options: ClientOptions) {
         throw new HttpError(`请求超时（${timeoutMs}ms）`, { code: 'ECONNABORTED' })
       }
       if (req.signal?.aborted || err?.name === 'AbortError') {
-        throw err
+        throw new HttpError('请求已取消。', { code: 'ERR_CANCELED' })
       }
       throw new HttpError(err?.message || '网络请求失败，请检查网络连接。', { code: 'ERR_NETWORK' })
     } finally {

@@ -355,9 +355,13 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 		if json.Unmarshal(raw, &req.Backup) != nil {
 			return req, bad
 		}
-		req.SourceTenantID = source
-		if req.SourceTenantID == "" && req.Backup.TenantID != "" {
+		if req.Backup.TenantID != "" {
+			if source != "" && source != req.Backup.TenantID {
+				return req, BadRequest("备份来源租户与请求参数不一致。")
+			}
 			req.SourceTenantID = req.Backup.TenantID
+		} else {
+			req.SourceTenantID = source
 		}
 		return req, nil
 	}
