@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// ScheduleHealth runs at startup and hourly until shutdown.
+// ScheduleHealth runs hourly after an initial warmup interval until shutdown so
+// container restarts do not immediately trigger outbound probes or mutate check_status.
 func (s *Server) ScheduleHealth(ctx context.Context) {
 	hours := s.cfg.App.HealthCheckIntervalHours
 	if hours <= 0 {
@@ -17,13 +18,13 @@ func (s *Server) ScheduleHealth(ctx context.Context) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
-		if err := s.adminSvc.CheckDue(ctx, hours); err != nil && ctx.Err() == nil {
-			log.Print("书签巡检失败")
-		}
 		select {
 		case <-tick.C:
 		case <-ctx.Done():
 			return
+		}
+		if err := s.adminSvc.CheckDue(ctx, hours); err != nil && ctx.Err() == nil {
+			log.Print("书签巡检失败")
 		}
 	}
 }
