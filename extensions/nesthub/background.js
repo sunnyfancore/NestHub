@@ -308,8 +308,9 @@ const portalIndexSyncThrottleMs = 3000;
 let lastPortalIndexSyncAt = 0;
 let lastPortalIndexSyncKey = '';
 let portalIndexSyncFlight = null;
-let portalIndexSyncPending = false;
+let portalIndexSyncPending = null; // { site, current } of the latest queued connection
 let portalIndexSyncTimer = null;
+let portalIndexSyncTimerKey = '';
 const connectionKeyOf = connection => connection ? `${connection.site}\0${connection.tenantId ?? ''}\0${connection.sessionVersion}` : '';
 
 /** Extracts a compact, token-free bookmark index from a portal payload for omnibox and saved-badge lookup. */
@@ -365,8 +366,9 @@ function runPortalIndexSync(site, current) {
   })().finally(() => {
     if (portalIndexSyncFlight === task) portalIndexSyncFlight = null;
     if (portalIndexSyncPending) {
-      portalIndexSyncPending = false;
-      schedulePortalIndexSync(site, current);
+      const next = portalIndexSyncPending;
+      portalIndexSyncPending = null;
+      schedulePortalIndexSync(next.site, next.current);
     }
   });
   portalIndexSyncFlight = task;
@@ -378,18 +380,30 @@ function schedulePortalIndexSync(site, current) {
   const elapsed = lastPortalIndexSyncKey === key ? now() - lastPortalIndexSyncAt : portalIndexSyncThrottleMs;
   const delay = elapsed >= 0 && elapsed < portalIndexSyncThrottleMs ? portalIndexSyncThrottleMs - elapsed : 0;
   if (delay === 0) {
+    if (portalIndexSyncTimer) {
+      clearTimeout(portalIndexSyncTimer);
+      portalIndexSyncTimer = null;
+      portalIndexSyncTimerKey = '';
+    }
     runPortalIndexSync(site, current).catch(() => {});
     return;
   }
-  if (portalIndexSyncTimer) return;
+  if (portalIndexSyncTimer) {
+    if (portalIndexSyncTimerKey === key) return;
+    clearTimeout(portalIndexSyncTimer);
+    portalIndexSyncTimer = null;
+    portalIndexSyncTimerKey = '';
+  }
+  portalIndexSyncTimerKey = key;
   portalIndexSyncTimer = setTimeout(() => {
     portalIndexSyncTimer = null;
+    portalIndexSyncTimerKey = '';
     chrome.storage.local.get(['connection', 'site']).then(async settings => {
       const latest = normalizeConnection(settings.connection);
       const latestSite = siteOrigin(latest?.site || settings.site);
       if (!latest || !latestSite || connectionKeyOf(latest) !== key) return;
       if (!await hasSitePermission(latestSite)) return;
-      if (portalIndexSyncFlight) { portalIndexSyncPending = true; return; }
+      if (portalIndexSyncFlight) { portalIndexSyncPending = { site: latestSite, current: latest }; return; }
       await runPortalIndexSync(latestSite, latest);
     }).catch(() => {});
   }, delay);
@@ -405,7 +419,7 @@ async function handleSitePortalChanged(sender) {
   if (!await hasSitePermission(site)) return { ok: false };
   const key = connectionKeyOf(current);
   if (portalIndexSyncFlight) {
-    portalIndexSyncPending = true;
+    portalIndexSyncPending = { site, current };
     return { ok: true, status: 'queued' };
   }
   const elapsed = lastPortalIndexSyncKey === key ? now() - lastPortalIndexSyncAt : portalIndexSyncThrottleMs;
@@ -416,6 +430,7 @@ async function handleSitePortalChanged(sender) {
   if (portalIndexSyncTimer) {
     clearTimeout(portalIndexSyncTimer);
     portalIndexSyncTimer = null;
+    portalIndexSyncTimerKey = '';
   }
   return runPortalIndexSync(site, current);
 }

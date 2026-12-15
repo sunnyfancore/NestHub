@@ -34,7 +34,7 @@ const todos = ref<WidgetTodoItem[]>([])
 const newTodoText = ref('')
 const loading = ref(false)
 const loaded = ref(false)
-const syncState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const syncState = ref<'idle' | 'saving' | 'saved' | 'load-error' | 'save-error'>('idle')
 
 interface PendingSave {
   ctxVersion: number
@@ -106,7 +106,7 @@ async function loadWidgets() {
   } catch {
     if (disposed || seq !== loadSeq || ctx !== contextVersion) return
     loaded.value = false
-    syncState.value = 'error'
+    syncState.value = 'load-error'
   } finally {
     if (!disposed && seq === loadSeq && ctx === contextVersion) loading.value = false
   }
@@ -132,12 +132,26 @@ async function drainSaveQueue() {
       }
     } catch {
       if (!disposed && entry.ctxVersion === contextVersion) {
-        syncState.value = 'error'
+        syncState.value = 'save-error'
       }
     } finally {
       saveInFlight = false
     }
   }
+}
+
+function retrySave() {
+  if (!loaded.value || !props.synced) return
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  pendingSave = {
+    ctxVersion: contextVersion,
+    noteContent: noteContent.value,
+    todos: todos.value.map((item) => ({ ...item })),
+  }
+  void drainSaveQueue()
 }
 
 function scheduleSave() {
@@ -284,8 +298,11 @@ onBeforeUnmount(() => {
           <span class="dw-status">
             <template v-if="loading">加载中…</template>
             <template v-else-if="syncState === 'saving'">保存中…</template>
-            <template v-else-if="syncState === 'error'">
-              <button type="button" class="dw-clear-btn" @click="loadWidgets">加载/同步失败，点此重试</button>
+            <template v-else-if="syncState === 'load-error'">
+              <button type="button" class="dw-clear-btn" @click="loadWidgets">加载失败，点此重试</button>
+            </template>
+            <template v-else-if="syncState === 'save-error'">
+              <button type="button" class="dw-clear-btn" @click="retrySave">保存失败，点此重试</button>
             </template>
             <template v-else-if="synced">多设备云同步</template>
             <template v-else>仅本地保存</template>

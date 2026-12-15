@@ -1080,3 +1080,57 @@ test('site-portal-changed schedules a trailing refresh when another edit arrives
   assert.equal(version, 2);
   assert.equal(app.storage.linkIndex.entries[0].t, 'Second');
 });
+
+test('site-portal-changed queued for a new connection while an older sync is in flight refreshes the new connection', async () => {
+  let releaseFirst;
+  let calls = 0;
+  const app = quickApp({
+    fetch: async url => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise(resolve => { releaseFirst = resolve; });
+        return {
+          status: 200,
+          body: {
+            isAuthenticated: true, canEdit: true,
+            tenant: { id: 't1', name: 'A' },
+            editor: { categoryOptions: [{ id: 'c1', name: 'A', level: 0 }] },
+            featuredLinks: [], categories: []
+          }
+        };
+      }
+      assert.match(String(url), /^https:\/\/b\.example\/api\/portal/);
+      return {
+        status: 200,
+        body: {
+          isAuthenticated: true, canEdit: true,
+          tenant: { id: 't2', name: 'B' },
+          editor: { categoryOptions: [{ id: 'c2', name: 'B', level: 0 }] },
+          featuredLinks: [],
+          categories: [{
+            id: 'c2', name: 'B',
+            links: [{ id: 'lb', title: 'Site B Link', url: 'https://siteb.example/', categoryName: 'B' }],
+            children: []
+          }]
+        }
+      };
+    }
+  });
+  const senderA = { tab: { id: 8, url: 'https://nav.example/' }, frameId: 0, origin: 'https://nav.example' };
+  const firstPromise = app.send({ type: 'site-portal-changed' }, senderA);
+  await settle();
+
+  // Switch active connection to Site B while Site A's sync is still in flight.
+  app.storage.connection = { site: 'https://b.example', token: 'tok-b', authMode: 'session', source: 'website', expiresAtUtc: '2030-01-01T00:00:00Z', tenantId: 't2', sessionVersion: 2 };
+  app.storage.site = 'https://b.example';
+  const senderB = { tab: { id: 9, url: 'https://b.example/' }, frameId: 0, origin: 'https://b.example' };
+  const queued = await app.send({ type: 'site-portal-changed' }, senderB);
+  assert.equal(queued.ok, true);
+
+  releaseFirst();
+  await firstPromise;
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(app.storage.linkIndex.site, 'https://b.example');
+  assert.equal(app.storage.linkIndex.entries[0].t, 'Site B Link');
+});
