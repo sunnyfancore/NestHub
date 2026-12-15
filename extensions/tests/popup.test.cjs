@@ -1405,3 +1405,90 @@ test('v2.0.0 batch-collect chunks >100 tabs and cancels cleanly if disconnected 
   await batchPromise;
   assert.equal(abortBatchCalls.length, 1, 'chunk 2 must NOT be dispatched after disconnect');
 });
+
+test('v2.0.0 mirror export retains failed prune IDs for retry and halts pruning immediately on disconnect', async () => {
+  const nodes = new Map([
+    ['0', { id: '0', parentId: null, title: '' }],
+    ['2', { id: '2', parentId: '0', title: '其他书签' }],
+    ['100', { id: '100', parentId: '2', title: 'NestHub 导航 · 我的空间' }],
+    ['101', { id: '101', parentId: '100', title: '常用' }],
+    ['102', { id: '102', parentId: '101', title: 'Keep', url: 'https://keep.example/' }],
+    ['103', { id: '103', parentId: '101', title: 'Stale1', url: 'https://stale1.example/' }],
+    ['104', { id: '104', parentId: '101', title: 'Stale2', url: 'https://stale2.example/' }]
+  ]);
+  let failRemoveId = '103';
+  const removedCalls = [];
+  const buildTree = id => {
+    const n = nodes.get(id);
+    if (!n) return null;
+    return n.url ? { ...n } : { ...n, children: [...nodes.values()].filter(c => c.parentId === id).map(c => buildTree(c.id)) };
+  };
+  const bookmarksMock = {
+    getTree: async () => [buildTree('0')],
+    get: async id => (nodes.has(String(id)) ? [{ ...nodes.get(String(id)) }] : Promise.reject(new Error('not found'))),
+    getChildren: async id => [...nodes.values()].filter(c => c.parentId === String(id)).map(c => ({ ...c })),
+    update: async (id, patch) => { const next = { ...nodes.get(String(id)), ...patch }; nodes.set(String(id), next); return next; },
+    create: async node => { const created = { id: String(200 + nodes.size), ...node }; nodes.set(created.id, created); return created; },
+    remove: async id => {
+      removedCalls.push(String(id));
+      if (String(id) === failRemoveId) throw new Error('temporary remove error');
+      nodes.delete(String(id));
+    }
+  };
+  const app = await setup(false, false, {
+    chromeBookmarkMirrors: {
+      'https://nest.example|tenant-id': {
+        rootId: '100',
+        folders: { c1: '101' },
+        links: { 'c1:l1': '102', 'c1:l-stale1': '103', 'c1:l-stale2': '104' }
+      }
+    }
+  }, true, {
+    permissionsContains: () => true,
+    bookmarks: bookmarksMock,
+    respond: url => url.includes('/api/portal')
+      ? { status: 200, body: { ...portalBody(), categories: [{ id: 'c1', name: '常用', links: [{ id: 'l1', title: 'Keep', url: 'https://keep.example/' }], children: [] }] } }
+      : { status: 200, body: {} }
+  });
+
+  // 1. Prune fails on '103': must retain 'c1:l-stale1' -> '103' in mirror record & warn user!
+  await app.element('exportToChromeBookmarks').handlers.click();
+  const afterFail = app.storage.chromeBookmarkMirrors['https://nest.example|tenant-id'];
+  assert.equal(afterFail.links['c1:l-stale1'], '103', 'failed prune node ID must be retained for retry');
+  assert.equal(afterFail.links['c1:l-stale2'], undefined, 'successfully pruned node ID is cleared');
+  assert.match(app.element('status').textContent, /1 个旧条目清理失败/);
+
+  // 2. Next export succeeds and cleans up the previously failed node '103'!
+  failRemoveId = null;
+  await app.element('exportToChromeBookmarks').handlers.click();
+  const afterRetry = app.storage.chromeBookmarkMirrors['https://nest.example|tenant-id'];
+  assert.equal(afterRetry.links['c1:l-stale1'], undefined, 'retried prune succeeds and clears tracked ID');
+  assert.ok(!nodes.has('103'));
+
+  // 3. Disconnect mid-prune stops pruning remaining nodes immediately!
+  nodes.set('105', { id: '105', parentId: '101', title: 'StaleA', url: 'https://a.example/' });
+  nodes.set('106', { id: '106', parentId: '101', title: 'StaleB', url: 'https://b.example/' });
+  app.storage.chromeBookmarkMirrors['https://nest.example|tenant-id'].links['c1:l-a'] = '105';
+  app.storage.chromeBookmarkMirrors['https://nest.example|tenant-id'].links['c1:l-b'] = '106';
+  let releasePrunePause;
+  let resolveFirstRemove;
+  const firstRemoveStarted = new Promise(resolve => { releasePrunePause = resolve; });
+  const pruneCallsAfterCancel = [];
+  bookmarksMock.remove = async id => {
+    pruneCallsAfterCancel.push(String(id));
+    if (String(id) === '105') {
+      releasePrunePause();
+      await new Promise(resolve => { resolveFirstRemove = resolve; });
+      nodes.delete('105');
+    } else {
+      nodes.delete(String(id));
+    }
+  };
+  const exportPromise = app.element('exportToChromeBookmarks').handlers.click();
+  await firstRemoveStarted;
+  await app.element('disconnect').handlers.click();
+  resolveFirstRemove();
+  await exportPromise;
+  assert.deepEqual(pruneCallsAfterCancel, ['105'], 'disconnect during prune must halt before removing 106');
+  assert.ok(nodes.has('106'), 'unpruned node 106 must not be removed after disconnect');
+});

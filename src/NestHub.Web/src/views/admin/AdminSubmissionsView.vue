@@ -19,6 +19,7 @@ type FilterStatus = 'pending' | 'approved' | 'rejected' | 'all'
 const route = useRoute()
 const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
 let loadSeq = 0
+let actionSeq = 0
 
 const statusFilter = ref<FilterStatus>('pending')
 const loading = ref(false)
@@ -89,6 +90,7 @@ async function submitApprove() {
     toast.warning('请先选择归属分类')
     return
   }
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   approving.value = true
   try {
@@ -99,34 +101,36 @@ async function submitApprove() {
       description: approveForm.value.description.trim() || undefined,
       tags: approveForm.value.tags.trim() || undefined,
     }, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success('已审核通过并收录到导航空间。')
     approveOpen.value = false
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '审核通过失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '审核通过失败')
   } finally {
-    approving.value = false
+    if (seq === actionSeq) approving.value = false
   }
 }
 
 async function handleReject(item: LinkSubmissionItem) {
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   busyId.value = item.id
   try {
     await rejectSubmission(item.id, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success('已标记为拒绝')
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '操作失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '操作失败')
   } finally {
-    busyId.value = ''
+    if (seq === actionSeq) busyId.value = ''
   }
 }
 
 async function handleDelete(item: LinkSubmissionItem) {
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   const ok = await confirmDialog({
     title: '删除投稿记录',
@@ -134,17 +138,17 @@ async function handleDelete(item: LinkSubmissionItem) {
     confirmText: '删除',
     variant: 'danger',
   })
-  if (!ok || tenant !== targetTenantId.value) return
+  if (!ok || seq !== actionSeq || tenant !== targetTenantId.value) return
   busyId.value = item.id
   try {
     await deleteSubmission(item.id, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success('已删除投稿记录')
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '删除失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '删除失败')
   } finally {
-    busyId.value = ''
+    if (seq === actionSeq) busyId.value = ''
   }
 }
 
@@ -156,6 +160,10 @@ function setFilter(next: FilterStatus) {
 
 watch(() => route.path, () => {
   ++loadSeq
+  ++actionSeq
+  loading.value = false
+  approving.value = false
+  busyId.value = ''
   approveOpen.value = false
   activeItem.value = null
   items.value = []
@@ -165,7 +173,7 @@ watch(() => route.path, () => {
 })
 
 onMounted(() => { void load() })
-onBeforeUnmount(() => { ++loadSeq })
+onBeforeUnmount(() => { ++loadSeq; ++actionSeq })
 </script>
 
 <template>

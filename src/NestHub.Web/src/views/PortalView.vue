@@ -658,17 +658,28 @@ async function reloadPortalData(force = true): Promise<boolean> {
 async function handlePrivacyUnlocked(payload: { token: string; expiresAtUtc: string }) {
   cancelPending()
   clearPrivacyExpiryTimer()
-  privacyToken.value = payload.token
+  const expectedToken = payload.token
+  const expectedSession = authStore.sessionVersion
+  const expectedView = isPublicView.value
+  privacyToken.value = expectedToken
   const expMs = Date.parse(payload.expiresAtUtc)
   const ttlMs = Number.isFinite(expMs) ? Math.max(1000, expMs - Date.now()) : 30 * 60 * 1000
   privacyExpiryTimer = window.setTimeout(() => {
     privacyExpiryTimer = 0
-    if (!portalDisposed && privacyToken.value) {
+    if (!portalDisposed && privacyToken.value === expectedToken) {
       void lockPrivateCategories(true)
     }
   }, Math.min(ttlMs, 35 * 60 * 1000))
 
   const ok = await reloadPortalData(true)
+  if (
+    portalDisposed ||
+    privacyToken.value !== expectedToken ||
+    authStore.sessionVersion !== expectedSession ||
+    isPublicView.value !== expectedView
+  ) {
+    return
+  }
   if (ok && portal.value?.privacyUnlocked) {
     void notifySuccess('私密分类已解锁，按 Ctrl+Shift+P 可随时一键隐藏。')
   } else {

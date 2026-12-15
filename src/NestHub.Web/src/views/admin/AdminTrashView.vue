@@ -16,6 +16,7 @@ const busy = ref(false)
 const loadError = ref('')
 const data = ref<TrashResponse>({ retentionDays: 30, categories: [], links: [] })
 let loadSeq = 0
+let actionSeq = 0
 
 const totalCount = computed(() => data.value.categories.length + data.value.links.length)
 
@@ -44,38 +45,41 @@ async function load() {
 }
 
 async function handleRestoreCategory(id: string) {
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   busy.value = true
   try {
     const res = await restoreTrash({ categoryIds: [id] }, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success(`已还原 ${res.categoriesRestored} 个分类及 ${res.linksRestored} 条链接。`)
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
   } finally {
-    busy.value = false
+    if (seq === actionSeq) busy.value = false
   }
 }
 
 async function handleRestoreLink(id: string) {
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   busy.value = true
   try {
     const res = await restoreTrash({ linkIds: [id] }, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success(`已还原 ${res.linksRestored} 条书签${res.categoriesRestored ? `（同步恢复 ${res.categoriesRestored} 个所属分类）` : ''}。`)
     notifyPortalDataChanged()
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '还原失败')
   } finally {
-    busy.value = false
+    if (seq === actionSeq) busy.value = false
   }
 }
 
 async function handlePurge(payload: { categoryIds?: string[]; linkIds?: string[]; purgeAll?: boolean }, message: string) {
+  const seq = ++actionSeq
   const tenant = targetTenantId.value
   const confirmed = await confirmDialog({
     title: '彻底删除确认',
@@ -83,29 +87,32 @@ async function handlePurge(payload: { categoryIds?: string[]; linkIds?: string[]
     confirmText: '彻底删除',
     variant: 'danger',
   })
-  if (!confirmed || tenant !== targetTenantId.value) return
+  if (!confirmed || seq !== actionSeq || tenant !== targetTenantId.value) return
   busy.value = true
   try {
     const res = await purgeTrash(payload, tenant)
-    if (tenant !== targetTenantId.value) return
+    if (seq !== actionSeq || tenant !== targetTenantId.value) return
     toast.success(`已彻底清理 ${res.categoriesPurged} 个分类、${res.linksPurged} 条书签。`)
     await load()
   } catch (err: any) {
-    if (tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '彻底删除失败')
+    if (seq === actionSeq && tenant === targetTenantId.value) toast.error(err?.response?.data?.message || '彻底删除失败')
   } finally {
-    busy.value = false
+    if (seq === actionSeq) busy.value = false
   }
 }
 
 watch(() => route.path, () => {
   ++loadSeq
+  ++actionSeq
+  loading.value = false
+  busy.value = false
   data.value = { retentionDays: 30, categories: [], links: [] }
   loadError.value = ''
   void load()
 })
 
 onMounted(() => { void load() })
-onBeforeUnmount(() => { ++loadSeq })
+onBeforeUnmount(() => { ++loadSeq; ++actionSeq })
 </script>
 
 <template>

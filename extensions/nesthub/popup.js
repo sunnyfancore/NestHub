@@ -1098,7 +1098,7 @@ async function exportSpaceToChromeBookmarks() {
   let prevLinks = {};
   let nextFolders = {};
   let nextLinks = {};
-  let touchedRecord = false;
+  let createdAnyNode = false;
   try {
     await ensureOptionalPermission('bookmarks', '需要允许书签权限才能镜像到 Chrome 书签。');
     const conn = assertBatchContext(opSeq, activeConn, activeTenant);
@@ -1107,6 +1107,7 @@ async function exportSpaceToChromeBookmarks() {
     assertBatchContext(opSeq, activeConn, activeTenant);
     const spaceTitle = `NestHub 导航 · ${(portal?.tenant?.name || '我的空间').slice(0, 40)}`;
     const mirrors = await readBookmarkMirrors();
+    assertBatchContext(opSeq, activeConn, activeTenant);
     const existingRecord = mirrors[mirrorKey];
     prevFolders = existingRecord?.folders && typeof existingRecord.folders === 'object' ? { ...existingRecord.folders } : {};
     prevLinks = existingRecord?.links && typeof existingRecord.links === 'object' ? { ...existingRecord.links } : {};
@@ -1116,6 +1117,7 @@ async function exportSpaceToChromeBookmarks() {
       recordRootId = String(existingRoot.id);
       if (existingRoot.title !== spaceTitle && typeof chrome.bookmarks.update === 'function') {
         await chrome.bookmarks.update(recordRootId, { title: spaceTitle }).catch(() => {});
+        assertBatchContext(opSeq, activeConn, activeTenant);
       }
     } else {
       const tree = await chrome.bookmarks.getTree();
@@ -1125,12 +1127,12 @@ async function exportSpaceToChromeBookmarks() {
       if (!hostFolder?.id) throw new Error('未找到可用的 Chrome 书签根目录。');
       const createdRoot = await chrome.bookmarks.create({ parentId: hostFolder.id, title: spaceTitle });
       recordRootId = String(createdRoot.id);
+      createdAnyNode = true;
       prevFolders = {};
       prevLinks = {};
+      assertBatchContext(opSeq, activeConn, activeTenant);
     }
-    touchedRecord = true;
     let total = 0;
-    const orderedManagedFolderIds = [];
     const writeCategories = async (categories, parentId, depth = 0) => {
       if (!Array.isArray(categories) || depth > 8) return;
       for (const cat of categories) {
@@ -1139,15 +1141,19 @@ async function exportSpaceToChromeBookmarks() {
         const catKey = String(cat.id || `${depth}:${cat.name}`);
         const desiredTitle = String(cat.name).slice(0, 80);
         let folderNode = prevFolders[catKey] ? await getBookmarkNode(prevFolders[catKey]) : null;
+        assertBatchContext(opSeq, activeConn, activeTenant);
         if (folderNode && !folderNode.url && String(folderNode.parentId) === String(parentId)) {
           if (folderNode.title !== desiredTitle && typeof chrome.bookmarks.update === 'function') {
             await chrome.bookmarks.update(folderNode.id, { title: desiredTitle }).catch(() => {});
+            assertBatchContext(opSeq, activeConn, activeTenant);
           }
         } else {
           folderNode = await chrome.bookmarks.create({ parentId, title: desiredTitle });
+          createdAnyNode = true;
+          nextFolders[catKey] = String(folderNode.id);
+          assertBatchContext(opSeq, activeConn, activeTenant);
         }
         nextFolders[catKey] = String(folderNode.id);
-        orderedManagedFolderIds.push(catKey);
         for (const link of Array.isArray(cat.links) ? cat.links : []) {
           assertBatchContext(opSeq, activeConn, activeTenant);
           const url = normalizeLinkUrl(link?.url);
@@ -1155,12 +1161,17 @@ async function exportSpaceToChromeBookmarks() {
           const linkKey = `${catKey}:${link.id || url}`;
           const desiredLinkTitle = String(link.title || url).slice(0, 120);
           let linkNode = prevLinks[linkKey] ? await getBookmarkNode(prevLinks[linkKey]) : null;
+          assertBatchContext(opSeq, activeConn, activeTenant);
           if (linkNode && linkNode.url && String(linkNode.parentId) === String(folderNode.id)) {
             if ((linkNode.title !== desiredLinkTitle || linkNode.url !== url) && typeof chrome.bookmarks.update === 'function') {
               await chrome.bookmarks.update(linkNode.id, { title: desiredLinkTitle, url }).catch(() => {});
+              assertBatchContext(opSeq, activeConn, activeTenant);
             }
           } else {
             linkNode = await chrome.bookmarks.create({ parentId: folderNode.id, title: desiredLinkTitle, url });
+            createdAnyNode = true;
+            nextLinks[linkKey] = String(linkNode.id);
+            assertBatchContext(opSeq, activeConn, activeTenant);
           }
           nextLinks[linkKey] = String(linkNode.id);
           total += 1;
@@ -1170,35 +1181,72 @@ async function exportSpaceToChromeBookmarks() {
     };
     await writeCategories(portal?.categories, recordRootId, 0);
     assertBatchContext(opSeq, activeConn, activeTenant);
-    // Remove only stale NestHub-managed bookmarks; never remove user-added bookmarks.
+    // Remove only stale NestHub-managed bookmarks; retain any node whose removal fails so next sync retries.
+    const retainedLinks = { ...nextLinks };
+    const retainedFolders = { ...nextFolders };
+    let pruneFailures = 0;
     if (typeof chrome.bookmarks.remove === 'function') {
       for (const [oldKey, oldNodeId] of Object.entries(prevLinks)) {
         if (oldKey in nextLinks) continue;
+        assertBatchContext(opSeq, activeConn, activeTenant);
         const node = await getBookmarkNode(oldNodeId);
-        if (node && node.url) await chrome.bookmarks.remove(String(node.id)).catch(() => {});
+        assertBatchContext(opSeq, activeConn, activeTenant);
+        if (node && node.url) {
+          try {
+            await chrome.bookmarks.remove(String(node.id));
+          } catch {
+            retainedLinks[oldKey] = String(oldNodeId);
+            pruneFailures += 1;
+          }
+          assertBatchContext(opSeq, activeConn, activeTenant);
+        }
       }
       // Remove stale managed folders only if they are completely empty (preserves any user-added content inside).
-      const staleFolderIds = Object.entries(prevFolders)
+      const staleFolders = Object.entries(prevFolders)
         .filter(([oldKey]) => !(oldKey in nextFolders))
-        .map(([, id]) => id)
         .reverse();
-      for (const oldFolderId of staleFolderIds) {
+      for (const [oldKey, oldFolderId] of staleFolders) {
+        assertBatchContext(opSeq, activeConn, activeTenant);
         const node = await getBookmarkNode(oldFolderId);
+        assertBatchContext(opSeq, activeConn, activeTenant);
         if (!node || node.url) continue;
-        const children = typeof chrome.bookmarks.getChildren === 'function'
-          ? await chrome.bookmarks.getChildren(String(node.id)).catch(() => null)
-          : null;
-        if (Array.isArray(children) && children.length === 0) {
-          await chrome.bookmarks.remove(String(node.id)).catch(() => {});
+        let children = null;
+        if (typeof chrome.bookmarks.getChildren === 'function') {
+          try {
+            children = await chrome.bookmarks.getChildren(String(node.id));
+          } catch {
+            children = null;
+          }
+          assertBatchContext(opSeq, activeConn, activeTenant);
+        }
+        if (children === null) {
+          retainedFolders[oldKey] = String(oldFolderId);
+          pruneFailures += 1;
+        } else if (children.length > 0) {
+          // Non-empty folder (contains user-added bookmarks): preserve folder & retain tracking ID.
+          retainedFolders[oldKey] = String(oldFolderId);
+        } else {
+          try {
+            await chrome.bookmarks.remove(String(node.id));
+          } catch {
+            retainedFolders[oldKey] = String(oldFolderId);
+            pruneFailures += 1;
+          }
+          assertBatchContext(opSeq, activeConn, activeTenant);
         }
       }
     }
-    await writeBookmarkMirror(mirrorKey, { rootId: recordRootId, folders: nextFolders, links: nextLinks });
-    touchedRecord = false;
-    status(`已镜像 ${total} 条书签到 Chrome 书签「${spaceTitle}」（保留目录内自定义书签）。`);
+    assertBatchContext(opSeq, activeConn, activeTenant);
+    await writeBookmarkMirror(mirrorKey, { rootId: recordRootId, folders: retainedFolders, links: retainedLinks });
+    createdAnyNode = false;
+    if (pruneFailures > 0) {
+      status(`已镜像 ${total} 条书签到「${spaceTitle}」，但有 ${pruneFailures} 个旧条目清理失败，已保留跟踪记录将在下次同步重试。`, true);
+    } else {
+      status(`已镜像 ${total} 条书签到 Chrome 书签「${spaceTitle}」（保留目录内自定义书签）。`);
+    }
   } catch (error) {
-    // Persist partial progress merged with prior managed IDs so partial failures never lose track of nodes.
-    if (touchedRecord && recordRootId) {
+    // Persist newly created node IDs merged with prior managed IDs so partial failures never orphan nodes.
+    if (createdAnyNode && recordRootId) {
       await writeBookmarkMirror(mirrorKey, {
         rootId: recordRootId,
         folders: { ...prevFolders, ...nextFolders },

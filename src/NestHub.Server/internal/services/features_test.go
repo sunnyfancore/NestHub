@@ -190,7 +190,7 @@ func TestChatRejectsPrivateContext(t *testing.T) {
 	if _, e := store.DB.Exec("UPDATE folders SET parent_id='priv' WHERE id='privchild'"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,created_at,updated_at) VALUES('bpriv','a','privchild','Vault','https://vault.example',?,?)", now, now); e != nil {
+	if _, e := store.DB.Exec("INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,created_at,updated_at) VALUES('bpriv','a','privchild','Vault','https://vault.example',?,?),('bnocat','a',NULL,'Unassigned','https://nocat.example',?,?)", now, now, now, now); e != nil {
 		t.Fatal(e)
 	}
 	a := AIInput{Enabled: true, BaseURL: "https://example.org/v1", Model: "test", APIKey: "fixture"}
@@ -206,6 +206,8 @@ func TestChatRejectsPrivateContext(t *testing.T) {
 		{URL: "https://vault.example", CategoryID: "priv"},
 		{URL: "https://vault.example", CategoryID: "privchild"},
 		{URL: "https://vault.example", LinkID: "bpriv"},
+		{URL: "https://nocat.example", LinkID: "bnocat"},
+		{URL: "https://missing.example", LinkID: "nonexistent-link"},
 	} {
 		_, e := svc.Chat(ctx, "a", in)
 		if se, ok := AsStatusError(e); !ok || se.Code != 403 {

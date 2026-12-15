@@ -87,10 +87,17 @@ func (s *AdminService) Chat(ctx context.Context, tenant string, in *LinkInput) (
 		if lid := strings.TrimSpace(in.LinkID); lid != "" {
 			var folderID sql.NullString
 			err = s.store.Read().QueryRowContext(ctx, "SELECT folder_id FROM bookmarks WHERE tenant_id=? AND id=? AND deleted_at IS NULL", tenant, lid).Scan(&folderID)
-			if err == nil && folderID.Valid && folderID.String != "" {
-				if _, ok := names[folderID.String]; !ok {
-					return nil, Forbidden("私密分类下的链接不支持使用外部 AI 整理。")
-				}
+			if err == sql.ErrNoRows {
+				return nil, Forbidden("无法确认链接归属，拒绝使用外部 AI 整理。")
+			}
+			if err != nil {
+				return nil, err
+			}
+			if !folderID.Valid || folderID.String == "" {
+				return nil, Forbidden("无法确认链接归属，拒绝使用外部 AI 整理。")
+			}
+			if _, ok := names[folderID.String]; !ok {
+				return nil, Forbidden("私密分类下的链接不支持使用外部 AI 整理。")
 			}
 		}
 		payload, _ := json.Marshal(map[string]any{"categories": names, "url": in.URL, "title": in.Title, "description": in.Description})
