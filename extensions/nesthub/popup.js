@@ -917,8 +917,10 @@ async function readBookmarkMirrors() {
   const raw = stored?.[MIRROR_STORAGE_KEY];
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
 }
-async function writeBookmarkMirror(key, record) {
+async function writeBookmarkMirror(key, record, guard) {
+  if (guard) guard();
   const map = await readBookmarkMirrors();
+  if (guard) guard();
   map[key] = record;
   await chrome.storage.local.set({ [MIRROR_STORAGE_KEY]: map });
 }
@@ -1236,8 +1238,9 @@ async function exportSpaceToChromeBookmarks() {
         }
       }
     }
-    assertBatchContext(opSeq, activeConn, activeTenant);
-    await writeBookmarkMirror(mirrorKey, { rootId: recordRootId, folders: retainedFolders, links: retainedLinks });
+    const guardContext = () => assertBatchContext(opSeq, activeConn, activeTenant);
+    guardContext();
+    await writeBookmarkMirror(mirrorKey, { rootId: recordRootId, folders: retainedFolders, links: retainedLinks }, guardContext);
     createdAnyNode = false;
     if (pruneFailures > 0) {
       status(`已镜像 ${total} 条书签到「${spaceTitle}」，但有 ${pruneFailures} 个旧条目清理失败，已保留跟踪记录将在下次同步重试。`, true);
@@ -1245,13 +1248,17 @@ async function exportSpaceToChromeBookmarks() {
       status(`已镜像 ${total} 条书签到 Chrome 书签「${spaceTitle}」（保留目录内自定义书签）。`);
     }
   } catch (error) {
-    // Persist newly created node IDs merged with prior managed IDs so partial failures never orphan nodes.
-    if (createdAnyNode && recordRootId) {
-      await writeBookmarkMirror(mirrorKey, {
-        rootId: recordRootId,
-        folders: { ...prevFolders, ...nextFolders },
-        links: { ...prevLinks, ...nextLinks }
-      }).catch(() => {});
+    // Persist newly created node IDs merged with prior managed IDs only if the original context is still active.
+    if (createdAnyNode && recordRootId && !error?.batchCancelled) {
+      await writeBookmarkMirror(
+        mirrorKey,
+        {
+          rootId: recordRootId,
+          folders: { ...prevFolders, ...nextFolders },
+          links: { ...prevLinks, ...nextLinks }
+        },
+        () => assertBatchContext(opSeq, activeConn, activeTenant)
+      ).catch(() => {});
     }
     throw error;
   } finally {

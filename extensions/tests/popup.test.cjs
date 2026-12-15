@@ -1491,4 +1491,33 @@ test('v2.0.0 mirror export retains failed prune IDs for retry and halts pruning 
   await exportPromise;
   assert.deepEqual(pruneCallsAfterCancel, ['105'], 'disconnect during prune must halt before removing 106');
   assert.ok(nodes.has('106'), 'unpruned node 106 must not be removed after disconnect');
+
+  // 4. Disconnect during write error recovery must NOT write stale chromeBookmarkMirrors!
+  let releaseCreateFail;
+  const createStarted = new Promise(resolve => { releaseCreateFail = resolve; });
+  let rejectCreate;
+  let createCalls = 0;
+  const app3 = await setup(false, false, {}, true, {
+    permissionsContains: () => true,
+    bookmarks: {
+      getTree: async () => [{ id: '0', title: '', children: [{ id: '2', title: '其他书签', children: [] }] }],
+      get: async () => Promise.reject(new Error('not found')),
+      getChildren: async () => [],
+      create: async node => {
+        createCalls += 1;
+        if (createCalls === 1) return { id: '300', ...node };
+        releaseCreateFail();
+        return new Promise((_, reject) => { rejectCreate = () => reject(new Error('boom after disconnect')); });
+      }
+    },
+    respond: url => url.includes('/api/portal')
+      ? { status: 200, body: { ...portalBody(), categories: [{ id: 'c1', name: '常用', links: [{ id: 'l1', title: 'A', url: 'https://a.example/' }], children: [] }] } }
+      : { status: 200, body: {} }
+  });
+  const failExportPromise = app3.element('exportToChromeBookmarks').handlers.click();
+  await createStarted;
+  await app3.element('disconnect').handlers.click();
+  rejectCreate();
+  await failExportPromise;
+  assert.equal(app3.storage.chromeBookmarkMirrors, undefined, 'disconnect during create failure must NOT persist stale mirror record');
 });
