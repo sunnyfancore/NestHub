@@ -165,24 +165,49 @@
   .portal-section__open-all {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 9px;
+    gap: 5px;
+    flex-shrink: 0;
+    height: 26px;
+    margin: 0;
+    padding: 0 10px;
     border: 1px solid var(--nh-border);
-    border-radius: 999px;
+    border-radius: var(--nh-radius-pill);
     background: transparent;
     color: var(--nh-text-muted);
     font: inherit;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
     cursor: pointer;
-    transition: border-color var(--nh-dur-fast) var(--nh-ease), color var(--nh-dur-fast) var(--nh-ease), background-color var(--nh-dur-fast) var(--nh-ease);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      opacity var(--nh-dur-fast) var(--nh-ease),
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease);
   }
 
   .portal-section__open-all:hover {
-    border-color: var(--nh-accent);
+    border-color: color-mix(in srgb, var(--nh-accent-ink) 35%, var(--nh-border));
     background: var(--nh-accent-soft);
     color: var(--nh-accent-ink);
+  }
+
+  .portal-section__open-all:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {
+    .portal-section__open-all {
+      opacity: 0;
+    }
+
+    .portal-section__head:hover .portal-section__open-all,
+    .portal-section__head:focus-within .portal-section__open-all {
+      opacity: 1;
+    }
   }
 
   @media (hover: hover) and (pointer: fine) and (min-width: 1161px) {

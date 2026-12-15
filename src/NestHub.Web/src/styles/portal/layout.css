@@ -830,7 +830,8 @@
     margin-inline: auto;
   }
 
-  .navigation-dock .portal-section__sort {
+  .navigation-dock .portal-section__sort,
+  .navigation-dock .portal-section__open-all {
     border-color: var(--nh-glass-border, var(--nh-border));
   }
 }

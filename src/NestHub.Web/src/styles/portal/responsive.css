@@ -507,7 +507,8 @@
       justify-content: flex-start;
     }
 
-    .portal-section__sort {
+    .portal-section__sort,
+    .portal-section__open-all {
       height: 30px;
       padding-inline: 9px;
     }
