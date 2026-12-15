@@ -1,0 +1,133 @@
+package httpapi
+
+import (
+	"github.com/go-chi/chi/v5"
+	"nesthub/internal/models"
+	"nesthub/internal/services"
+	"net/http"
+	"time"
+)
+
+// withInput 在进入业务逻辑前统一检查 JSON 请求体。
+func withInput[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in T
+		if e := decodeJSON(r, &in); e != nil {
+			writeError(w, e)
+			return
+		}
+		v, e := fn(r, in)
+		respond(w, v, e)
+	}
+}
+func (s *Server) wallpaper(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
+	file, _, e := r.FormFile("file")
+	if e != nil {
+		writeError(w, services.BadRequest("请选择有效壁纸。"))
+		return
+	}
+	defer file.Close()
+	v, e := s.siteSvc.UploadWallpaper(file)
+	respond(w, v, e)
+}
+
+// featureRoutes 将公开、账号和超管操作分别挂载到对应的鉴权及限流中间件。
+func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) http.Handler) {
+	r.Get("/api/portal/wallpaper/bing", func(w http.ResponseWriter, r *http.Request) {
+		v, e := s.siteSvc.BingWallpaper(r.Context())
+		respond(w, v, e)
+	})
+	r.With(reset).Post("/api/portal/submissions", withInput(func(r *http.Request, in services.SubmissionInput) (any, error) {
+		tenant := in.TenantID
+		if tenant == "" {
+			tenant = r.URL.Query().Get("tenantId")
+		}
+		if parseQueryBool(r, "publicView") {
+			tenant = models.PublicTenantID
+		} else if tenant == "" {
+			tenant = models.PublicTenantID
+			if tc := GetTenantContext(r.Context()); tc != nil {
+				tenant = tc.TenantID
+			}
+		}
+		return s.adminSvc.Submit(r.Context(), tenant, in)
+	}))
+	r.Group(func(r chi.Router) {
+		r.Use(RequireAuth)
+		limit := NewFixedWindowLimiter(20, time.Minute)
+		r.Post("/api/site/upload-wallpaper", s.wallpaper)
+		r.Get("/api/auth/privacy-pin", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.portalSvc.PrivacyPin(r.Context(), GetTenantContext(r.Context()), nil)
+			respond(w, v, e)
+		})
+		r.With(login).Put("/api/auth/privacy-pin", withInput(func(r *http.Request, in services.PrivacyInput) (any, error) {
+			return s.portalSvc.PrivacyPin(r.Context(), GetTenantContext(r.Context()), &in)
+		}))
+		r.With(login).Post("/api/portal/privacy/unlock", withInput(func(r *http.Request, in services.PrivacyInput) (any, error) {
+			return s.portalSvc.Unlock(r.Context(), GetTenantContext(r.Context()), in, s.cfg.Jwt.SecretKey)
+		}))
+		r.With(limit.Middleware).Post("/api/portal/links/probe", withInput(func(r *http.Request, in struct{ IDs []string }) (any, error) {
+			tc := GetTenantContext(r.Context())
+			tenant := tc.TenantID
+			if parseQueryBool(r, "publicView") && tc.IsSuperAdmin {
+				tenant = models.PublicTenantID
+			}
+			return s.adminSvc.Probe(r.Context(), tenant, in.IDs)
+		}))
+		r.Get("/api/admin/trash", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.Trash(r.Context(), resolveTargetTenant(r).TenantID)
+			respond(w, v, e)
+		})
+		change := withInput(func(r *http.Request, in services.TrashSelection) (any, error) {
+			return s.adminSvc.ChangeTrash(r.Context(), resolveTargetTenant(r).TenantID, in, r.Method == "DELETE")
+		})
+		r.Delete("/api/admin/trash", change)
+		r.Post("/api/admin/trash/restore", change)
+		r.Post("/api/admin/links/batch-create", withInput(func(r *http.Request, in services.BatchCreateInput) (any, error) {
+			return s.adminSvc.BatchCreate(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
+		r.Get("/api/admin/submissions", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.Submissions(r.Context(), resolveTargetTenant(r).TenantID, r.URL.Query().Get("status"))
+			respond(w, v, e)
+		})
+		r.Post("/api/admin/submissions/{id}/approve", withInput(func(r *http.Request, in services.ApprovalInput) (any, error) {
+			return s.adminSvc.ReviewSubmission(r.Context(), resolveTargetTenant(r).TenantID, chi.URLParam(r, "id"), "approved", in)
+		}))
+		review := func(w http.ResponseWriter, r *http.Request) {
+			action := "rejected"
+			if r.Method == "DELETE" {
+				action = "delete"
+			}
+			v, e := s.adminSvc.ReviewSubmission(r.Context(), resolveTargetTenant(r).TenantID, chi.URLParam(r, "id"), action, services.ApprovalInput{})
+			respond(w, v, e)
+		}
+		r.Post("/api/admin/submissions/{id}/reject", review)
+		r.Delete("/api/admin/submissions/{id}", review)
+		r.Get("/api/admin/ai/config", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.AIConfig(r.Context(), resolveTargetTenant(r).TenantID, nil)
+			respond(w, v, e)
+		})
+		r.Put("/api/admin/ai/config", withInput(func(r *http.Request, in services.AIInput) (any, error) {
+			return s.adminSvc.AIConfig(r.Context(), resolveTargetTenant(r).TenantID, &in)
+		}))
+		r.With(limit.Middleware).Post("/api/admin/ai/test", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.Chat(r.Context(), resolveTargetTenant(r).TenantID, nil)
+			respond(w, v, e)
+		})
+		r.With(limit.Middleware).Post("/api/admin/ai/suggest", withInput(func(r *http.Request, in services.LinkInput) (any, error) {
+			return s.adminSvc.Chat(r.Context(), resolveTargetTenant(r).TenantID, &in)
+		}))
+		r.With(RequireSuperAdmin).Get("/api/admin/notifications/config", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.Notifications(r.Context(), nil)
+			respond(w, v, e)
+		})
+		r.With(RequireSuperAdmin).Put("/api/admin/notifications/config", withInput(func(r *http.Request, in services.NotificationInput) (any, error) {
+			return s.adminSvc.Notifications(r.Context(), &in)
+		}))
+		r.With(RequireSuperAdmin, limit.Middleware).Post("/api/admin/notifications/test", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.adminSvc.TestNotification(r.Context())
+			respond(w, v, e)
+		})
+	})
+}

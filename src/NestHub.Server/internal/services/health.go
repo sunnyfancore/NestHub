@@ -13,10 +13,7 @@ import (
 	"nesthub/internal/security"
 )
 
-var healthClient = &http.Client{
-	Transport:     &http.Transport{DialContext: security.SafeDialContext(nil), DisableKeepAlives: true},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+var healthClient = security.SafeHTTPClient(6 * time.Second)
 var workers = make(chan struct{}, 8)
 var hostMu sync.Mutex
 var hosts = map[string]chan struct{}{}
@@ -140,7 +137,10 @@ func (s *AdminService) checkJobs(ctx context.Context, jobs []models.Bookmark) (m
 					return
 				}
 				b := &jobs[i]
+				start := time.Now()
 				b.CheckStatus = checkBookmark(ctx, b)
+				latency := int(time.Since(start).Milliseconds())
+				b.LastLatencyMs = &latency
 				<-workers
 			}
 		})
@@ -152,13 +152,15 @@ func (s *AdminService) checkJobs(ctx context.Context, jobs []models.Bookmark) (m
 	}
 	defer tx.Rollback()
 	out := map[string]int{"checked": 0, "ok": 0, "redirect": 0, "broken": 0, "intranet": 0}
-	now := s.store.TimeArg(time.Now().UTC())
-	for _, b := range jobs {
-		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET check_status=?,last_checked_at=? WHERE tenant_id=? AND id=? AND url=? AND COALESCE(standby_url,'')=COALESCE(?,'')", b.CheckStatus, now, b.TenantID, b.ID, b.Url, b.StandbyUrl)
+	checked := time.Now().UTC()
+	now := s.store.TimeArg(checked)
+	for i, b := range jobs {
+		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET check_status=?,last_latency_ms=?,last_checked_at=? WHERE (?=0 OR monitor_enabled=1) AND deleted_at IS NULL AND tenant_id=? AND id=? AND url=? AND COALESCE(standby_url,'')=COALESCE(?,'')", b.CheckStatus, b.LastLatencyMs, now, b.MonitorEnabled, b.TenantID, b.ID, b.Url, b.StandbyUrl)
 		if err != nil {
 			return nil, err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
+			jobs[i].LastCheckedAt = &checked
 			out["checked"]++
 			out[[]string{"", "ok", "redirect", "broken", "intranet"}[b.CheckStatus]]++
 		}
@@ -183,7 +185,7 @@ func (s *AdminService) CheckDue(ctx context.Context, hours int) error {
 		return nil
 	}
 	rows, err := s.store.Read().QueryContext(ctx, `SELECT b.id,b.tenant_id,b.url,b.standby_url FROM bookmarks b JOIN tenants t ON b.tenant_id=t.id
-WHERE t.is_active=1 AND (b.last_checked_at IS NULL OR b.last_checked_at<?) ORDER BY b.last_checked_at,b.id LIMIT 50`, s.store.TimeArg(time.Now().Add(-time.Duration(hours)*time.Hour)))
+WHERE b.deleted_at IS NULL AND t.is_active=1 AND (b.last_checked_at IS NULL OR b.last_checked_at<?) ORDER BY b.last_checked_at,b.id LIMIT 50`, s.store.TimeArg(time.Now().Add(-time.Duration(hours)*time.Hour)))
 	if err != nil {
 		return err
 	}
@@ -200,6 +202,37 @@ WHERE t.is_active=1 AND (b.last_checked_at IS NULL OR b.last_checked_at<?) ORDER
 	if err = rows.Err(); err != nil || len(jobs) == 0 {
 		return err
 	}
-	_, err = s.checkJobs(ctx, jobs)
+	out, err := s.checkJobs(ctx, jobs)
+	if err == nil && out["broken"] > 0 {
+		notifyAsync(s.store, "dead")
+	}
 	return err
+}
+
+// Probe 只探测租户启用监控的书签，忽略无权访问和并发修改的记录。
+func (s *AdminService) Probe(ctx context.Context, tenant string, ids []string) (any, error) {
+	if len(ids) == 0 || len(ids) > 20 {
+		return nil, BadRequest("每次可探测 1 到 20 条链接。")
+	}
+	args := []any{tenant}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	jobs, e := queryBookmarks(ctx, s.store, "WHERE tenant_id=? AND monitor_enabled=1 AND id IN (?"+strings.Repeat(",?", len(ids)-1)+")", args...)
+	if e != nil {
+		return nil, e
+	}
+	for i := range jobs {
+		jobs[i].LastCheckedAt = nil
+	}
+	if _, e = s.checkJobs(ctx, jobs); e != nil {
+		return nil, e
+	}
+	out := []any{}
+	for _, b := range jobs {
+		if b.LastCheckedAt != nil {
+			out = append(out, map[string]any{"id": b.ID, "checkStatus": b.CheckStatus, "latencyMs": b.LastLatencyMs, "checkedAt": b.LastCheckedAt})
+		}
+	}
+	return map[string]any{"results": out}, nil
 }

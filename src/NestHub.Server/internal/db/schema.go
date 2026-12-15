@@ -6,6 +6,39 @@ import (
 	"strings"
 )
 
+const ai_settingsTable = `CREATE TABLE IF NOT EXISTS ai_settings (
+ tenant_id CHAR(36) PRIMARY KEY,
+ enabled INT NOT NULL DEFAULT 0,
+ base_url VARCHAR(500) NULL,
+ api_key VARCHAR(512) NULL,
+ model VARCHAR(120) NULL,
+ updated_at DATETIME NOT NULL)`
+
+const notification_settingsTable = `CREATE TABLE IF NOT EXISTS notification_settings (
+ id CHAR(36) PRIMARY KEY,
+ enabled INT NOT NULL DEFAULT 0,
+ webhook_type VARCHAR(24) NOT NULL DEFAULT 'generic',
+ webhook_url VARCHAR(500) NULL,
+ telegram_chat_id VARCHAR(120) NULL,
+ notify_email VARCHAR(255) NULL,
+ on_dead_link INT NOT NULL DEFAULT 1,
+ on_backup_fail INT NOT NULL DEFAULT 1,
+ on_new_login INT NOT NULL DEFAULT 0,
+ updated_at DATETIME NOT NULL)`
+
+const link_submissionsTable = `CREATE TABLE IF NOT EXISTS link_submissions (
+ id CHAR(36) PRIMARY KEY,
+ tenant_id CHAR(36) NOT NULL,
+ title VARCHAR(120) NOT NULL,
+ url VARCHAR(1024) NOT NULL,
+ description VARCHAR(500) NULL,
+ suggested_category VARCHAR(80) NULL,
+ submitter_name VARCHAR(80) NULL,
+ submitter_ip VARCHAR(64) NULL,
+ status VARCHAR(20) NOT NULL DEFAULT 'pending',
+ reviewed_at DATETIME NULL,
+ created_at DATETIME NOT NULL)`
+
 const backupTable = `CREATE TABLE IF NOT EXISTS backup_settings (
  id CHAR(36) PRIMARY KEY, enabled INT NOT NULL DEFAULT 0, interval_hours INT NOT NULL DEFAULT 24,
  keep_local_count INT NOT NULL DEFAULT 7, webdav_url VARCHAR(500), webdav_username VARCHAR(255),
@@ -51,6 +84,9 @@ func (s *Store) AutoSync(ctx context.Context) error {
 
 func (s *Store) autoSyncSQLite(ctx context.Context) error {
 	tableStmts := []string{
+		ai_settingsTable,
+		notification_settingsTable,
+		link_submissionsTable,
 		apiKeysTable,
 		widgetsTable,
 		`CREATE TABLE IF NOT EXISTS user_sessions (
@@ -64,6 +100,7 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 		backupTable,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
+			privacy_pin_hash VARCHAR(256) NULL,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,
 			email VARCHAR(180) NULL,
@@ -77,6 +114,8 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 			updated_at DATETIME NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS folders (
+			deleted_at DATETIME NULL,
+			is_private TINYINT(1) NOT NULL DEFAULT 0,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			parent_id CHAR(36) NULL,
@@ -88,6 +127,9 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 			updated_at DATETIME NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS bookmarks (
+			deleted_at DATETIME NULL,
+			monitor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+			last_latency_ms INT NULL,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			folder_id CHAR(36) NULL,
@@ -108,6 +150,13 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 			updated_at DATETIME NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS site_settings (
+			wallpaper_mode VARCHAR(20) NULL DEFAULT 'none',
+			wallpaper_url VARCHAR(500) NULL,
+			wallpaper_blur INT NOT NULL DEFAULT 0,
+			wallpaper_overlay INT NOT NULL DEFAULT 30,
+			intranet_probe_url VARCHAR(500) NULL,
+			intranet_auto_switch TINYINT(1) NOT NULL DEFAULT 0,
+			allow_submissions TINYINT(1) NOT NULL DEFAULT 0,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			title VARCHAR(120) NOT NULL,
@@ -187,6 +236,19 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
 		{"bookmarks", "check_status", "INTEGER NOT NULL DEFAULT 0"},
 		{"bookmarks", "last_checked_at", "DATETIME NULL"},
+		{"tenants", "privacy_pin_hash", "VARCHAR(256) NULL"},
+		{"folders", "deleted_at", "DATETIME NULL"},
+		{"folders", "is_private", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"bookmarks", "deleted_at", "DATETIME NULL"},
+		{"bookmarks", "monitor_enabled", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"bookmarks", "last_latency_ms", "INT NULL"},
+		{"site_settings", "wallpaper_mode", "VARCHAR(20) NULL DEFAULT 'none'"},
+		{"site_settings", "wallpaper_url", "VARCHAR(500) NULL"},
+		{"site_settings", "wallpaper_blur", "INT NOT NULL DEFAULT 0"},
+		{"site_settings", "wallpaper_overlay", "INT NOT NULL DEFAULT 30"},
+		{"site_settings", "intranet_probe_url", "VARCHAR(500) NULL"},
+		{"site_settings", "intranet_auto_switch", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"site_settings", "allow_submissions", "TINYINT(1) NOT NULL DEFAULT 0"},
 		{"site_settings", "custom_search_engines", "TEXT NULL"},
 		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},
@@ -256,6 +318,9 @@ func (s *Store) sqliteColumnExists(ctx context.Context, table, column string) (b
 
 func (s *Store) autoSyncMySQL(ctx context.Context) error {
 	stmts := []string{
+		ai_settingsTable,
+		notification_settingsTable,
+		link_submissionsTable,
 		apiKeysTable,
 		`CREATE TABLE IF NOT EXISTS tenant_widgets (
 			tenant_id CHAR(36) NOT NULL PRIMARY KEY,
@@ -279,6 +344,7 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 		backupTable,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS tenants (
+			privacy_pin_hash VARCHAR(256) NULL,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			name VARCHAR(100) NOT NULL,
 			email VARCHAR(180) NULL,
@@ -292,6 +358,8 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 			updated_at DATETIME(6) NOT NULL
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS folders (
+			deleted_at DATETIME NULL,
+			is_private TINYINT(1) NOT NULL DEFAULT 0,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			parent_id CHAR(36) NULL,
@@ -304,6 +372,9 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 			INDEX idx_folder_tenant_scope (tenant_id, parent_id)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS bookmarks (
+			deleted_at DATETIME NULL,
+			monitor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+			last_latency_ms INT NULL,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			folder_id CHAR(36) NULL,
@@ -325,6 +396,13 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 			INDEX idx_bookmark_tenant_scope (tenant_id, folder_id)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS site_settings (
+			wallpaper_mode VARCHAR(20) NULL DEFAULT 'none',
+			wallpaper_url VARCHAR(500) NULL,
+			wallpaper_blur INT NOT NULL DEFAULT 0,
+			wallpaper_overlay INT NOT NULL DEFAULT 30,
+			intranet_probe_url VARCHAR(500) NULL,
+			intranet_auto_switch TINYINT(1) NOT NULL DEFAULT 0,
+			allow_submissions TINYINT(1) NOT NULL DEFAULT 0,
 			id CHAR(36) NOT NULL PRIMARY KEY,
 			tenant_id CHAR(36) NOT NULL,
 			title VARCHAR(120) NOT NULL,
@@ -409,6 +487,19 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 		{"bookmarks", "font_icon", "VARCHAR(64) NULL"},
 		{"bookmarks", "check_status", "INT NOT NULL DEFAULT 0"},
 		{"bookmarks", "last_checked_at", "DATETIME(6) NULL"},
+		{"tenants", "privacy_pin_hash", "VARCHAR(256) NULL"},
+		{"folders", "deleted_at", "DATETIME NULL"},
+		{"folders", "is_private", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"bookmarks", "deleted_at", "DATETIME NULL"},
+		{"bookmarks", "monitor_enabled", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"bookmarks", "last_latency_ms", "INT NULL"},
+		{"site_settings", "wallpaper_mode", "VARCHAR(20) NULL DEFAULT 'none'"},
+		{"site_settings", "wallpaper_url", "VARCHAR(500) NULL"},
+		{"site_settings", "wallpaper_blur", "INT NOT NULL DEFAULT 0"},
+		{"site_settings", "wallpaper_overlay", "INT NOT NULL DEFAULT 30"},
+		{"site_settings", "intranet_probe_url", "VARCHAR(500) NULL"},
+		{"site_settings", "intranet_auto_switch", "TINYINT(1) NOT NULL DEFAULT 0"},
+		{"site_settings", "allow_submissions", "TINYINT(1) NOT NULL DEFAULT 0"},
 		{"site_settings", "custom_search_engines", "TEXT NULL"},
 		{"site_settings", "mobile_theme_name", "VARCHAR(40) NULL"},
 		{"site_settings", "default_search_engine", "VARCHAR(20) NULL"},

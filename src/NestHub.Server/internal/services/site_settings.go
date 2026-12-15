@@ -65,6 +65,7 @@ var unsafeSvgPatterns = []*regexp.Regexp{
 }
 
 type SaveSiteSettingsRequest struct {
+	models.SiteOptions
 	CustomSearchEngines []CustomSearchEngineDTO `json:"customSearchEngines"`
 	Title               string                  `json:"title"`
 	Subtitle            *string                 `json:"subtitle"`
@@ -80,6 +81,7 @@ type SaveSiteSettingsRequest struct {
 }
 
 type SiteSettingService struct {
+	bing      bingCache
 	store     *db.Store
 	cache     *cache.PortalCache
 	uploadDir string
@@ -110,6 +112,9 @@ func (s *SiteSettingService) Get(ctx context.Context, tc *models.TenantContext) 
 }
 
 func (s *SiteSettingService) Update(ctx context.Context, req SaveSiteSettingsRequest, tc *models.TenantContext) (*PortalSiteDTO, error) {
+	if err := validateOptions(&req.SiteOptions); err != nil {
+		return nil, err
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" || RuneLen(title) > 120 {
 		return nil, BadRequest("站点标题长度需为 1 到 120 个字符。")
@@ -179,18 +184,18 @@ func (s *SiteSettingService) Update(ctx context.Context, req SaveSiteSettingsReq
 	if existing == nil {
 		id := uuid.NewString()
 		if _, err := s.store.DB.ExecContext(ctx,
-			`INSERT INTO site_settings (id, tenant_id, custom_search_engines, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text, theme_name, mobile_theme_name, logo_mode, show_bottom_dock, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, tc.TenantID, engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), s.store.TimeArg(now),
+			`INSERT INTO site_settings (wallpaper_mode,wallpaper_url,wallpaper_blur,wallpaper_overlay,intranet_probe_url,intranet_auto_switch,allow_submissions,id, tenant_id, custom_search_engines, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text, theme_name, mobile_theme_name, logo_mode, show_bottom_dock, created_at, updated_at)
+			 VALUES (?,?,?,?,?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			req.WallpaperMode, req.WallpaperURL, req.WallpaperBlur, req.WallpaperOverlay, req.IntranetProbeURL, req.IntranetAutoSwitch, req.AllowSubmissions, id, tc.TenantID, engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), s.store.TimeArg(now),
 		); err != nil {
 			return nil, err
 		}
 	} else {
 		if _, err := s.store.DB.ExecContext(ctx,
 			`UPDATE site_settings
-			 SET custom_search_engines=COALESCE(?,custom_search_engines), title = ?, subtitle = ?, description = ?, logo_text = ?, logo_url = ?, search_placeholder = ?, footer_text = ?, theme_name = ?, mobile_theme_name = ?, logo_mode = ?, show_bottom_dock = ?, updated_at = ?
-			 WHERE id = ?`,
-			engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), existing.ID,
+			 SET wallpaper_mode=?,wallpaper_url=?,wallpaper_blur=?,wallpaper_overlay=?,intranet_probe_url=?,intranet_auto_switch=?,allow_submissions=?,custom_search_engines=COALESCE(?,custom_search_engines), title = ?, subtitle = ?, description = ?, logo_text = ?, logo_url = ?, search_placeholder = ?, footer_text = ?, theme_name = ?, mobile_theme_name = ?, logo_mode = ?, show_bottom_dock = ?, updated_at = ?
+			 WHERE id = ? AND tenant_id=?`,
+			req.WallpaperMode, req.WallpaperURL, req.WallpaperBlur, req.WallpaperOverlay, req.IntranetProbeURL, req.IntranetAutoSwitch, req.AllowSubmissions, engines, title, subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, logoMode, boolToInt(showDock), s.store.TimeArg(now), existing.ID, tc.TenantID,
 		); err != nil {
 			return nil, err
 		}
@@ -234,8 +239,8 @@ func (s *SiteSettingService) UpdateSearchEngine(ctx context.Context, searchEngin
 		)
 	} else {
 		_, err = s.store.DB.ExecContext(ctx,
-			`UPDATE site_settings SET default_search_engine = ?, updated_at = ? WHERE id = ?`,
-			trimmed, s.store.TimeArg(now), existing.ID,
+			`UPDATE site_settings SET default_search_engine = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+			trimmed, s.store.TimeArg(now), existing.ID, tc.TenantID,
 		)
 	}
 	if err != nil {
@@ -269,8 +274,8 @@ func (s *SiteSettingService) UpdateTheme(ctx context.Context, themeName string, 
 		)
 	} else {
 		_, err = s.store.DB.ExecContext(ctx,
-			`UPDATE site_settings SET theme_name = ?, mobile_theme_name = ?, updated_at = ? WHERE id = ?`,
-			trimmed, trimmed, s.store.TimeArg(now), existing.ID,
+			`UPDATE site_settings SET theme_name = ?, mobile_theme_name = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+			trimmed, trimmed, s.store.TimeArg(now), existing.ID, tc.TenantID,
 		)
 	}
 	if err != nil {
@@ -299,8 +304,8 @@ func (s *SiteSettingService) UpdateLogoURL(ctx context.Context, logoURL string, 
 		)
 	} else {
 		_, err = s.store.DB.ExecContext(ctx,
-			`UPDATE site_settings SET logo_url = ?, updated_at = ? WHERE id = ?`,
-			logoURL, s.store.TimeArg(now), existing.ID,
+			`UPDATE site_settings SET logo_url = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+			logoURL, s.store.TimeArg(now), existing.ID, tc.TenantID,
 		)
 	}
 	if err != nil {

@@ -53,7 +53,7 @@ func NewSuperAdminService(store *db.Store, portalCache *cache.PortalCache, sessi
 
 func (s *SuperAdminService) GetTenants(ctx context.Context) ([]AdminTenantDTO, error) {
 	// DB-grouped bookmark counts per tenant (must complete & close cursor before opening next query on SQLite)
-	countRows, err := s.store.Read().QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks GROUP BY tenant_id`)
+	countRows, err := s.store.Read().QueryContext(ctx, `SELECT tenant_id, COUNT(*) FROM bookmarks WHERE deleted_at IS NULL GROUP BY tenant_id`)
 	if err != nil {
 		return nil, err
 	}

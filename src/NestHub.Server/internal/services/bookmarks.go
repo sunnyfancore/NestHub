@@ -192,7 +192,7 @@ func (s *BookmarkService) Create(ctx context.Context, req SaveBookmarkRequest, t
 		}
 		var name string
 		err := s.store.DB.QueryRowContext(ctx,
-			`SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
+			`SELECT name FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 			fid, tc.TenantID,
 		).Scan(&name)
 		if err == sql.ErrNoRows {
@@ -253,7 +253,7 @@ func (s *BookmarkService) Update(ctx context.Context, id string, req SaveBookmar
 	var clickCount int
 	var lastVisitedRaw, createdRaw any
 	err = s.store.DB.QueryRowContext(ctx,
-		`SELECT click_count, last_visited_at, created_at FROM bookmarks WHERE id = ? AND tenant_id = ? LIMIT 1`,
+		`SELECT click_count, last_visited_at, created_at FROM bookmarks WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 		id, tc.TenantID,
 	).Scan(&clickCount, &lastVisitedRaw, &createdRaw)
 	if err == sql.ErrNoRows {
@@ -272,7 +272,7 @@ func (s *BookmarkService) Update(ctx context.Context, id string, req SaveBookmar
 		}
 		var name string
 		err := s.store.DB.QueryRowContext(ctx,
-			`SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
+			`SELECT name FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 			fid, tc.TenantID,
 		).Scan(&name)
 		if err == sql.ErrNoRows {
@@ -292,7 +292,7 @@ func (s *BookmarkService) Update(ctx context.Context, id string, req SaveBookmar
 
 	if _, err := s.store.DB.ExecContext(ctx,
 		`UPDATE bookmarks SET folder_id = ?, title = ?, url = ?, description = ?, tags = ?, icon_url = ?, is_pinned = ?, sort_order = ?, updated_at = ?
-		 WHERE id = ? AND tenant_id = ?`,
+		 WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 		folderID, title, *u, desc, tags, iconURL, boolToInt(req.IsPinned), req.SortOrder, s.store.TimeArg(now), id, tc.TenantID,
 	); err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ func (s *BookmarkService) Update(ctx context.Context, id string, req SaveBookmar
 }
 
 func (s *BookmarkService) Delete(ctx context.Context, id string, tc *models.TenantContext) error {
-	res, err := s.store.DB.ExecContext(ctx, `DELETE FROM bookmarks WHERE id = ? AND tenant_id = ?`, id, tc.TenantID)
+	res, err := s.store.DB.ExecContext(ctx, `UPDATE bookmarks SET deleted_at = ? WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`, s.store.TimeArg(time.Now()), id, tc.TenantID)
 	if err != nil {
 		return err
 	}
@@ -334,7 +334,7 @@ func (s *BookmarkService) Delete(ctx context.Context, id string, tc *models.Tena
 func (s *BookmarkService) Open(ctx context.Context, id string, tc *models.TenantContext) error {
 	now := time.Now().UTC()
 	res, err := s.store.DB.ExecContext(ctx,
-		`UPDATE bookmarks SET click_count = click_count + 1, last_visited_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+		`UPDATE bookmarks SET click_count = click_count + 1, last_visited_at = ?, updated_at = ? WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 		s.store.TimeArg(now), s.store.TimeArg(now), id, tc.TenantID,
 	)
 	if err != nil {

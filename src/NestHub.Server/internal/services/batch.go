@@ -120,7 +120,7 @@ func (s *AdminService) Batch(ctx context.Context, tenant string, r BatchRequest,
 	}
 	if r.Action == "move" {
 		var folder string
-		err = tx.QueryRowContext(ctx, "SELECT id FROM folders WHERE id=? AND tenant_id=?"+lock, r.CategoryID, tenant).Scan(&folder)
+		err = tx.QueryRowContext(ctx, "SELECT id FROM folders WHERE deleted_at IS NULL AND id=? AND tenant_id=?"+lock, r.CategoryID, tenant).Scan(&folder)
 		if err == sql.ErrNoRows {
 			return 0, BadRequest("分类不存在。")
 		}
@@ -143,7 +143,7 @@ func (s *AdminService) Batch(ctx context.Context, tenant string, r BatchRequest,
 		var tags sql.NullString
 		var count int64
 		var address string
-		err = tx.QueryRowContext(ctx, "SELECT url,tags,click_count FROM bookmarks WHERE id=? AND tenant_id=?"+lock, id, tenant).Scan(&address, &tags, &count)
+		err = tx.QueryRowContext(ctx, "SELECT url,tags,click_count FROM bookmarks WHERE deleted_at IS NULL AND id=? AND tenant_id=?"+lock, id, tenant).Scan(&address, &tags, &count)
 		if err == sql.ErrNoRows {
 			return 0, BadRequest("链接不存在。")
 		}
@@ -173,7 +173,7 @@ func (s *AdminService) Batch(ctx context.Context, tenant string, r BatchRequest,
 		var value any
 		switch r.Action {
 		case "delete":
-			_, err = tx.ExecContext(ctx, "DELETE FROM bookmarks WHERE tenant_id=? AND id=?", tenant, id)
+			_, err = tx.ExecContext(ctx, "UPDATE bookmarks SET deleted_at=? WHERE deleted_at IS NULL AND tenant_id=? AND id=?", now, tenant, id)
 		case "move":
 			column = "folder_id"
 			value = r.CategoryID
@@ -194,14 +194,14 @@ func (s *AdminService) Batch(ctx context.Context, tenant string, r BatchRequest,
 			return 0, err
 		}
 		if column != "" {
-			_, err = tx.ExecContext(ctx, "UPDATE bookmarks SET "+column+"=?,updated_at=? WHERE tenant_id=? AND id=?", value, now, tenant, id)
+			_, err = tx.ExecContext(ctx, "UPDATE bookmarks SET "+column+"=?,updated_at=? WHERE deleted_at IS NULL AND tenant_id=? AND id=?", value, now, tenant, id)
 			if err != nil {
 				return 0, err
 			}
 		}
 	}
 	if merge != nil {
-		_, err = tx.ExecContext(ctx, "UPDATE bookmarks SET tags=?,click_count=click_count+?,updated_at=? WHERE id=? AND tenant_id=?", combined, clicks, now, keep, tenant)
+		_, err = tx.ExecContext(ctx, "UPDATE bookmarks SET tags=?,click_count=click_count+?,updated_at=? WHERE deleted_at IS NULL AND id=? AND tenant_id=?", combined, clicks, now, keep, tenant)
 		if err != nil {
 			return 0, err
 		}

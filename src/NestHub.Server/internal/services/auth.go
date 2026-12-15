@@ -376,6 +376,7 @@ func (s *AuthService) buildAuthResponse(ctx context.Context, tenant *models.Tena
 			} else if n != 1 {
 				return nil, Unauthorized("账号状态已变更。")
 			}
+			notifyAsync(s.store, "login", tenant.ID, sid, security.ClientIP(ctx), ua)
 		}
 	}
 	if err != nil {

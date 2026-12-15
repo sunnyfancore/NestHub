@@ -75,6 +75,10 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 	// Older sources may predate 2FA, share quotas and scheduled backups.
 	specs := append([]tableCopySpec(nil), allTables...)
 	for _, spec := range []tableCopySpec{
+		{name: "ai_settings", columns: strings.Fields("tenant_id enabled base_url api_key model updated_at")},
+		{name: "notification_settings", columns: strings.Fields("id enabled webhook_type webhook_url telegram_chat_id notify_email on_dead_link on_backup_fail on_new_login updated_at")},
+		{name: "link_submissions", columns: strings.Fields("id tenant_id title url description suggested_category submitter_name submitter_ip status reviewed_at created_at")},
+
 		{
 			name: "tenant_widgets", columns: []string{"tenant_id", "note_content", "todos_json", "updated_at"}},
 		{name: "passkeys", columns: []string{"id", "tenant_id", "name", "credential_id", "public_key_cbor", "sign_count", "created_at", "last_used_at"}},
@@ -95,7 +99,7 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 		}
 	}
 	for _, spec := range specs {
-		if spec.name == "tenants" || spec.name == "share_links" || spec.name == "site_settings" {
+		if spec.name == "folders" || spec.name == "bookmarks" || spec.name == "tenants" || spec.name == "share_links" || spec.name == "site_settings" {
 			rows, err := readTx.QueryContext(ctx, "SELECT * FROM "+spec.name+" WHERE 1=0")
 			if err != nil {
 				return nil, err
@@ -108,7 +112,7 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 			spec.columns = append([]string(nil), spec.columns...)
 			for _, col := range cols {
 				switch col {
-				case "custom_search_engines", "totp_enabled", "totp_secret", "totp_recovery_hashes", "view_count", "max_views", "last_viewed_at":
+				case "allow_submissions", "deleted_at", "intranet_auto_switch", "intranet_probe_url", "is_private", "last_latency_ms", "monitor_enabled", "privacy_pin_hash", "wallpaper_blur", "wallpaper_mode", "wallpaper_overlay", "wallpaper_url", "custom_search_engines", "totp_enabled", "totp_secret", "totp_recovery_hashes", "view_count", "max_views", "last_viewed_at":
 					spec.columns = append(spec.columns, col)
 				}
 			}

@@ -60,7 +60,7 @@ func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Add("Vary", "Origin")
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
-					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, X-Idempotency-Key, If-None-Match")
+					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, X-Idempotency-Key, X-Privacy-Token, If-None-Match")
 					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 					w.Header().Set("Access-Control-Expose-Headers", "ETag, Server-Timing, Content-Disposition")
 				}
@@ -89,7 +89,7 @@ func ShareHeadersMiddleware(next http.Handler) http.Handler {
 // Restrict credentials before dispatch, including on otherwise public routes.
 func keyAllowed(r *http.Request, tc *models.TenantContext) bool {
 	p := r.URL.Path
-	for _, prefix := range []string{"/api/auth/sessions", "/api/auth/passkeys", "/api/auth/2fa", "/api/admin/restore", "/api/admin/backup", "/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
+	for _, prefix := range []string{"/api/auth/privacy-pin", "/api/portal/privacy", "/api/admin/ai", "/api/admin/notifications", "/api/auth/sessions", "/api/auth/passkeys", "/api/auth/2fa", "/api/admin/restore", "/api/admin/backup", "/api/auth/change-password", "/api/auth/renew", "/api/super", "/api/security", "/api/system-updates", "/api/api-keys"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return false
 		}

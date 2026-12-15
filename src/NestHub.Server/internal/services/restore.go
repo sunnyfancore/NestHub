@@ -72,7 +72,7 @@ type inventory struct {
 
 // Drain each cursor before executing another statement on the transaction.
 func (i *inventory) load(ctx context.Context, tx *sql.Tx, id string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id,COALESCE(parent_id,''),name FROM folders WHERE tenant_id=?`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT id,COALESCE(parent_id,''),name FROM folders WHERE deleted_at IS NULL AND tenant_id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func (i *inventory) load(ctx context.Context, tx *sql.Tx, id string) error {
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT url FROM bookmarks WHERE tenant_id=?`, id)
+	rows, err = tx.QueryContext(ctx, `SELECT url FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -109,6 +109,11 @@ func (i *inventory) load(ctx context.Context, tx *sql.Tx, id string) error {
 // Restore previews or restores a single tenant using one consistent inventory.
 func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, req RestoreRequest, preview bool) (any, error) {
 	b := req.Backup
+	if b.Site != nil {
+		if e := validateOptions(&b.Site.SiteOptions); e != nil {
+			return nil, e
+		}
+	}
 	cats, err := orderedCategories(b)
 	if err != nil {
 		return nil, err
@@ -172,7 +177,7 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		default:
 			return nil, BadRequest("分享策略无效。")
 		}
-		for _, query := range []string{"DELETE FROM bookmarks WHERE tenant_id=?", "DELETE FROM folders WHERE tenant_id=?"} {
+		for _, query := range []string{"DELETE FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=?", "DELETE FROM folders WHERE deleted_at IS NULL AND tenant_id=?"} {
 			if _, err = tx.ExecContext(ctx, query, id); err != nil {
 				return nil, err
 			}
@@ -213,7 +218,7 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 	created, skipped := 0, 0
 	if req.targetCategory != "" {
 		var found int
-		err = tx.QueryRowContext(ctx, "SELECT 1 FROM folders WHERE tenant_id=? AND id=?", id, req.targetCategory).Scan(&found)
+		err = tx.QueryRowContext(ctx, "SELECT 1 FROM folders WHERE deleted_at IS NULL AND tenant_id=? AND id=?", id, req.targetCategory).Scan(&found)
 		if err == sql.ErrNoRows {
 			return nil, BadRequest("目标分类无效。")
 		}
@@ -232,12 +237,17 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 		}
 		key := folderKey{parent, c.Name}
 		if fid := inv.folders[key]; fid != "" && req.Mode == "merge" {
+			if c.IsPrivate {
+				if _, err = tx.ExecContext(ctx, "UPDATE folders SET is_private=1 WHERE tenant_id=? AND id=? AND deleted_at IS NULL", id, fid); err != nil {
+					return nil, err
+				}
+			}
 			ids[c.ID] = fid
 			continue
 		}
 		fid := uuid.NewString()
-		_, err = tx.ExecContext(ctx, `INSERT INTO folders(id,tenant_id,parent_id,name,description,icon,sort_order,created_at,updated_at)
- VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?)`, fid, id, parent, c.Name, c.Description, c.Icon, c.SortOrder, now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO folders(id,tenant_id,parent_id,name,description,icon,is_private,sort_order,created_at,updated_at)
+ VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?)`, fid, id, parent, c.Name, c.Description, c.Icon, c.IsPrivate, c.SortOrder, now, now)
 		if err != nil {
 			return nil, err
 		}
@@ -278,8 +288,8 @@ func (s *AdminService) Restore(ctx context.Context, tc *models.TenantContext, re
 			continue
 		}
 		inv.urls[k] = true
-		_, err = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,standby_url,description,tags,icon_url,font_icon,is_pinned,sort_order,click_count,check_status,last_checked_at,last_visited_at,created_at,updated_at)
- VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), id, ids[l.CategoryID], l.Title, strings.TrimSpace(l.Url), l.StandbyUrl, l.Description, l.Tags, l.IconUrl, l.FontIcon, l.IsPinned, l.SortOrder, l.ClickCount, l.CheckStatus, s.store.NullableTimeArg(l.LastCheckedAt), s.store.NullableTimeArg(l.LastVisitedAt), now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,standby_url,description,tags,icon_url,font_icon,monitor_enabled,last_latency_ms,is_pinned,sort_order,click_count,check_status,last_checked_at,last_visited_at,created_at,updated_at)
+ VALUES(?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), id, ids[l.CategoryID], l.Title, strings.TrimSpace(l.Url), l.StandbyUrl, l.Description, l.Tags, l.IconUrl, l.FontIcon, l.MonitorEnabled, l.LastLatencyMs, l.IsPinned, l.SortOrder, l.ClickCount, l.CheckStatus, s.store.NullableTimeArg(l.LastCheckedAt), s.store.NullableTimeArg(l.LastVisitedAt), now, now)
 		if err != nil {
 			return nil, err
 		}
@@ -316,7 +326,7 @@ func restoreSite(ctx context.Context, tx *sql.Tx, id string, v *BackupSiteDTO, n
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET custom_search_engines=COALESCE(?,custom_search_engines),title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, engines, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
+	_, err = tx.ExecContext(ctx, `UPDATE site_settings SET wallpaper_mode=?,wallpaper_url=?,wallpaper_blur=?,wallpaper_overlay=?,intranet_probe_url=?,intranet_auto_switch=?,allow_submissions=?,custom_search_engines=COALESCE(?,custom_search_engines),title=COALESCE(?,title),subtitle=?,description=?,logo_text=?,logo_url=?,search_placeholder=?,footer_text=?,theme_name=?,mobile_theme_name=?,default_search_engine=?,logo_mode=?,show_bottom_dock=?,updated_at=? WHERE id=? AND tenant_id=?`, v.WallpaperMode, v.WallpaperURL, v.WallpaperBlur, v.WallpaperOverlay, v.IntranetProbeURL, v.IntranetAutoSwitch, v.AllowSubmissions, engines, v.Title, v.Subtitle, v.Description, v.LogoText, v.LogoUrl, v.SearchPlaceholder, v.FooterText, v.ThemeName, v.MobileThemeName, v.DefaultSearchEngine, v.LogoMode, v.ShowBottomDock, now, sid, id)
 	return err
 }
 
@@ -422,8 +432,8 @@ func DecodeRestore(raw json.RawMessage, current, source string, preview bool) (R
 // Snapshot actual names before deleting folders. Orphan shares cannot match.
 func sharePaths(ctx context.Context, tx *sql.Tx, id string) (map[string]folderKey, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT s.id,COALESCE(p.name,''),COALESCE(f.name,'') FROM share_links s
- LEFT JOIN folders f ON f.id=s.category_id AND f.tenant_id=s.tenant_id
- LEFT JOIN folders p ON p.id=f.parent_id AND p.tenant_id=s.tenant_id WHERE s.tenant_id=?`, id)
+ LEFT JOIN folders f ON f.deleted_at IS NULL AND f.id=s.category_id AND f.tenant_id=s.tenant_id
+ LEFT JOIN folders p ON p.deleted_at IS NULL AND p.id=f.parent_id AND p.tenant_id=s.tenant_id WHERE s.tenant_id=?`, id)
 	if err != nil {
 		return nil, err
 	}

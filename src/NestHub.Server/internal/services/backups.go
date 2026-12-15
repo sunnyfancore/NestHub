@@ -260,6 +260,7 @@ func (s *AdminService) ScheduleBackups(ctx context.Context, root string) {
 	defer ticker.Stop()
 	for {
 		if _, err := s.RunBackup(ctx, root, true); err != nil && ctx.Err() == nil {
+			notifyAsync(s.store, "backup")
 			slog.Warn("自动备份检查或执行失败")
 		}
 		select {

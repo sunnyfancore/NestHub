@@ -19,6 +19,7 @@ type Tenant struct {
 }
 
 type Folder struct {
+	IsPrivate   bool `json:"isPrivate"`
 	ID          string
 	TenantID    string
 	ParentID    *string
@@ -31,27 +32,30 @@ type Folder struct {
 }
 
 type Bookmark struct {
-	ID            string
-	TenantID      string
-	FolderID      *string
-	Title         string
-	Url           string
-	StandbyUrl    *string
-	Description   *string
-	Tags          *string
-	IconUrl       *string
-	FontIcon      *string
-	IsPinned      bool
-	SortOrder     int
-	ClickCount    int
-	LastVisitedAt *time.Time
-	CheckStatus   int
-	LastCheckedAt *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	MonitorEnabled bool `json:"monitorEnabled"`
+	LastLatencyMs  *int `json:"lastLatencyMs"`
+	ID             string
+	TenantID       string
+	FolderID       *string
+	Title          string
+	Url            string
+	StandbyUrl     *string
+	Description    *string
+	Tags           *string
+	IconUrl        *string
+	FontIcon       *string
+	IsPinned       bool
+	SortOrder      int
+	ClickCount     int
+	LastVisitedAt  *time.Time
+	CheckStatus    int
+	LastCheckedAt  *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type SiteSetting struct {
+	SiteOptions
 	ID                  string
 	TenantID            string
 	Title               string
@@ -139,4 +143,15 @@ func (tc *TenantContext) WithTenant(tenantID string) *TenantContext {
 	cp := *tc
 	cp.TenantID = tenantID
 	return &cp
+}
+
+// SiteOptions 保存门户和 v2 备份共用的可选设置。空指针表示旧客户端未指定遮罩。
+type SiteOptions struct {
+	WallpaperMode      string `json:"wallpaperMode"`
+	WallpaperURL       string `json:"wallpaperUrl"`
+	WallpaperBlur      int    `json:"wallpaperBlur"`
+	WallpaperOverlay   *int   `json:"wallpaperOverlay"`
+	IntranetProbeURL   string `json:"intranetProbeUrl"`
+	IntranetAutoSwitch bool   `json:"intranetAutoSwitch"`
+	AllowSubmissions   bool   `json:"allowSubmissions"`
 }

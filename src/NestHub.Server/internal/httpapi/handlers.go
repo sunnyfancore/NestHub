@@ -100,6 +100,7 @@ func (s *Server) Router() http.Handler {
 	authResetLimiter := NewFixedWindowLimiter(5, time.Minute)
 	sharePublicLimiter := NewFixedWindowLimiter(20, time.Minute)
 
+	s.featureRoutes(r, authLoginLimiter.Middleware, authResetLimiter.Middleware)
 	// Health endpoints
 	r.Get("/health", s.handleHealth)
 	r.Get("/health/version", s.handleHealthVersion)
@@ -403,6 +404,13 @@ func (s *Server) handlePortalGet(w http.ResponseWriter, r *http.Request) {
 	publicView := parseQueryBool(r, "publicView")
 	viewer := GetTenantContext(r.Context())
 
+	appendVary(w.Header(), "X-Privacy-Token")
+	if s.portalSvc.Unlocked(r.Context(), viewer, publicView, r.Header.Get("X-Privacy-Token"), s.cfg.Jwt.SecretKey) {
+		w.Header().Set("Cache-Control", "no-store")
+		v, e := s.portalSvc.PrivatePortal(r.Context(), viewer)
+		respond(w, v, e)
+		return
+	}
 	res, err := s.portalSvc.GetPortal(r.Context(), viewer, publicView)
 	if err != nil {
 		writeError(w, err)
@@ -438,7 +446,9 @@ func (s *Server) handlePortalSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	kw := r.URL.Query().Get("keyword")
 	publicView := parseQueryBool(r, "publicView")
-	res, err := s.portalSvc.Search(r.Context(), kw, GetTenantContext(r.Context()), publicView)
+	viewer := GetTenantContext(r.Context())
+	w.Header().Set("Cache-Control", "no-store")
+	res, err := s.portalSvc.Search(r.Context(), kw, viewer, publicView, s.portalSvc.Unlocked(r.Context(), viewer, publicView, r.Header.Get("X-Privacy-Token"), s.cfg.Jwt.SecretKey))
 	if err != nil {
 		writeError(w, err)
 		return

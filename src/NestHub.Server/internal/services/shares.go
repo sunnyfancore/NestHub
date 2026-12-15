@@ -257,7 +257,7 @@ func (s *ShareService) Create(ctx context.Context, req SaveShareLinkRequest, tc 
 
 	var catName string
 	err := s.store.Read().QueryRowContext(ctx,
-		`SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
+		`SELECT name FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 		catID, tc.TenantID,
 	).Scan(&catName)
 	if err == sql.ErrNoRows {
@@ -388,15 +388,20 @@ func (s *ShareService) resolveWithQuota(ctx context.Context, code string, enforc
 		return nil, err
 	}
 
-	var catName string
-	err = s.store.Read().QueryRowContext(ctx, `SELECT name FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`, sl.CategoryID, sl.TenantID).Scan(&catName)
-	if err == sql.ErrNoRows {
-		return nil, notFoundErr
-	}
+	folders, err := loadTenantFolders(ctx, s.store, sl.TenantID)
 	if err != nil {
 		return nil, err
 	}
-
+	catName := ""
+	for _, f := range visibleFolders(folders) {
+		if f.ID == sl.CategoryID {
+			catName = f.Name
+			break
+		}
+	}
+	if catName == "" {
+		return nil, notFoundErr
+	}
 	return &resolvedShare{share: sl, categoryName: catName}, nil
 }
 
@@ -457,6 +462,17 @@ func (s *ShareService) read(ctx context.Context, code string, password *string, 
 		return nil, err
 	}
 
+	folders = visibleFolders(folders)
+	found := false
+	for _, f := range folders {
+		if f.ID == res.share.CategoryID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, NotFound("分享不可用。")
+	}
 	// BFS to collect root category and all descendants strictly within this tenant
 	childrenByParent := make(map[string][]string)
 	for _, f := range folders {
@@ -531,7 +547,7 @@ func (s *ShareService) read(ctx context.Context, code string, password *string, 
 
 	if consumeView {
 		// 在最后一次权限检查后原子占用名额，避免并发超限。
-		result, err := s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count=view_count+1,last_viewed_at=? WHERE id=? AND (max_views IS NULL OR view_count<max_views)`, s.store.TimeArg(time.Now().UTC()), res.share.ID)
+		result, err := s.store.DB.ExecContext(ctx, `UPDATE share_links SET view_count=view_count+1,last_viewed_at=? WHERE id=? AND tenant_id=? AND (max_views IS NULL OR view_count<max_views)`, s.store.TimeArg(time.Now().UTC()), res.share.ID, res.share.TenantID)
 		if err != nil {
 			return nil, err
 		}

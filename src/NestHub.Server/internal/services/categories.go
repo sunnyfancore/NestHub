@@ -13,6 +13,7 @@ import (
 )
 
 type SavePortalCategoryRequest struct {
+	IsPrivate   bool    `json:"isPrivate"`
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
 	Icon        *string `json:"icon"`
@@ -47,7 +48,7 @@ func (s *CategoryService) validateParent(ctx context.Context, tenantID string, s
 
 	var parentParent sql.NullString
 	err := s.store.DB.QueryRowContext(ctx,
-		`SELECT parent_id FROM folders WHERE id = ? AND tenant_id = ? LIMIT 1`,
+		`SELECT parent_id FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 		pid, tenantID,
 	).Scan(&parentParent)
 	if err == sql.ErrNoRows {
@@ -93,15 +94,16 @@ func (s *CategoryService) Create(ctx context.Context, req SavePortalCategoryRequ
 	now := time.Now().UTC()
 
 	if _, err := s.store.DB.ExecContext(ctx,
-		`INSERT INTO folders (id, tenant_id, parent_id, name, description, icon, sort_order, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, tc.TenantID, parentID, name, desc, icon, req.SortOrder, s.store.TimeArg(now), s.store.TimeArg(now),
+		`INSERT INTO folders (id, tenant_id, parent_id, name, description, icon, is_private, sort_order, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, tc.TenantID, parentID, name, desc, icon, req.IsPrivate, req.SortOrder, s.store.TimeArg(now), s.store.TimeArg(now),
 	); err != nil {
 		return nil, err
 	}
 
 	s.cache.InvalidateTenant(tc.TenantID)
 	return &PortalCategoryDTO{
+		IsPrivate:   req.IsPrivate,
 		ID:          id,
 		ParentID:    parentID,
 		Name:        name,
@@ -127,7 +129,7 @@ func (s *CategoryService) Update(ctx context.Context, id string, req SavePortalC
 
 	var exists int
 	if err := s.store.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM folders WHERE id = ? AND tenant_id = ?`,
+		`SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 		id, tc.TenantID,
 	).Scan(&exists); err != nil {
 		return nil, err
@@ -144,7 +146,7 @@ func (s *CategoryService) Update(ctx context.Context, id string, req SavePortalC
 	if parentID != nil {
 		var childCount int
 		if err := s.store.DB.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM folders WHERE tenant_id = ? AND parent_id = ?`,
+			`SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND tenant_id = ? AND parent_id = ?`,
 			tc.TenantID, id,
 		).Scan(&childCount); err != nil {
 			return nil, err
@@ -167,15 +169,16 @@ func (s *CategoryService) Update(ctx context.Context, id string, req SavePortalC
 	now := time.Now().UTC()
 
 	if _, err := s.store.DB.ExecContext(ctx,
-		`UPDATE folders SET name = ?, parent_id = ?, description = ?, icon = ?, sort_order = ?, updated_at = ?
-		 WHERE id = ? AND tenant_id = ?`,
-		name, parentID, desc, icon, req.SortOrder, s.store.TimeArg(now), id, tc.TenantID,
+		`UPDATE folders SET name = ?, parent_id = ?, description = ?, icon = ?, is_private = ?, sort_order = ?, updated_at = ?
+		 WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
+		name, parentID, desc, icon, req.IsPrivate, req.SortOrder, s.store.TimeArg(now), id, tc.TenantID,
 	); err != nil {
 		return nil, err
 	}
 
 	s.cache.InvalidateTenant(tc.TenantID)
 	return &PortalCategoryDTO{
+		IsPrivate:   req.IsPrivate,
 		ID:          id,
 		ParentID:    parentID,
 		Name:        name,
@@ -188,48 +191,7 @@ func (s *CategoryService) Update(ctx context.Context, id string, req SavePortalC
 }
 
 func (s *CategoryService) Delete(ctx context.Context, id string, tc *models.TenantContext) error {
-	var exists int
-	if err := s.store.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM folders WHERE id = ? AND tenant_id = ?`,
-		id, tc.TenantID,
-	).Scan(&exists); err != nil {
-		return err
-	}
-	if exists == 0 {
-		return NotFound("分类不存在。")
-	}
-
-	var childCount int
-	if err := s.store.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM folders WHERE tenant_id = ? AND parent_id = ?`,
-		tc.TenantID, id,
-	).Scan(&childCount); err != nil {
-		return err
-	}
-	if childCount > 0 {
-		return BadRequest("请先删除子分类。")
-	}
-
-	var linkCount int
-	if err := s.store.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ? AND folder_id = ?`,
-		tc.TenantID, id,
-	).Scan(&linkCount); err != nil {
-		return err
-	}
-	if linkCount > 0 {
-		return BadRequest("请先删除或迁移该分类下的链接。")
-	}
-
-	if _, err := s.store.DB.ExecContext(ctx,
-		`DELETE FROM folders WHERE id = ? AND tenant_id = ?`,
-		id, tc.TenantID,
-	); err != nil {
-		return err
-	}
-
-	s.cache.InvalidateTenant(tc.TenantID)
-	return nil
+	return trashFolder(ctx, s.store, s.cache, tc.TenantID, id)
 }
 
 func (s *CategoryService) UpdateOrder(ctx context.Context, orderedIDs []string, tc *models.TenantContext) error {
@@ -246,7 +208,7 @@ func (s *CategoryService) UpdateOrder(ctx context.Context, orderedIDs []string, 
 	}
 
 	rows, err := s.store.DB.QueryContext(ctx,
-		`SELECT id, parent_id FROM folders WHERE tenant_id = ? AND id IN (`+placeholders+`)`,
+		`SELECT id, parent_id FROM folders WHERE deleted_at IS NULL AND tenant_id = ? AND id IN (`+placeholders+`)`,
 		args...,
 	)
 	if err != nil {
@@ -286,7 +248,7 @@ func (s *CategoryService) UpdateOrder(ctx context.Context, orderedIDs []string, 
 	for i, id := range ids {
 		sortOrder := (total - i) * 10
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE folders SET sort_order = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+			`UPDATE folders SET sort_order = ?, updated_at = ? WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 			sortOrder, now, id, tc.TenantID,
 		); err != nil {
 			return err
@@ -304,10 +266,10 @@ func (s *CategoryService) hasDuplicateName(ctx context.Context, tenantID string,
 	var query string
 	var args []any
 	if parentID == nil {
-		query = `SELECT COUNT(*) FROM folders WHERE tenant_id = ? AND parent_id IS NULL AND name = ?`
+		query = `SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND tenant_id = ? AND parent_id IS NULL AND name = ?`
 		args = []any{tenantID, name}
 	} else {
-		query = `SELECT COUNT(*) FROM folders WHERE tenant_id = ? AND parent_id = ? AND name = ?`
+		query = `SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND tenant_id = ? AND parent_id = ? AND name = ?`
 		args = []any{tenantID, *parentID, name}
 	}
 	if excludeID != nil {

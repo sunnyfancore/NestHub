@@ -202,6 +202,9 @@ func (s *EmailService) send(ctx context.Context, cfg *models.SmtpSetting, toEmai
 	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.Port))
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
 
+	if deadline, ok := ctx.Deadline(); ok {
+		dialer.Deadline = deadline
+	}
 	var client *smtp.Client
 	var err error
 	if cfg.UseSsl && cfg.Port == 465 {
@@ -209,11 +212,17 @@ func (s *EmailService) send(ctx context.Context, cfg *models.SmtpSetting, toEmai
 		if dialErr != nil {
 			return BadRequest("邮件发送失败：" + dialErr.Error())
 		}
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = tlsConn.SetDeadline(deadline)
+		}
 		client, err = smtp.NewClient(tlsConn, cfg.Host)
 	} else {
 		rawConn, dialErr := dialer.DialContext(ctx, "tcp", addr)
 		if dialErr != nil {
 			return BadRequest("邮件发送失败：" + dialErr.Error())
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = rawConn.SetDeadline(deadline)
 		}
 		client, err = smtp.NewClient(rawConn, cfg.Host)
 		if err == nil && cfg.UseSsl {

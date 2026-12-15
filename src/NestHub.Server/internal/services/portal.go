@@ -13,6 +13,7 @@ import (
 )
 
 type PortalSiteDTO struct {
+	models.SiteOptions
 	Title               string                  `json:"title"`
 	Subtitle            string                  `json:"subtitle"`
 	Description         string                  `json:"description"`
@@ -34,25 +35,28 @@ type PortalTenantDTO struct {
 }
 
 type PortalLinkDTO struct {
-	ID            string     `json:"id"`
-	CategoryID    string     `json:"categoryId"`
-	CategoryName  string     `json:"categoryName"`
-	Title         string     `json:"title"`
-	Url           string     `json:"url"`
-	StandbyUrl    *string    `json:"standbyUrl"`
-	Description   *string    `json:"description"`
-	Tags          *string    `json:"tags"`
-	IconUrl       *string    `json:"iconUrl"`
-	FontIcon      *string    `json:"fontIcon"`
-	IsPinned      bool       `json:"isPinned"`
-	SortOrder     int        `json:"sortOrder"`
-	ClickCount    int        `json:"clickCount"`
-	CheckStatus   int        `json:"checkStatus"`
-	LastCheckedAt *time.Time `json:"lastCheckedAt"`
-	LastVisitedAt *time.Time `json:"lastVisitedAt"`
+	MonitorEnabled bool       `json:"monitorEnabled"`
+	LastLatencyMs  *int       `json:"lastLatencyMs"`
+	ID             string     `json:"id"`
+	CategoryID     string     `json:"categoryId"`
+	CategoryName   string     `json:"categoryName"`
+	Title          string     `json:"title"`
+	Url            string     `json:"url"`
+	StandbyUrl     *string    `json:"standbyUrl"`
+	Description    *string    `json:"description"`
+	Tags           *string    `json:"tags"`
+	IconUrl        *string    `json:"iconUrl"`
+	FontIcon       *string    `json:"fontIcon"`
+	IsPinned       bool       `json:"isPinned"`
+	SortOrder      int        `json:"sortOrder"`
+	ClickCount     int        `json:"clickCount"`
+	CheckStatus    int        `json:"checkStatus"`
+	LastCheckedAt  *time.Time `json:"lastCheckedAt"`
+	LastVisitedAt  *time.Time `json:"lastVisitedAt"`
 }
 
 type PortalCategoryDTO struct {
+	IsPrivate   bool                `json:"isPrivate"`
 	ID          string              `json:"id"`
 	ParentID    *string             `json:"parentId"`
 	Name        string              `json:"name"`
@@ -75,13 +79,16 @@ type PortalEditorDTO struct {
 }
 
 type PortalResponse struct {
-	Site            PortalSiteDTO       `json:"site"`
-	Tenant          PortalTenantDTO     `json:"tenant"`
-	IsAuthenticated bool                `json:"isAuthenticated"`
-	CanEdit         bool                `json:"canEdit"`
-	FeaturedLinks   []PortalLinkDTO     `json:"featuredLinks"`
-	Categories      []PortalCategoryDTO `json:"categories"`
-	Editor          *PortalEditorDTO    `json:"editor"`
+	HasPrivateCategories bool                `json:"hasPrivateCategories"`
+	HasPrivacyPin        bool                `json:"hasPrivacyPin"`
+	PrivacyUnlocked      bool                `json:"privacyUnlocked"`
+	Site                 PortalSiteDTO       `json:"site"`
+	Tenant               PortalTenantDTO     `json:"tenant"`
+	IsAuthenticated      bool                `json:"isAuthenticated"`
+	CanEdit              bool                `json:"canEdit"`
+	FeaturedLinks        []PortalLinkDTO     `json:"featuredLinks"`
+	Categories           []PortalCategoryDTO `json:"categories"`
+	Editor               *PortalEditorDTO    `json:"editor"`
 }
 
 type PortalSearchResultDTO struct {
@@ -119,18 +126,19 @@ func (s *PortalService) GetPortal(ctx context.Context, viewer *models.TenantCont
 	tenantID, isAuth, canEdit := resolvePortalView(viewer, publicView)
 
 	return s.cache.GetOrBuild(tenantID, publicView, isAuth, canEdit, func() (any, error) {
-		return s.buildPortalResponse(ctx, tenantID, isAuth, canEdit)
+		return s.buildPortalResponse(ctx, tenantID, isAuth, canEdit, false)
 	})
 }
 
-func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string, isAuth, canEdit bool) (*PortalResponse, error) {
+func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string, isAuth, canEdit, unlocked bool) (*PortalResponse, error) {
 	// Query 1: Tenant
+	var hasPin bool
 	var tenantName string
 	var isActiveRaw any
 	err := s.store.Read().QueryRowContext(ctx,
-		`SELECT name, is_active FROM tenants WHERE id = ? LIMIT 1`,
+		`SELECT name, is_active,COALESCE(privacy_pin_hash,'')<>'' FROM tenants WHERE id = ? LIMIT 1`,
 		tenantID,
-	).Scan(&tenantName, &isActiveRaw)
+	).Scan(&tenantName, &isActiveRaw, &hasPin)
 	if err == sql.ErrNoRows || !db.ScanBool(isActiveRaw) {
 		return nil, NotFound("站点不存在或已停用。")
 	}
@@ -150,6 +158,16 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 		return nil, err
 	}
 
+	hasPrivate := false
+	for _, f := range folders {
+		if f.IsPrivate {
+			hasPrivate = true
+			break
+		}
+	}
+	if !unlocked {
+		folders = visibleFolders(folders)
+	}
 	// Query 4: Bookmarks ordered by is_pinned DESC, sort_order DESC, title ASC
 	bookmarks, err := loadTenantBookmarks(ctx, s.store, tenantID)
 	if err != nil {
@@ -168,9 +186,13 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 		catName := ""
 		if b.FolderID != nil {
 			catID = *b.FolderID
+			if _, ok := folderNames[catID]; !ok {
+				continue
+			}
 			catName = folderNames[catID]
 		}
 		dto := PortalLinkDTO{
+			MonitorEnabled: b.MonitorEnabled, LastLatencyMs: b.LastLatencyMs,
 			ID:            b.ID,
 			CategoryID:    catID,
 			CategoryName:  catName,
@@ -242,7 +264,7 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 				chLinks = []PortalLinkDTO{}
 			}
 			childDTOs = append(childDTOs, PortalCategoryDTO{
-				ID:          ch.ID,
+				ID: ch.ID, IsPrivate: ch.IsPrivate,
 				ParentID:    ch.ParentID,
 				Name:        ch.Name,
 				Description: ch.Description,
@@ -259,7 +281,7 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 			})
 		}
 		categories = append(categories, PortalCategoryDTO{
-			ID:          root.ID,
+			ID: root.ID, IsPrivate: root.IsPrivate,
 			ParentID:    nil,
 			Name:        root.Name,
 			Description: root.Description,
@@ -278,7 +300,7 @@ func (s *PortalService) buildPortalResponse(ctx context.Context, tenantID string
 		editor = &PortalEditorDTO{CategoryOptions: options}
 	}
 
-	return &PortalResponse{
+	return &PortalResponse{HasPrivacyPin: isAuth && canEdit && hasPin, HasPrivateCategories: isAuth && canEdit && hasPrivate, PrivacyUnlocked: unlocked,
 		Site:            mapSiteSetting(setting, tenantName),
 		Tenant:          PortalTenantDTO{ID: tenantID, Name: tenantName},
 		IsAuthenticated: isAuth,
@@ -294,15 +316,21 @@ type searchEntry struct {
 	result PortalSearchResultDTO
 }
 
-// Search scans pre-normalized fields in descending popularity order.
-func (s *PortalService) Search(ctx context.Context, keyword string, viewer *models.TenantContext, publicView bool) ([]PortalSearchResultDTO, error) {
+// Search 按热度搜索。access 仅在 HTTP 层通过隐私令牌验证时传入 true，使用独立索引。
+func (s *PortalService) Search(ctx context.Context, keyword string, viewer *models.TenantContext, publicView bool, access ...bool) ([]PortalSearchResultDTO, error) {
 	trimmed := strings.TrimSpace(keyword)
 	if trimmed == "" {
 		return []PortalSearchResultDTO{}, nil
 	}
 	tenantID, _, _ := resolvePortalView(viewer, publicView)
 
-	index, err := s.cache.GetSearchIndex(tenantID, func() (any, error) { return s.buildSearchIndex(ctx, tenantID) })
+	var index any
+	var err error
+	if len(access) > 0 && access[0] && viewer != nil && !publicView && !viewer.IsAPIKey {
+		index, err = s.buildSearchIndex(ctx, tenantID, true)
+	} else {
+		index, err = s.cache.GetSearchIndex(tenantID, func() (any, error) { return s.buildSearchIndex(ctx, tenantID, false) })
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -322,10 +350,13 @@ func (s *PortalService) Search(ctx context.Context, keyword string, viewer *mode
 	return results, nil
 }
 
-func (s *PortalService) buildSearchIndex(ctx context.Context, tenantID string) ([]searchEntry, error) {
+func (s *PortalService) buildSearchIndex(ctx context.Context, tenantID string, unlocked bool) ([]searchEntry, error) {
 	folders, err := loadTenantFolders(ctx, s.store, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if !unlocked {
+		folders = visibleFolders(folders)
 	}
 	folderNames := make(map[string]string, len(folders))
 	for _, f := range folders {
@@ -342,6 +373,9 @@ func (s *PortalService) buildSearchIndex(ctx context.Context, tenantID string) (
 	for _, b := range bookmarks {
 		catName := ""
 		if b.FolderID != nil {
+			if _, ok := folderNames[*b.FolderID]; !ok {
+				continue
+			}
 			catName = folderNames[*b.FolderID]
 		}
 		fields := [5]string{strings.ToLower(b.Title), strings.ToLower(b.Url), strings.ToLower(catName)}
@@ -367,14 +401,14 @@ func (s *PortalService) RecordClick(ctx context.Context, linkID string, viewer *
 		tenantID = models.PublicTenantID
 		res, err = s.store.DB.ExecContext(ctx,
 			`UPDATE bookmarks SET click_count = click_count + 1, last_visited_at = ?, updated_at = ?
-			 WHERE id = ? AND tenant_id = ?`,
+			 WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 			s.store.TimeArg(now), s.store.TimeArg(now), linkID, models.PublicTenantID,
 		)
 	} else {
 		// Allow recording clicks on either the viewer's own tenant OR the public tenant
 		var ownerTenant string
 		qErr := s.store.Read().QueryRowContext(ctx,
-			`SELECT tenant_id FROM bookmarks WHERE id = ? AND (tenant_id = ? OR tenant_id = ?) LIMIT 1`,
+			`SELECT tenant_id FROM bookmarks WHERE deleted_at IS NULL AND id = ? AND (tenant_id = ? OR tenant_id = ?) LIMIT 1`,
 			linkID, viewer.TenantID, models.PublicTenantID,
 		).Scan(&ownerTenant)
 		if qErr == sql.ErrNoRows {
@@ -386,7 +420,7 @@ func (s *PortalService) RecordClick(ctx context.Context, linkID string, viewer *
 		tenantID = ownerTenant
 		res, err = s.store.DB.ExecContext(ctx,
 			`UPDATE bookmarks SET click_count = click_count + 1, last_visited_at = ?, updated_at = ?
-			 WHERE id = ? AND tenant_id = ?`,
+			 WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 			s.store.TimeArg(now), s.store.TimeArg(now), linkID, ownerTenant,
 		)
 	}
@@ -410,8 +444,8 @@ func containsCI(haystack, lowerNeedle string) bool {
 
 func loadTenantFolders(ctx context.Context, store *db.Store, tenantID string) ([]models.Folder, error) {
 	rows, err := store.Read().QueryContext(ctx,
-		`SELECT id, tenant_id, parent_id, name, description, icon, sort_order, created_at, updated_at
-		 FROM folders WHERE tenant_id = ? ORDER BY sort_order DESC, name ASC`,
+		`SELECT id, tenant_id, is_private, parent_id, name, description, icon, sort_order, created_at, updated_at
+		 FROM folders WHERE deleted_at IS NULL AND tenant_id = ? ORDER BY sort_order DESC, name ASC`,
 		tenantID,
 	)
 	if err != nil {
@@ -423,7 +457,7 @@ func loadTenantFolders(ctx context.Context, store *db.Store, tenantID string) ([
 		var f models.Folder
 		var parentID, desc, icon sql.NullString
 		var createdRaw, updatedRaw any
-		if err := rows.Scan(&f.ID, &f.TenantID, &parentID, &f.Name, &desc, &icon, &f.SortOrder, &createdRaw, &updatedRaw); err != nil {
+		if err := rows.Scan(&f.ID, &f.TenantID, &f.IsPrivate, &parentID, &f.Name, &desc, &icon, &f.SortOrder, &createdRaw, &updatedRaw); err != nil {
 			return nil, err
 		}
 		f.ParentID = db.NullStringPtr(parentID)
@@ -446,8 +480,8 @@ func loadTenantBookmarks(ctx context.Context, store *db.Store, tenantID string) 
 
 // Only internal SQL fragments are accepted. All user input is bound separately.
 func queryBookmarks(ctx context.Context, store *db.Store, clause string, args ...any) ([]models.Bookmark, error) {
-	rows, err := store.Read().QueryContext(ctx, `SELECT id, tenant_id, folder_id, title, url, standby_url, description, tags, icon_url, font_icon,
-is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_at, created_at, updated_at FROM bookmarks `+clause, args...)
+	rows, err := store.Read().QueryContext(ctx, `SELECT id, tenant_id, monitor_enabled,last_latency_ms,folder_id, title, url, standby_url, description, tags, icon_url, font_icon,
+is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_at, created_at, updated_at FROM bookmarks WHERE deleted_at IS NULL AND `+strings.TrimPrefix(clause, "WHERE "), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +492,7 @@ is_pinned, sort_order, click_count, last_visited_at, check_status, last_checked_
 		var folderID, standby, desc, tags, iconURL, fontIcon sql.NullString
 		var isPinnedRaw, lastVisitedRaw, lastCheckedRaw, createdRaw, updatedRaw any
 		if err := rows.Scan(
-			&b.ID, &b.TenantID, &folderID, &b.Title, &b.Url, &standby, &desc, &tags, &iconURL, &fontIcon,
+			&b.ID, &b.TenantID, &b.MonitorEnabled, &b.LastLatencyMs, &folderID, &b.Title, &b.Url, &standby, &desc, &tags, &iconURL, &fontIcon,
 			&isPinnedRaw, &b.SortOrder, &b.ClickCount, &lastVisitedRaw, &b.CheckStatus, &lastCheckedRaw, &createdRaw, &updatedRaw,
 		); err != nil {
 			return nil, err
@@ -488,12 +522,12 @@ func loadLatestSiteSetting(ctx context.Context, store *db.Store, tenantID string
 	var subtitle, desc, logoText, logoURL, searchPh, footer, theme, mobTheme, searchEng, logoMode sql.NullString
 	var showDockRaw, createdRaw, updatedRaw any
 	err := store.Read().QueryRowContext(ctx,
-		`SELECT id, tenant_id, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text,
+		`SELECT COALESCE(wallpaper_mode,'none'),COALESCE(wallpaper_url,''),wallpaper_blur,wallpaper_overlay,COALESCE(intranet_probe_url,''),intranet_auto_switch,allow_submissions,id, tenant_id, title, subtitle, description, logo_text, logo_url, search_placeholder, footer_text,
 		        theme_name, mobile_theme_name, default_search_engine, custom_search_engines, logo_mode, show_bottom_dock, created_at, updated_at
 		 FROM site_settings WHERE tenant_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1`,
 		tenantID,
 	).Scan(
-		&st.ID, &st.TenantID, &st.Title, &subtitle, &desc, &logoText, &logoURL, &searchPh, &footer,
+		&st.WallpaperMode, &st.WallpaperURL, &st.WallpaperBlur, &st.WallpaperOverlay, &st.IntranetProbeURL, &st.IntranetAutoSwitch, &st.AllowSubmissions, &st.ID, &st.TenantID, &st.Title, &subtitle, &desc, &logoText, &logoURL, &searchPh, &footer,
 		&theme, &mobTheme, &searchEng, &st.CustomSearchEngines, &logoMode, &showDockRaw, &createdRaw, &updatedRaw,
 	)
 	if err == sql.ErrNoRows {
@@ -571,7 +605,12 @@ func mapSiteSetting(st *models.SiteSetting, tenantName string) PortalSiteDTO {
 	if st != nil && st.ShowBottomDock != nil {
 		showDock = *st.ShowBottomDock
 	}
-	return PortalSiteDTO{
+	overlay := 30
+	options := models.SiteOptions{WallpaperMode: "none", WallpaperOverlay: &overlay}
+	if st != nil {
+		options = st.SiteOptions
+	}
+	return PortalSiteDTO{SiteOptions: options,
 		Title:               title,
 		Subtitle:            subtitle,
 		Description:         desc,

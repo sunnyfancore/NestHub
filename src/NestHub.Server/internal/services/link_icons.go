@@ -109,7 +109,7 @@ func (s *AdminService) LinkIcons(ctx context.Context, tc *models.TenantContext, 
 			continue
 		}
 		b := items[i]
-		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET icon_url=?,updated_at=? WHERE tenant_id=? AND id=? AND url=? AND COALESCE(icon_url,'')=COALESCE(?,'')", u, s.store.TimeArg(time.Now()), tc.TenantID, b.ID, b.Url, b.IconUrl)
+		res, err := tx.ExecContext(ctx, "UPDATE bookmarks SET icon_url=?,updated_at=? WHERE deleted_at IS NULL AND tenant_id=? AND id=? AND url=? AND COALESCE(icon_url,'')=COALESCE(?,'')", u, s.store.TimeArg(time.Now()), tc.TenantID, b.ID, b.Url, b.IconUrl)
 		if err != nil {
 			return nil, err
 		}

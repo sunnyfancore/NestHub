@@ -12,9 +12,6 @@ import (
 // container restarts do not immediately trigger outbound probes or mutate check_status.
 func (s *Server) ScheduleHealth(ctx context.Context) {
 	hours := s.cfg.App.HealthCheckIntervalHours
-	if hours <= 0 {
-		return
-	}
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
@@ -22,6 +19,9 @@ func (s *Server) ScheduleHealth(ctx context.Context) {
 		case <-tick.C:
 		case <-ctx.Done():
 			return
+		}
+		if err := s.adminSvc.ExpireTrash(ctx); err != nil && ctx.Err() == nil {
+			log.Print("回收站清理失败")
 		}
 		if err := s.adminSvc.CheckDue(ctx, hours); err != nil && ctx.Err() == nil {
 			log.Print("书签巡检失败")

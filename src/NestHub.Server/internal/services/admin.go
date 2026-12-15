@@ -20,6 +20,7 @@ import (
 )
 
 type AdminCategoryItemDTO struct {
+	IsPrivate   bool      `json:"isPrivate"`
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	ParentID    *string   `json:"parentId"`
@@ -32,23 +33,25 @@ type AdminCategoryItemDTO struct {
 }
 
 type AdminLinkItemDTO struct {
-	LastVisitedAt *time.Time `json:"lastVisitedAt"`
-	CheckStatus   int        `json:"checkStatus"`
-	LastCheckedAt *time.Time `json:"lastCheckedAt"`
-	ID            string     `json:"id"`
-	CategoryID    string     `json:"categoryId"`
-	CategoryName  string     `json:"categoryName"`
-	Title         string     `json:"title"`
-	Url           string     `json:"url"`
-	StandbyUrl    *string    `json:"standbyUrl"`
-	Description   *string    `json:"description"`
-	Tags          *string    `json:"tags"`
-	IconUrl       *string    `json:"iconUrl"`
-	FontIcon      *string    `json:"fontIcon"`
-	IsPinned      bool       `json:"isPinned"`
-	SortOrder     int        `json:"sortOrder"`
-	ClickCount    int        `json:"clickCount"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	MonitorEnabled bool       `json:"monitorEnabled"`
+	LastLatencyMs  *int       `json:"lastLatencyMs"`
+	LastVisitedAt  *time.Time `json:"lastVisitedAt"`
+	CheckStatus    int        `json:"checkStatus"`
+	LastCheckedAt  *time.Time `json:"lastCheckedAt"`
+	ID             string     `json:"id"`
+	CategoryID     string     `json:"categoryId"`
+	CategoryName   string     `json:"categoryName"`
+	Title          string     `json:"title"`
+	Url            string     `json:"url"`
+	StandbyUrl     *string    `json:"standbyUrl"`
+	Description    *string    `json:"description"`
+	Tags           *string    `json:"tags"`
+	IconUrl        *string    `json:"iconUrl"`
+	FontIcon       *string    `json:"fontIcon"`
+	IsPinned       bool       `json:"isPinned"`
+	SortOrder      int        `json:"sortOrder"`
+	ClickCount     int        `json:"clickCount"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 type AdminThemeOptionDTO struct {
@@ -67,6 +70,7 @@ type BookmarkImportResultDTO struct {
 }
 
 type BackupSiteDTO struct {
+	models.SiteOptions
 	CustomSearchEngines []CustomSearchEngineDTO `json:"customSearchEngines"`
 	Title               *string                 `json:"title"`
 	Subtitle            *string                 `json:"subtitle"`
@@ -104,20 +108,22 @@ type RecentBookmarkDTO struct {
 }
 
 type DashboardSummaryDTO struct {
-	CategoryCount     int                 `json:"categoryCount"`
-	LinkCount         int                 `json:"linkCount"`
-	BrokenLinkCount   int                 `json:"brokenLinkCount"`
-	IntranetLinkCount int                 `json:"intranetLinkCount"`
-	BrokenIconCount   int                 `json:"brokenIconCount"`
-	TopLinks          []map[string]any    `json:"topLinks"`
-	Security          map[string]any      `json:"security"`
-	Backup            map[string]any      `json:"backup,omitempty"`
-	Ops               map[string]any      `json:"ops,omitempty"`
-	TenantName        string              `json:"tenantName"`
-	BookmarkCount     int                 `json:"bookmarkCount"`
-	FolderCount       int                 `json:"folderCount"`
-	PinnedCount       int                 `json:"pinnedCount"`
-	RecentBookmarks   []RecentBookmarkDTO `json:"recentBookmarks"`
+	PendingSubmissionCount int                 `json:"pendingSubmissionCount"`
+	TrashCount             int                 `json:"trashCount"`
+	CategoryCount          int                 `json:"categoryCount"`
+	LinkCount              int                 `json:"linkCount"`
+	BrokenLinkCount        int                 `json:"brokenLinkCount"`
+	IntranetLinkCount      int                 `json:"intranetLinkCount"`
+	BrokenIconCount        int                 `json:"brokenIconCount"`
+	TopLinks               []map[string]any    `json:"topLinks"`
+	Security               map[string]any      `json:"security"`
+	Backup                 map[string]any      `json:"backup,omitempty"`
+	Ops                    map[string]any      `json:"ops,omitempty"`
+	TenantName             string              `json:"tenantName"`
+	BookmarkCount          int                 `json:"bookmarkCount"`
+	FolderCount            int                 `json:"folderCount"`
+	PinnedCount            int                 `json:"pinnedCount"`
+	RecentBookmarks        []RecentBookmarkDTO `json:"recentBookmarks"`
 }
 
 type AppInfoDTO struct {
@@ -145,7 +151,7 @@ func (s *AdminService) GetCategories(ctx context.Context, tc *models.TenantConte
 	}
 
 	rows, err := s.store.Read().QueryContext(ctx,
-		`SELECT folder_id, COUNT(*) FROM bookmarks WHERE tenant_id = ? AND folder_id IS NOT NULL GROUP BY folder_id`,
+		`SELECT folder_id, COUNT(*) FROM bookmarks WHERE deleted_at IS NULL AND tenant_id = ? AND folder_id IS NOT NULL GROUP BY folder_id`,
 		tc.TenantID,
 	)
 	if err != nil {
@@ -188,7 +194,7 @@ func (s *AdminService) GetCategories(ctx context.Context, tc *models.TenantConte
 			linkCount += directCounts[childID]
 		}
 		out = append(out, AdminCategoryItemDTO{
-			ID:          f.ID,
+			IsPrivate: f.IsPrivate, ID: f.ID,
 			Name:        f.Name,
 			ParentID:    f.ParentID,
 			ParentName:  parentName,
@@ -246,7 +252,7 @@ func (s *AdminService) GetLinks(ctx context.Context, tc *models.TenantContext, k
 			catName = folderNames[catID]
 		}
 		out = append(out, AdminLinkItemDTO{
-			ID:            b.ID,
+			MonitorEnabled: b.MonitorEnabled, LastLatencyMs: b.LastLatencyMs, ID: b.ID,
 			CategoryID:    catID,
 			CategoryName:  catName,
 			Title:         b.Title,
@@ -303,7 +309,8 @@ func (s *AdminService) ExportJSON(ctx context.Context, tc *models.TenantContext)
 	if setting != nil {
 		t := setting.Title
 		site = &BackupSiteDTO{
-			Title: &t, CustomSearchEngines: readEngines(setting),
+			SiteOptions: setting.SiteOptions,
+			Title:       &t, CustomSearchEngines: readEngines(setting),
 			Subtitle:            setting.Subtitle,
 			Description:         setting.Description,
 			LogoText:            setting.LogoText,
@@ -356,7 +363,7 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 		}
 		var exists int
 		if err := s.store.Read().QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM folders WHERE id = ? AND tenant_id = ?`,
+			`SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ?`,
 			cid, tc.TenantID,
 		).Scan(&exists); err != nil {
 			return nil, err
@@ -556,16 +563,19 @@ func (s *AdminService) ImportBookmarksHTML(ctx context.Context, categoryID *stri
 func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.TenantContext, icons ...*SiteIconService) (*DashboardSummaryDTO, error) {
 	id := tc.TenantID
 	d := &DashboardSummaryDTO{TenantName: tc.TenantName, TopLinks: []map[string]any{}}
+	if err := s.store.Read().QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM link_submissions WHERE tenant_id=? AND status='pending'),(SELECT COUNT(*) FROM folders WHERE tenant_id=? AND deleted_at IS NOT NULL)+(SELECT COUNT(*) FROM bookmarks WHERE tenant_id=? AND deleted_at IS NOT NULL)`, id, id, id).Scan(&d.PendingSubmissionCount, &d.TrashCount); err != nil {
+		return nil, err
+	}
 	// Missing icons are counted locally without triggering remote probes.
 	err := s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN is_pinned=1 THEN 1 END),
  COUNT(CASE WHEN check_status=3 THEN 1 END),COUNT(CASE WHEN check_status=4 THEN 1 END),
  COUNT(CASE WHEN TRIM(COALESCE(icon_url,''))='' AND TRIM(COALESCE(font_icon,''))='' THEN 1 END)
- FROM bookmarks WHERE tenant_id=?`, id).Scan(&d.LinkCount, &d.PinnedCount, &d.BrokenLinkCount, &d.IntranetLinkCount, &d.BrokenIconCount)
+ FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=?`, id).Scan(&d.LinkCount, &d.PinnedCount, &d.BrokenLinkCount, &d.IntranetLinkCount, &d.BrokenIconCount)
 	if err != nil {
 		return nil, err
 	}
 	d.BookmarkCount = d.LinkCount
-	iconRows, e := s.store.Read().QueryContext(ctx, `SELECT icon_url FROM bookmarks WHERE tenant_id=? AND TRIM(COALESCE(icon_url,''))<>''`, id)
+	iconRows, e := s.store.Read().QueryContext(ctx, `SELECT icon_url FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=? AND TRIM(COALESCE(icon_url,''))<>''`, id)
 	if e != nil {
 		return nil, e
 	}
@@ -631,7 +641,7 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 		d.TopLinks = append(d.TopLinks, map[string]any{"id": l.ID, "title": l.Title, "url": l.Url, "iconUrl": l.IconUrl, "fontIcon": l.FontIcon, "categoryName": name, "clickCount": l.ClickCount})
 	}
 	rows, err := s.store.Read().QueryContext(ctx,
-		`SELECT id, title, url, folder_id, updated_at FROM bookmarks WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 6`,
+		`SELECT id, title, url, folder_id, updated_at FROM bookmarks WHERE deleted_at IS NULL AND tenant_id = ? ORDER BY updated_at DESC LIMIT 6`,
 		tc.TenantID,
 	)
 	if err != nil {
@@ -708,8 +718,8 @@ func (s *AdminService) GetAppInfo(ctx context.Context, tc *models.TenantContext)
 		return nil, err
 	}
 	var catCount, linkCount int
-	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE tenant_id = ?`, tc.TenantID).Scan(&catCount)
-	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE tenant_id = ?`, tc.TenantID).Scan(&linkCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM folders WHERE deleted_at IS NULL AND tenant_id = ?`, tc.TenantID).Scan(&catCount)
+	_ = s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM bookmarks WHERE deleted_at IS NULL AND tenant_id = ?`, tc.TenantID).Scan(&linkCount)
 
 	return &AppInfoDTO{
 		RuntimeVersion: runtime.Version(),
