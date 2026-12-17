@@ -300,8 +300,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="min-w-0 space-y-5 text-[var(--ui-text)]">
     <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共分类' : '分类列表' }}</h1>
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共分类' : '分类管理' }}</h1>
+        <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
         <UiBadge class="tabular-nums">{{ tree.length }} 个一级 · {{ items.length - tree.length }} 个二级</UiBadge>
       </div>
       <UiButton variant="primary" class="h-10 w-full sm:h-9 sm:w-auto" :disabled="sorting || saving" @click="openCreate()"><Plus class="size-4" />添加分类</UiButton>

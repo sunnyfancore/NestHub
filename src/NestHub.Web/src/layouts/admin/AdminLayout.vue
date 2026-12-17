@@ -10,7 +10,6 @@ import {
   Filter,
   FolderTree,
   Globe,
-  Grid2x2,
   HardDriveDownload,
   Inbox,
   Key,
@@ -28,6 +27,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-vue-next'
 import { getSiteSettings } from '@/api/site'
@@ -40,8 +40,27 @@ import { useAuthStore } from '@/stores/auth'
 import type { PortalSite } from '@/types/models'
 import '@/styles/admin.css'
 
-interface NavItem { label: string; to: string; icon: Component }
-interface NavSection { title: string; superAdminOnly?: boolean; children: NavItem[] }
+interface NavItem {
+  label: string
+  to: string
+  publicTo?: string
+  icon: Component
+}
+interface NavSection {
+  title: string
+  superAdminOnly?: boolean
+  children: NavItem[]
+}
+interface ResolvedNavItem {
+  label: string
+  to: string
+  icon: Component
+  isPublicScoped: boolean
+}
+interface ResolvedNavSection {
+  title: string
+  children: ResolvedNavItem[]
+}
 /** 左上角品牌区展示的站点信息（与前台站点设置同源）。 */
 type SiteBrand = Pick<PortalSite, 'title' | 'logoText' | 'logoUrl'>
 
@@ -186,61 +205,120 @@ onBeforeUnmount(() => {
   desktopMedia?.removeEventListener('change', handleMediaChange)
 })
 
+const PERSONAL_TO_PUBLIC: Record<string, string> = {
+  '/admin/categories': '/admin/public-categories',
+  '/admin/links': '/admin/public-links',
+  '/admin/site': '/admin/public-site',
+  '/admin/submissions': '/admin/public-submissions',
+  '/admin/trash': '/admin/public-trash',
+}
+const PUBLIC_TO_PERSONAL: Record<string, string> = Object.fromEntries(
+  Object.entries(PERSONAL_TO_PUBLIC).map(([personal, pub]) => [pub, personal]),
+)
+
+const overviewItem: NavItem = { label: '工作台概览', to: '/admin', icon: LayoutDashboard }
+
 const allSections: NavSection[] = [
-  {
-    title: '概览',
-    children: [{ label: '工作台概览', to: '/admin', icon: LayoutDashboard }],
-  },
   {
     title: '内容管理',
     children: [
-      { label: '分类管理', to: '/admin/categories', icon: FolderTree },
-      { label: '我的链接', to: '/admin/links', icon: Link2 },
-      { label: '书签导入', to: '/admin/import', icon: Upload },
+      { label: '分类管理', to: '/admin/categories', publicTo: '/admin/public-categories', icon: FolderTree },
+      { label: '链接管理', to: '/admin/links', publicTo: '/admin/public-links', icon: Link2 },
       { label: '书签分享', to: '/admin/share', icon: Share2 },
-      { label: '投稿审核', to: '/admin/submissions', icon: Inbox },
-      { label: '回收站', to: '/admin/trash', icon: Trash2 },
+      { label: '投稿审核', to: '/admin/submissions', publicTo: '/admin/public-submissions', icon: Inbox },
+      { label: '回收站', to: '/admin/trash', publicTo: '/admin/public-trash', icon: Trash2 },
     ],
   },
   {
-    title: '站点与系统',
+    title: '站点与外观',
     children: [
-      { label: '站点设置', to: '/admin/site', icon: SlidersHorizontal },
+      { label: '站点设置', to: '/admin/site', publicTo: '/admin/public-site', icon: SlidersHorizontal },
       { label: '主题外观', to: '/admin/themes', icon: Palette },
       { label: '过滤页面', to: '/admin/transition', icon: Filter },
+    ],
+  },
+  {
+    title: '数据与安全',
+    children: [
+      { label: '书签导入', to: '/admin/import', icon: Upload },
       { label: '数据备份', to: '/admin/backup', icon: HardDriveDownload },
       { label: '扩展 API', to: '/admin/api', icon: KeyRound },
       { label: '安全设置', to: '/admin/security', icon: ShieldCheck },
     ],
   },
   {
-    title: '超级管理',
+    title: '系统管理',
     superAdminOnly: true,
     children: [
       { label: '租户管理', to: '/admin/tenants', icon: Building2 },
-      { label: '公共分类', to: '/admin/public-categories', icon: Grid2x2 },
-      { label: '公共链接', to: '/admin/public-links', icon: Link2 },
-      { label: '公共站点', to: '/admin/public-site', icon: Globe },
-      { label: '公共投稿', to: '/admin/public-submissions', icon: Inbox },
-      { label: '公共回收站', to: '/admin/public-trash', icon: Trash2 },
       { label: '应用更新', to: '/admin/updates', icon: RefreshCw },
     ],
   },
 ]
 
-const sections = computed(() => allSections.filter(section => !section.superAdminOnly || authStore.isSuperAdmin))
-
 const normalizedPath = computed(() => route.path.replace(/\/+$/, '') || '/')
+const isPublicRoute = computed(() => Boolean(PUBLIC_TO_PERSONAL[normalizedPath.value]))
+const spaceMode = ref<'personal' | 'public'>(isPublicRoute.value ? 'public' : 'personal')
 
-const mobileBottomTabs: NavItem[] = [
+watch(normalizedPath, (path) => {
+  if (PUBLIC_TO_PERSONAL[path]) {
+    spaceMode.value = 'public'
+  } else if (PERSONAL_TO_PUBLIC[path]) {
+    spaceMode.value = 'personal'
+  }
+})
+
+watch(() => authStore.isSuperAdmin, (isSuper) => {
+  if (!isSuper) spaceMode.value = 'personal'
+})
+
+function switchSpace(next: 'personal' | 'public') {
+  if (!authStore.isSuperAdmin) return
+  spaceMode.value = next
+  const path = normalizedPath.value
+  if (next === 'public') {
+    const mapped = PERSONAL_TO_PUBLIC[path]
+    if (mapped) {
+      void router.push(mapped)
+    } else if (!PUBLIC_TO_PERSONAL[path]) {
+      void router.push('/admin/public-links')
+    }
+  } else {
+    const mapped = PUBLIC_TO_PERSONAL[path]
+    if (mapped) {
+      void router.push(mapped)
+    }
+  }
+}
+
+const isPublicSpace = computed(() => authStore.isSuperAdmin && spaceMode.value === 'public')
+
+const sections = computed<ResolvedNavSection[]>(() =>
+  allSections
+    .filter(section => !section.superAdminOnly || authStore.isSuperAdmin)
+    .map(section => ({
+      title: section.title,
+      children: section.children.map(item => {
+        const usePublic = isPublicSpace.value && Boolean(item.publicTo)
+        return {
+          label: item.label,
+          to: usePublic ? item.publicTo! : item.to,
+          icon: item.icon,
+          isPublicScoped: usePublic,
+        }
+      }),
+    })),
+)
+
+const mobileBottomTabs = computed<NavItem[]>(() => [
   { label: '概览', to: '/admin', icon: LayoutDashboard },
-  { label: '分类', to: '/admin/categories', icon: FolderTree },
-  { label: '链接', to: '/admin/links', icon: Link2 },
-  { label: '主题', to: '/admin/themes', icon: Palette },
-]
+  { label: '分类', to: isPublicSpace.value ? '/admin/public-categories' : '/admin/categories', icon: FolderTree },
+  { label: '链接', to: isPublicSpace.value ? '/admin/public-links' : '/admin/links', icon: Link2 },
+  { label: '站点', to: isPublicSpace.value ? '/admin/public-site' : '/admin/site', icon: SlidersHorizontal },
+])
 
 const isOtherMobileRoute = computed(() =>
-  !mobileBottomTabs.some(tab => tab.to === normalizedPath.value),
+  !mobileBottomTabs.value.some(tab => tab.to === normalizedPath.value),
 )
 
 function isActive(to: string) {
@@ -248,11 +326,20 @@ function isActive(to: string) {
 }
 
 const current = computed(() => {
-  for (const section of allSections) {
-    const item = section.children.find(child => child.to === normalizedPath.value)
-    if (item) return { section: section.title, title: item.label }
+  if (normalizedPath.value === overviewItem.to) {
+    return { section: '概览', title: overviewItem.label, isPublic: false }
   }
-  return { section: '概览', title: '工作台概览' }
+  for (const section of allSections) {
+    for (const child of section.children) {
+      if (child.to === normalizedPath.value) {
+        return { section: section.title, title: child.label, isPublic: false }
+      }
+      if (child.publicTo && child.publicTo === normalizedPath.value) {
+        return { section: '公共空间', title: child.label, isPublic: true }
+      }
+    }
+  }
+  return { section: '概览', title: '工作台概览', isPublic: false }
 })
 
 const displayName = computed(() => authStore.user?.displayName || '管理员')
@@ -295,30 +382,30 @@ const menuItemClass =
       aria-label="后台导航"
       :inert="!isDesktop && !sidebarOpen"
       :class="cn(
-        'fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col bg-[#111c1b] text-[#d4e2df] shadow-2xl shadow-black/30 transition-[transform,width] duration-200 ease-out',
+        'fixed inset-y-0 left-0 z-50 flex w-[264px] max-w-[85vw] flex-col border-r border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text)] shadow-xl shadow-slate-900/10 transition-[transform,width] duration-200 ease-out',
         'lg:static lg:z-auto lg:max-w-none lg:translate-x-0 lg:shadow-none',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full',
-        isCollapsed ? 'lg:w-[68px]' : 'lg:w-60',
+        isCollapsed ? 'lg:w-[68px]' : 'lg:w-[236px]',
       )"
     >
       <div
         :class="cn(
-          'relative flex h-15 shrink-0 items-center gap-2 border-b border-white/[0.07]',
-          isCollapsed ? 'justify-center px-0' : 'px-3',
+          'relative flex h-15 shrink-0 items-center gap-2 border-b border-[var(--ui-border)]',
+          isCollapsed ? 'justify-center px-0' : 'px-3.5',
         )"
       >
         <RouterLink
           to="/admin"
           :title="brandTitle"
           :class="cn(
-            'group flex min-w-0 items-center gap-3 rounded-xl outline-none transition-colors hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+            'group flex min-w-0 items-center gap-2.5 rounded-xl outline-none transition-colors hover:bg-[var(--ui-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
             isCollapsed ? 'p-1' : 'flex-1 px-1.5 py-1.5',
           )"
           :aria-label="isCollapsed ? `${brandTitle} 管理后台` : undefined"
         >
           <span
             v-if="brandLogoUrl"
-            class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white/95 p-1 shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_6px_18px_-8px_rgba(45,212,191,0.6)]"
+            class="grid size-8 shrink-0 place-items-center overflow-hidden rounded-[9px] border border-[var(--ui-border)] bg-[var(--ui-bg)] p-1 shadow-2xs"
           >
             <img
               :src="brandLogoUrl"
@@ -330,22 +417,22 @@ const menuItemClass =
           </span>
           <span
             v-else
-            class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-[#2dd4bf] to-[#0f766e] text-[15px] font-bold tracking-[-0.02em] text-white shadow-[0_0_0_1px_rgba(255,255,255,0.12)_inset,0_6px_18px_-6px_rgba(45,212,191,0.65)]"
+            class="grid size-8 shrink-0 place-items-center rounded-[9px] bg-gradient-to-br from-[#14b8a6] to-[#0f766e] text-[14px] font-bold tracking-[-0.02em] text-white shadow-xs"
           >
             <template v-if="brandLogoText">{{ brandLogoText }}</template>
-            <Compass v-else class="size-[19px]" :stroke-width="2" aria-hidden="true" />
+            <Compass v-else class="size-[17px]" :stroke-width="2" aria-hidden="true" />
           </span>
           <span v-if="!isCollapsed" class="min-w-0 flex-1 leading-tight">
-            <span class="block truncate text-[15px] font-semibold tracking-[-0.01em] text-white">{{ brandTitle }}</span>
-            <span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#8fb3ac]">
-              <span class="size-1.5 shrink-0 rounded-full bg-[#2dd4bf] shadow-[0_0_6px_rgba(45,212,191,0.8)]" aria-hidden="true" />
+            <span class="block truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--ui-text)]">{{ brandTitle }}</span>
+            <span class="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ui-text-subtle)]">
+              <span class="size-1.5 shrink-0 rounded-full bg-[var(--ui-accent)]" aria-hidden="true" />
               管理后台
             </span>
           </span>
         </RouterLink>
         <button
           type="button"
-          class="ml-auto grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-[#a9c0bb] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:hidden"
+          class="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--ui-text-subtle)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:hidden"
           aria-label="关闭侧栏菜单"
           @click="closeSidebar"
         >
@@ -353,59 +440,157 @@ const menuItemClass =
         </button>
       </div>
 
-      <nav class="admin-sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-4 pt-2">
-        <section v-for="(section, index) in sections" :key="section.title" :aria-label="section.title">
+      <!-- SuperAdmin 空间切换器：取代 5 条重复的「公共*」菜单项 -->
+      <div
+        v-if="authStore.isSuperAdmin"
+        :class="cn('shrink-0 border-b border-[var(--ui-border)]', isCollapsed ? 'px-2.5 py-2.5' : 'px-3 py-2.5')"
+      >
+        <button
+          v-if="isCollapsed"
+          type="button"
+          :title="isPublicSpace ? '当前：公共空间（点击切回我的空间）' : '当前：我的空间（点击切换到公共空间）'"
+          :aria-label="isPublicSpace ? '切换到我的空间' : '切换到公共空间'"
+          :class="cn(
+            'relative mx-auto grid size-9 cursor-pointer place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+            isPublicSpace
+              ? 'border-[color-mix(in_srgb,var(--ui-accent)_35%,var(--ui-border))] bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]'
+              : 'border-[var(--ui-border)] bg-[var(--ui-subtle)] text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]',
+          )"
+          @click="switchSpace(isPublicSpace ? 'personal' : 'public')"
+        >
+          <Globe v-if="isPublicSpace" class="size-4" aria-hidden="true" />
+          <User v-else class="size-4" aria-hidden="true" />
+        </button>
+        <div
+          v-else
+          role="group"
+          aria-label="管理空间切换"
+          class="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-0.5"
+        >
+          <button
+            type="button"
+            :aria-pressed="!isPublicSpace"
+            :class="cn(
+              'flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+              !isPublicSpace
+                ? 'bg-[var(--ui-surface)] font-semibold text-[var(--ui-text)] shadow-2xs'
+                : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
+            )"
+            @click="switchSpace('personal')"
+          >
+            <User class="size-3.5" aria-hidden="true" />
+            <span>我的空间</span>
+          </button>
+          <button
+            type="button"
+            :aria-pressed="isPublicSpace"
+            :class="cn(
+              'flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
+              isPublicSpace
+                ? 'bg-[var(--ui-accent)] font-semibold text-white shadow-2xs'
+                : 'text-[var(--ui-text-subtle)] hover:text-[var(--ui-text)]',
+            )"
+            @click="switchSpace('public')"
+          >
+            <Globe class="size-3.5" aria-hidden="true" />
+            <span>公共空间</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="admin-sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 pb-3 pt-2.5">
+        <!-- 置顶工作台概览 -->
+        <RouterLink
+          :to="overviewItem.to"
+          :title="isCollapsed ? overviewItem.label : undefined"
+          :aria-label="isCollapsed ? overviewItem.label : undefined"
+          :aria-current="isActive(overviewItem.to) ? 'page' : undefined"
+          :class="cn(
+            'group relative flex h-10 items-center gap-2.5 rounded-lg text-[13.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:h-9 lg:text-[13px]',
+            isCollapsed ? 'justify-center px-0' : 'px-2.5',
+            isActive(overviewItem.to)
+              ? 'bg-[var(--ui-accent-soft)] font-semibold text-[var(--ui-accent)]'
+              : 'text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]',
+          )"
+          @click="sidebarOpen = false"
+        >
+          <span
+            v-if="isActive(overviewItem.to)"
+            class="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-[var(--ui-accent)]"
+            aria-hidden="true"
+          />
+          <component
+            :is="overviewItem.icon"
+            :class="cn(
+              'size-[16px] shrink-0 transition-colors',
+              isActive(overviewItem.to) ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-subtle)] group-hover:text-[var(--ui-text)]',
+            )"
+            :stroke-width="1.9"
+            aria-hidden="true"
+          />
+          <span v-if="!isCollapsed" class="truncate">{{ overviewItem.label }}</span>
+        </RouterLink>
+
+        <section v-for="section in sections" :key="section.title" :aria-label="section.title">
           <div
             v-if="!isCollapsed"
-            class="px-2.5 pb-1.5 pt-4 text-[11px] font-semibold tracking-[0.08em] text-[#93ada8]"
+            class="px-2.5 pb-1 pt-3.5 text-[11px] font-semibold tracking-[0.06em] text-[var(--ui-text-subtle)]/80"
           >
             {{ section.title }}
           </div>
-          <div v-else-if="index > 0" class="mx-2 my-3 h-px bg-white/[0.07]" aria-hidden="true" />
-          <div v-else class="h-2" aria-hidden="true" />
+          <div v-else class="mx-2 my-2.5 h-px bg-[var(--ui-border)]" aria-hidden="true" />
 
           <div class="grid gap-0.5">
             <RouterLink
               v-for="item in section.children"
               :key="item.to"
               :to="item.to"
-              :title="isCollapsed ? item.label : undefined"
+              :title="isCollapsed ? (item.isPublicScoped ? `公共 · ${item.label}` : item.label) : undefined"
               :aria-label="isCollapsed ? item.label : undefined"
               :aria-current="isActive(item.to) ? 'page' : undefined"
               :class="cn(
-                'group relative flex h-11 items-center gap-3 rounded-lg text-[13.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60 lg:h-9 lg:text-[13px]',
+                'group relative flex h-10 items-center gap-2.5 rounded-lg text-[13.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:h-[34px] lg:text-[13px]',
                 isCollapsed ? 'justify-center px-0' : 'px-2.5',
                 isActive(item.to)
-                  ? 'bg-[#2dd4bf]/[0.13] text-white shadow-[inset_0_0_0_1px_rgba(45,212,191,0.18)]'
-                  : 'text-[#d4e2df] hover:bg-white/[0.06] hover:text-white',
+                  ? 'bg-[var(--ui-accent-soft)] font-semibold text-[var(--ui-accent)]'
+                  : 'text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]',
               )"
               @click="sidebarOpen = false"
             >
               <span
                 v-if="isActive(item.to)"
-                class="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-[#2dd4bf] shadow-[0_0_10px_rgba(45,212,191,0.6)]"
+                class="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-[var(--ui-accent)]"
                 aria-hidden="true"
               />
               <component
                 :is="item.icon"
                 :class="cn(
-                  'size-[17px] shrink-0 transition-colors',
-                  isActive(item.to) ? 'text-[#2dd4bf] drop-shadow-[0_0_6px_rgba(45,212,191,0.55)]' : 'text-[#9fb9b4] group-hover:text-white',
+                  'size-[16px] shrink-0 transition-colors',
+                  isActive(item.to) ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-subtle)] group-hover:text-[var(--ui-text)]',
                 )"
                 :stroke-width="1.85"
                 aria-hidden="true"
               />
-              <span v-if="!isCollapsed" class="truncate">{{ item.label }}</span>
+              <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+              <span
+                v-if="!isCollapsed && item.isPublicScoped"
+                :class="cn(
+                  'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none',
+                  isActive(item.to)
+                    ? 'bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]'
+                    : 'bg-[var(--ui-subtle)] text-[var(--ui-text-subtle)]',
+                )"
+              >公共</span>
             </RouterLink>
           </div>
         </section>
       </nav>
 
-      <div class="hidden shrink-0 border-t border-white/[0.06] p-3 lg:block">
+      <div class="hidden shrink-0 border-t border-[var(--ui-border)] p-2.5 lg:block">
         <button
           type="button"
           :class="cn(
-            'flex h-9 w-full cursor-pointer items-center gap-3 rounded-lg text-[13px] font-medium text-[#a9c0bb] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]/60',
+            'flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-lg text-[12.5px] font-medium text-[var(--ui-text-subtle)] transition-colors hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
             isCollapsed ? 'justify-center px-0' : 'px-2.5',
           )"
           :aria-label="isCollapsed ? '展开侧栏' : '收起侧栏'"
@@ -414,8 +599,8 @@ const menuItemClass =
           :title="isCollapsed ? '展开侧栏' : undefined"
           @click="toggleCollapsed"
         >
-          <PanelLeftOpen v-if="isCollapsed" class="size-[17px] shrink-0" aria-hidden="true" />
-          <PanelLeftClose v-else class="size-[17px] shrink-0" aria-hidden="true" />
+          <PanelLeftOpen v-if="isCollapsed" class="size-[16px] shrink-0" aria-hidden="true" />
+          <PanelLeftClose v-else class="size-[16px] shrink-0" aria-hidden="true" />
           <span v-if="!isCollapsed">收起侧栏</span>
         </button>
       </div>
@@ -451,6 +636,11 @@ const menuItemClass =
             <li class="hidden shrink-0 text-[var(--ui-text-subtle)] md:block">{{ current.section }}</li>
             <li class="hidden shrink-0 text-[var(--ui-border-strong)] md:block" aria-hidden="true">/</li>
             <li class="min-w-0 truncate font-semibold text-[var(--ui-text)]" aria-current="page">{{ current.title }}</li>
+            <li v-if="current.isPublic" class="hidden shrink-0 sm:block">
+              <UiBadge variant="accent" class="ml-1 px-2 py-0 text-[11px] leading-5">
+                <Globe class="size-3" aria-hidden="true" />公共空间
+              </UiBadge>
+            </li>
           </ol>
         </nav>
 

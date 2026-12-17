@@ -98,11 +98,11 @@ const kpis = computed<KpiCard[]>(() => [
 
 const quickActions: QuickAction[] = [
   { title: '分类管理', description: '创建一级 / 二级分类，拖拽调整排序。', to: '/admin/categories', icon: FolderTree },
-  { title: '我的链接', description: '添加、编辑和批量整理导航书签。', to: '/admin/links', icon: Link2 },
+  { title: '链接管理', description: '添加、编辑、巡检和 AI 批量整理书签。', to: '/admin/links', icon: Link2 },
   { title: '书签导入', description: '从浏览器 HTML 书签文件批量导入。', to: '/admin/import', icon: Upload },
   { title: '主题外观', description: '为 PC 与手机分别挑选前台主题。', to: '/admin/themes', icon: Palette },
   { title: '书签分享', description: '生成临时分享链接，发给朋友查看。', to: '/admin/share', icon: Share2 },
-  { title: '数据备份 & 扩展 API', description: '导出 JSON / HTML 备份，获取接口密钥。', to: '/admin/backup', icon: HardDriveDownload },
+  { title: '数据备份', description: '导出与恢复 JSON / HTML 备份及自动同步。', to: '/admin/backup', icon: HardDriveDownload },
 ]
 </script>
 

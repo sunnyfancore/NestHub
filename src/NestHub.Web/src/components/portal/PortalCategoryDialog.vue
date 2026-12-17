@@ -268,7 +268,7 @@ function handleSubmit() {
         />
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-4 sm:grid-cols-[160px_1fr] sm:items-end">
         <div class="space-y-1.5">
           <label for="cat-dlg-sort" class="block text-[13px] font-medium text-[var(--ui-text)]">排序值</label>
           <UiInput
@@ -281,13 +281,11 @@ function handleSubmit() {
             @update:model-value="form.sortOrder = Number($event)"
           />
         </div>
-        <div class="space-y-1.5">
-          <label class="block text-[13px] font-medium text-[var(--ui-text)]">私密保护</label>
-          <div class="flex h-9 items-center">
-            <UiCheckbox v-model="form.isPrivate" :disabled="submitting">
-              <span class="text-xs text-[var(--ui-text)]">私密分类（首页默认隐藏，需解锁查看）</span>
-            </UiCheckbox>
-          </div>
+        <div class="flex min-h-9 items-center rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2">
+          <UiCheckbox v-model="form.isPrivate" :disabled="submitting">
+            <span class="text-xs font-medium text-[var(--ui-text)]">私密分类</span>
+            <span class="ml-1 text-xs text-[var(--ui-text-muted)]">（首页默认隐藏，需解锁查看）</span>
+          </UiCheckbox>
         </div>
       </div>
     </form>

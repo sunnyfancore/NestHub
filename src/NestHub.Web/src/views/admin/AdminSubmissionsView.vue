@@ -179,16 +179,19 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
 </script>
 
 <template>
-  <div class="admin-page space-y-5">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">{{ targetTenantId ? '公共投稿审核' : '访客投稿审核' }}</h2>
-        <p class="mt-1 mb-0 text-xs text-[var(--ui-text-muted)]">
+  <div class="mx-auto grid w-full min-w-0 max-w-5xl gap-5 text-[var(--ui-text)]">
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共投稿审核' : '访客投稿审核' }}</h1>
+          <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
+        </div>
+        <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">
           可在「站点设置」中开启或关闭首页「推荐好站」入口，审核通过后一键收录为书签。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] p-0.5 text-xs">
+        <div class="inline-flex rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-0.5 text-xs">
           <button
             v-for="tab in ([
               { id: 'pending', label: '待审核' },
@@ -198,37 +201,39 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
             ] as const)"
             :key="tab.id"
             type="button"
-            class="rounded-md px-2.5 py-1 transition-colors cursor-pointer"
-            :class="statusFilter === tab.id ? 'bg-[var(--ui-accent-soft)] font-medium text-[var(--ui-accent-ink)]' : 'text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]'"
+            class="cursor-pointer rounded-[9px] px-3 py-1.5 transition-all"
+            :class="statusFilter === tab.id ? 'bg-[var(--ui-surface)] font-semibold text-[var(--ui-accent)] shadow-2xs' : 'text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]'"
             @click="setFilter(tab.id)"
           >
             {{ tab.label }}
           </button>
         </div>
-        <UiButton variant="outline" size="sm" :loading="loading" @click="load">
-          <RefreshCw class="size-3.5" aria-hidden="true" />
+        <UiButton variant="outline" class="h-10 sm:h-9" :loading="loading" @click="load">
+          <RefreshCw v-if="!loading" class="size-4" aria-hidden="true" />
           刷新
         </UiButton>
       </div>
+    </header>
+
+    <UiAlert v-if="loadError" variant="danger" :description="loadError" />
+
+    <div v-if="loading && !items.length" class="flex min-h-48 items-center justify-center rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)]">
+      <UiSpinner label="正在加载投稿记录…" />
     </div>
 
-    <UiAlert v-if="loadError" variant="danger">{{ loadError }}</UiAlert>
-
-    <div v-if="loading && !items.length" class="flex justify-center py-12">
-      <UiSpinner />
+    <div v-else-if="!items.length" class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] py-6">
+      <UiEmpty title="暂无投稿记录" description="开启站点设置中的「访客推荐好站」后，访客推荐的网址会显示在这里。" />
     </div>
 
-    <UiEmpty v-else-if="!items.length" title="暂无投稿记录" description="开启站点设置中的「访客推荐好站」后，访客推荐的网址会显示在这里。" />
-
-    <div v-else class="space-y-3">
+    <div v-else class="grid gap-3">
       <article
         v-for="item in items"
         :key="item.id"
-        class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 flex flex-wrap items-start justify-between gap-4"
+        class="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 shadow-2xs sm:p-5"
       >
-        <div class="min-w-0 flex-1 space-y-1">
+        <div class="min-w-0 flex-1 space-y-1.5">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="m-0 text-sm font-semibold text-[var(--ui-text)]">{{ item.title }}</h3>
+            <h2 class="text-sm font-semibold text-[var(--ui-text)]">{{ item.title }}</h2>
             <UiBadge :variant="statusLabel(item.status).variant">{{ statusLabel(item.status).text }}</UiBadge>
             <UiBadge v-if="item.suggestedCategory" variant="default">建议分类：{{ item.suggestedCategory }}</UiBadge>
           </div>
@@ -236,13 +241,13 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
             :href="item.url"
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 text-xs text-[var(--ui-accent-ink)] hover:underline break-all"
+            class="inline-flex items-center gap-1 break-all text-xs text-[var(--ui-accent-ink)] hover:underline"
           >
             {{ item.url }}
             <ExternalLink class="size-3 shrink-0" aria-hidden="true" />
           </a>
-          <p v-if="item.description" class="m-0 text-xs text-[var(--ui-text-muted)]">{{ item.description }}</p>
-          <p class="m-0 text-[11px] text-[var(--ui-text-subtle)]">
+          <p v-if="item.description" class="text-xs text-[var(--ui-text-muted)]">{{ item.description }}</p>
+          <p class="text-[11px] text-[var(--ui-text-subtle)]">
             投稿人：{{ item.submitterName || '匿名访客' }} · 提交于 {{ formatDate(item.createdAt) }}
           </p>
         </div>
@@ -258,8 +263,15 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
               拒绝
             </UiButton>
           </template>
-          <UiButton variant="ghost" size="sm" :disabled="busyId === item.id" @click="handleDelete(item)">
-            <Trash2 class="size-3.5 text-[var(--ui-danger)]" aria-hidden="true" />
+          <UiButton
+            variant="ghost"
+            size="icon"
+            class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]"
+            aria-label="删除投稿记录"
+            :disabled="busyId === item.id"
+            @click="handleDelete(item)"
+          >
+            <Trash2 class="size-4" aria-hidden="true" />
           </UiButton>
         </div>
       </article>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Bell, Check, Copy, Fingerprint, History, KeyRound, Laptop, Lock, LogOut, Mail, Pencil, Plus, RefreshCw, Save, Send, ShieldCheck, ShieldOff, Trash2, X } from 'lucide-vue-next'
 import { getNotificationConfig, getPrivacyPinStatus, getSecurityAuditLogs, testNotificationConfig, updateNotificationConfig, updatePrivacyPin } from '@/api/admin'
 import { disableTwoFactor, enableTwoFactor, getTwoFactorStatus, listActiveSessions, regenerateRecoveryCodes, revokeOtherSessions, revokeSession, setupTwoFactor } from '@/api/auth'
@@ -8,12 +9,46 @@ import { getSmtpConfig, testSmtp, updateSmtpConfig } from '@/api/security'
 import { UiAlert, UiBadge, UiButton, UiDialog, UiEmpty, UiInput, UiSelect, UiSpinner, UiSwitch } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { qrCodeSvg } from '@/lib/qrcode'
-import { copyText } from '@/lib/utils'
+import { cn, copyText } from '@/lib/utils'
 import { createPasskeyCredential, formatPasskeyError, isPasskeySupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/stores/auth'
 import type { ActiveSessionItem, NotificationConfig, NotificationWebhookType, PasskeyDiagnostics, PasskeyItem, SecurityAuditLog, TwoFactorSetup, TwoFactorStatus } from '@/types/models'
 
 const authStore = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+type SecurityTab = 'auth' | 'privacy' | 'alerts' | 'audit'
+const securityTabs = computed<Array<{ id: SecurityTab; label: string }>>(() => {
+  const base: Array<{ id: SecurityTab; label: string }> = [
+    { id: 'auth', label: '登录与验证' },
+    { id: 'privacy', label: '隐私密码' },
+  ]
+  if (authStore.isSuperAdmin) {
+    base.push(
+      { id: 'alerts', label: '邮件与告警' },
+      { id: 'audit', label: '审计日志' },
+    )
+  }
+  return base
+})
+
+function parseSecurityTab(raw: unknown): SecurityTab {
+  if (raw === 'privacy') return 'privacy'
+  if (authStore.isSuperAdmin && (raw === 'alerts' || raw === 'audit')) return raw
+  return 'auth'
+}
+const activeTab = ref<SecurityTab>(parseSecurityTab(route.query.tab))
+watch([() => route.query.tab, () => authStore.isSuperAdmin], ([next]) => {
+  activeTab.value = parseSecurityTab(next)
+})
+function selectTab(tab: SecurityTab) {
+  activeTab.value = tab
+  const nextQuery = { ...route.query }
+  if (tab === 'auth') delete nextQuery.tab
+  else nextQuery.tab = tab
+  void router.replace({ query: nextQuery })
+}
 
 const loading = ref(true)
 const ready = ref(false)
@@ -591,15 +626,39 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
 <template>
   <div class="mx-auto grid w-full min-w-0 max-w-4xl grid-cols-1 gap-4 sm:gap-5">
-    <header>
-      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">安全设置</h1>
-      <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">
-        {{ authStore.isSuperAdmin ? '管理账户两步验证、SMTP 邮件服务与安全审计日志。' : '为账户开启两步验证，提升登录安全性。' }}
-      </p>
+    <header class="flex flex-col gap-3">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight text-[var(--ui-text)] sm:text-2xl">安全设置</h1>
+        <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">
+          {{ authStore.isSuperAdmin ? '管理登录验证、活跃设备、私密解锁密码、邮件与异常告警以及审计日志。' : '管理两步验证、通行密钥、活跃设备与私密分类解锁密码。' }}
+        </p>
+      </div>
+      <div
+        role="tablist"
+        aria-label="安全设置分组"
+        class="inline-flex w-full flex-wrap gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-1 sm:w-fit"
+      >
+        <button
+          v-for="tab in securityTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.id"
+          :class="cn(
+            'inline-flex h-8.5 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium transition-all sm:flex-none',
+            activeTab === tab.id
+              ? 'bg-[var(--ui-surface)] font-semibold text-[var(--ui-accent)] shadow-2xs'
+              : 'text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]',
+          )"
+          @click="selectTab(tab.id)"
+        >
+          <span>{{ tab.label }}</span>
+        </button>
+      </div>
     </header>
 
     <!-- 两步验证（所有用户可见） -->
-    <section :class="cardClass" aria-labelledby="twofa-title">
+    <section v-show="activeTab === 'auth'" :class="cardClass" aria-labelledby="twofa-title">
       <UiSpinner v-if="twoFactorLoading && !twoFactor" overlay label="正在读取状态…" />
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
@@ -633,7 +692,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- 通行密钥（Passkey / WebAuthn，所有用户可见） -->
-    <section :class="cardClass" aria-labelledby="passkey-title">
+    <section v-show="activeTab === 'auth'" :class="cardClass" aria-labelledby="passkey-title">
       <UiSpinner v-if="passkeysLoading && !passkeys.length" overlay label="正在读取通行密钥…" />
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
@@ -731,7 +790,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- 活跃登录设备（所有用户可见） -->
-    <section :class="cardClass" aria-labelledby="sessions-title">
+    <section v-show="activeTab === 'auth'" :class="cardClass" aria-labelledby="sessions-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Laptop class="size-4" aria-hidden="true" /></span>
@@ -780,7 +839,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- 隐私分类解锁密码（所有用户可见） -->
-    <section :class="cardClass" aria-labelledby="privacy-pin-title">
+    <section v-show="activeTab === 'privacy'" :class="cardClass" aria-labelledby="privacy-pin-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Lock class="size-4" aria-hidden="true" /></span>
@@ -791,16 +850,18 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
         </div>
         <UiBadge :variant="privacyPinConfigured ? 'success' : 'default'" dot>{{ privacyPinConfigured ? '已设置独立 PIN' : '沿用登录密码' }}</UiBadge>
       </div>
-      <form class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6" @submit.prevent="handleSavePrivacyPin(false)">
-        <div class="grid gap-1.5">
-          <label for="privacy-cur-pwd" :class="labelClass">当前登录密码</label>
-          <UiInput id="privacy-cur-pwd" v-model="privacyCurrentPassword" type="password" autocomplete="current-password" placeholder="验证身份" />
+      <form @submit.prevent="handleSavePrivacyPin(false)">
+        <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6">
+          <div class="grid content-start gap-1.5">
+            <label for="privacy-cur-pwd" :class="labelClass">当前登录密码</label>
+            <UiInput id="privacy-cur-pwd" v-model="privacyCurrentPassword" type="password" autocomplete="current-password" placeholder="验证身份" />
+          </div>
+          <div class="grid content-start gap-1.5">
+            <label for="privacy-new-pin" :class="labelClass">新隐私密码（4 - 32 位）</label>
+            <UiInput id="privacy-new-pin" v-model="privacyPin" type="password" autocomplete="off" placeholder="输入独立解锁密码" />
+          </div>
         </div>
-        <div class="grid gap-1.5">
-          <label for="privacy-new-pin" :class="labelClass">新隐私密码（4 - 32 位）</label>
-          <UiInput id="privacy-new-pin" v-model="privacyPin" type="password" autocomplete="off" placeholder="输入独立解锁密码" />
-        </div>
-        <div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+        <div class="flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6">
           <UiButton v-if="privacyPinConfigured" type="button" variant="outline" size="sm" :disabled="privacySaving" @click="handleSavePrivacyPin(true)">
             清除独立 PIN
           </UiButton>
@@ -812,12 +873,12 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <template v-if="authStore.isSuperAdmin">
-    <UiAlert v-if="!loading && !ready" variant="danger" title="SMTP 配置读取失败，请重新加载后再保存。">
+    <UiAlert v-if="!loading && !ready && activeTab === 'alerts'" variant="danger" title="SMTP 配置读取失败，请重新加载后再保存。">
       <template #action><UiButton size="sm" @click="load">重试</UiButton></template>
     </UiAlert>
 
     <!-- SMTP settings -->
-    <form :class="cardClass" :inert="!ready" aria-labelledby="smtp-title" @submit.prevent="handleSave">
+    <form v-show="activeTab === 'alerts'" :class="cardClass" :inert="!ready" aria-labelledby="smtp-title" @submit.prevent="handleSave">
       <UiSpinner v-if="loading" overlay label="正在读取配置…" />
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex items-start gap-3">
@@ -882,7 +943,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </form>
 
     <!-- Test email -->
-    <section :class="cardClass" aria-labelledby="smtp-test-title">
+    <section v-show="activeTab === 'alerts'" :class="cardClass" aria-labelledby="smtp-test-title">
       <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]"><Send class="size-4" aria-hidden="true" /></span>
         <div>
@@ -910,7 +971,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- 安全审计日志 -->
-    <section :class="cardClass" aria-labelledby="audit-title">
+    <section v-show="activeTab === 'audit'" :class="cardClass" aria-labelledby="audit-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-subtle)] text-[var(--ui-text-muted)]"><History class="size-4" aria-hidden="true" /></span>
@@ -963,7 +1024,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- 异常告警推送（超管） -->
-    <section :class="cardClass" aria-labelledby="notify-title">
+    <section v-show="activeTab === 'alerts'" :class="cardClass" aria-labelledby="notify-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Bell class="size-4" aria-hidden="true" /></span>
@@ -991,9 +1052,9 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           <UiInput id="notify-email" v-model="notifyConfig.notifyEmail" type="email" placeholder="alert@example.com" />
         </div>
         <div class="grid gap-1.5 sm:col-span-2">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <label for="notify-webhook" :class="labelClass">Webhook 地址</label>
-            <span v-if="notifyConfig.hasWebhookUrl" class="font-mono text-xs text-[var(--ui-text-subtle)]">已保存：{{ notifyConfig.webhookUrlMasked }}</span>
+            <span v-if="notifyConfig.hasWebhookUrl" class="max-w-full truncate font-mono text-xs text-[var(--ui-text-subtle)]">已保存：{{ notifyConfig.webhookUrlMasked }}</span>
           </div>
           <UiInput
             id="notify-webhook"
@@ -1007,10 +1068,19 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           <label for="notify-tg-chat" :class="labelClass">Telegram Chat ID</label>
           <UiInput id="notify-tg-chat" v-model="notifyConfig.telegramChatId" placeholder="例如 -1001234567890" />
         </div>
-        <div class="flex flex-wrap items-center gap-5 sm:col-span-2 pt-1">
-          <UiSwitch v-model="notifyConfig.onDeadLink" active-text="发现死链告警" inactive-text="忽略死链" />
-          <UiSwitch v-model="notifyConfig.onBackupFail" active-text="备份失败告警" inactive-text="忽略备份" />
-          <UiSwitch v-model="notifyConfig.onNewLogin" active-text="新设备登录告警" inactive-text="忽略新登录" />
+        <div class="grid grid-cols-1 gap-2.5 pt-1 sm:col-span-2 sm:grid-cols-3">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5">
+            <span class="text-xs font-medium text-[var(--ui-text)]">发现死链告警</span>
+            <UiSwitch v-model="notifyConfig.onDeadLink" />
+          </div>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5">
+            <span class="text-xs font-medium text-[var(--ui-text)]">备份失败告警</span>
+            <UiSwitch v-model="notifyConfig.onBackupFail" />
+          </div>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5">
+            <span class="text-xs font-medium text-[var(--ui-text)]">新设备登录告警</span>
+            <UiSwitch v-model="notifyConfig.onNewLogin" />
+          </div>
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:px-6 rounded-b-2xl">

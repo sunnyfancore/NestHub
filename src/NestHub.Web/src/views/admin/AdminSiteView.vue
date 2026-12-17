@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Check, Globe, Image, ImageUp, LayoutPanelTop, Plus, Save, Search, Trash2, Type, Undo2, Wand2, Wifi } from 'lucide-vue-next'
 import { getAiConfig, testAiConfig, updateAiConfig } from '@/api/admin'
 import { getSiteSettings, updateCustomSearchEngines, updateSiteSettings, uploadLogo, uploadWallpaper } from '@/api/site'
@@ -11,7 +11,30 @@ import { cn } from '@/lib/utils'
 import type { AiConfig, CustomSearchEngine, SaveSiteSettingsRequest } from '@/types/models'
 
 const route = useRoute()
+const router = useRouter()
 const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+
+type SiteTab = 'basic' | 'appearance' | 'engines' | 'ai'
+const SITE_TABS: Array<{ id: SiteTab; label: string }> = [
+  { id: 'basic', label: '基础与品牌' },
+  { id: 'appearance', label: '壁纸与网络' },
+  { id: 'engines', label: '搜索引擎' },
+  { id: 'ai', label: 'AI 助手' },
+]
+function parseSiteTab(raw: unknown): SiteTab {
+  return raw === 'appearance' || raw === 'engines' || raw === 'ai' ? raw : 'basic'
+}
+const activeTab = ref<SiteTab>(parseSiteTab(route.query.tab))
+watch(() => route.query.tab, (next) => {
+  activeTab.value = parseSiteTab(next)
+})
+function selectTab(tab: SiteTab) {
+  activeTab.value = tab
+  const nextQuery = { ...route.query }
+  if (tab === 'basic') delete nextQuery.tab
+  else nextQuery.tab = tab
+  void router.replace({ query: nextQuery })
+}
 
 const CACHE_KEY = 'nesthub-portal-cache'
 const LOGO_ACCEPT = '.png,.jpg,.jpeg,.gif,.svg,.webp'
@@ -359,13 +382,53 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
 <template>
   <div class="relative mx-auto grid w-full max-w-4xl gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
+    <header class="flex flex-col gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">{{ targetTenantId ? '公共站点设置' : '站点设置' }}</h1>
-          <UiBadge v-if="targetTenantId" variant="accent">公共租户</UiBadge>
+          <h1 class="text-xl font-semibold tracking-tight text-[var(--ui-text)] sm:text-2xl">{{ targetTenantId ? '公共站点设置' : '站点设置' }}</h1>
+          <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
         </div>
-        <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">配置前台显示的站点名称、品牌 Logo 与搜索、页脚等界面偏好。</p>
+        <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">按模块管理品牌 Logo、首页壁纸、内外网探测、自定义搜索引擎与 AI 助手。</p>
+      </div>
+      <div
+        role="tablist"
+        aria-label="站点设置分组"
+        class="inline-flex w-full flex-wrap gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-1 sm:w-fit"
+      >
+        <button
+          v-for="tab in SITE_TABS"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.id"
+          :class="cn(
+            'inline-flex h-8.5 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-3 text-[13px] font-medium transition-all sm:flex-none',
+            activeTab === tab.id
+              ? 'bg-[var(--ui-surface)] font-semibold text-[var(--ui-accent)] shadow-2xs'
+              : 'text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]',
+          )"
+          @click="selectTab(tab.id)"
+        >
+          <span>{{ tab.label }}</span>
+          <span
+            v-if="(tab.id === 'basic' || tab.id === 'appearance') && dirty"
+            class="size-1.5 rounded-full bg-[var(--ui-warning)]"
+            title="有未保存的站点设置更改"
+            aria-hidden="true"
+          />
+          <span
+            v-else-if="tab.id === 'engines' && enginesDirty"
+            class="size-1.5 rounded-full bg-[var(--ui-warning)]"
+            title="有未保存的搜索引擎更改"
+            aria-hidden="true"
+          />
+          <span
+            v-else-if="tab.id === 'ai' && aiConfig.enabled"
+            class="size-1.5 rounded-full bg-[var(--ui-success)]"
+            title="AI 助手已启用"
+            aria-hidden="true"
+          />
+        </button>
       </div>
     </header>
 
@@ -375,11 +438,11 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <UiSpinner label="正在加载站点设置…" />
     </div>
 
-    <form v-if="ready" class="relative grid gap-5" @submit.prevent="submit">
+    <form v-if="ready" v-show="activeTab === 'basic' || activeTab === 'appearance'" class="relative grid gap-5" @submit.prevent="submit">
       <UiSpinner v-if="loading" overlay label="正在刷新…" />
 
       <!-- 基础信息 -->
-      <section :class="cardClass" aria-labelledby="site-basic-title">
+      <section v-show="activeTab === 'basic'" :class="cardClass" aria-labelledby="site-basic-title">
         <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Type class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
@@ -404,7 +467,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </section>
 
       <!-- 品牌与 Logo -->
-      <section :class="cardClass" aria-labelledby="site-brand-title">
+      <section v-show="activeTab === 'basic'" :class="cardClass" aria-labelledby="site-brand-title">
         <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><LayoutPanelTop class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
@@ -475,7 +538,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </section>
 
       <!-- 搜索与界面偏好 -->
-      <section :class="cardClass" aria-labelledby="site-ui-title">
+      <section v-show="activeTab === 'basic'" :class="cardClass" aria-labelledby="site-ui-title">
         <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Search class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
@@ -510,7 +573,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </section>
 
       <!-- 自定义壁纸与磨砂 -->
-      <section :class="cardClass" aria-labelledby="site-wallpaper-title">
+      <section v-show="activeTab === 'appearance'" :class="cardClass" aria-labelledby="site-wallpaper-title">
         <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Image class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
@@ -540,10 +603,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 
           <div v-if="form.wallpaperMode === 'custom'" class="grid gap-2.5">
             <label for="site-wallpaper-url" :class="labelClass">壁纸地址或上传图片（最大 5 MiB）</label>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
               <UiInput id="site-wallpaper-url" v-model="form.wallpaperUrl" class="min-w-0 flex-1 h-10 sm:h-9" placeholder="/uploads/... 或 https://..." />
               <input ref="wallpaperInputRef" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" class="sr-only" @change="handleWallpaperChange" />
-              <UiButton type="button" variant="outline" :loading="uploadingWallpaper" @click="chooseWallpaper">
+              <UiButton type="button" variant="outline" class="h-10 shrink-0 sm:h-9" :loading="uploadingWallpaper" @click="chooseWallpaper">
                 <ImageUp v-if="!uploadingWallpaper" class="size-4" aria-hidden="true" />上传壁纸
               </UiButton>
             </div>
@@ -569,7 +632,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       </section>
 
       <!-- 内外网自动探测切换 -->
-      <section :class="cardClass" aria-labelledby="site-intranet-title">
+      <section v-show="activeTab === 'appearance'" :class="cardClass" aria-labelledby="site-intranet-title">
         <div class="flex items-start gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Wifi class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
@@ -617,7 +680,7 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </form>
 
     <!-- 自定义搜索引擎管理 -->
-    <section v-if="ready" :class="cardClass" aria-labelledby="custom-engines-title">
+    <section v-if="ready" v-show="activeTab === 'engines'" :class="cardClass" aria-labelledby="custom-engines-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Globe class="size-4" aria-hidden="true" /></span>
@@ -694,13 +757,13 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
     </section>
 
     <!-- AI 智能整理助手（可选 BYOK） -->
-    <section v-if="ready" :class="cardClass" aria-labelledby="ai-config-title">
+    <section v-if="ready" v-show="activeTab === 'ai'" :class="cardClass" aria-labelledby="ai-config-title">
       <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-4 sm:px-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]"><Wand2 class="size-4" aria-hidden="true" /></span>
           <div class="min-w-0">
             <h2 id="ai-config-title" class="text-[15px] font-semibold text-[var(--ui-text)]">AI 智能整理助手（BYOK）</h2>
-            <p :class="hintClass">可选接入任意 OpenAI 兼容接口，在添加或编辑书签时一键生成简洁描述、标签并推荐归属分类；不开启时零请求。</p>
+            <p :class="hintClass">可选接入任意 OpenAI 兼容接口，用于单条书签「AI 整理」与链接管理页「AI 整站整理」；未开启时零外部请求。</p>
           </div>
         </div>
         <UiBadge :variant="aiConfig.enabled ? 'success' : 'default'" dot>{{ aiConfig.enabled ? '已启用' : '未启用' }}</UiBadge>
@@ -709,8 +772,8 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
       <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6">
         <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-4 py-3 sm:col-span-2">
           <div class="min-w-0">
-            <p :class="labelClass">启用 AI 填表</p>
-            <p :class="hintClass">配置完成后，新建/编辑链接弹窗的「AI 整理」按钮即可使用。</p>
+            <p :class="labelClass">启用 AI 智能整理</p>
+            <p :class="hintClass">开启后，新建/编辑链接的「AI 整理」与后台「AI 整站整理」均可使用。</p>
           </div>
           <UiSwitch v-model="aiConfig.enabled" active-text="开启" inactive-text="关闭" />
         </div>
@@ -718,12 +781,14 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
           <label for="ai-base-url" :class="labelClass">API Base URL</label>
           <UiInput id="ai-base-url" v-model="aiConfig.baseUrl" class="h-10 sm:h-9 font-mono text-xs" placeholder="https://api.openai.com/v1" />
         </div>
-        <div class="grid gap-1.5">
-          <label for="ai-model" :class="labelClass">模型名称</label>
+        <div class="grid content-start gap-1.5">
+          <div class="flex min-h-5 items-center justify-between">
+            <label for="ai-model" :class="labelClass">模型名称</label>
+          </div>
           <UiInput id="ai-model" v-model="aiConfig.model" class="h-10 sm:h-9 font-mono text-xs" placeholder="gpt-4o-mini / deepseek-chat" />
         </div>
-        <div class="grid gap-1.5">
-          <div class="flex items-center justify-between">
+        <div class="grid content-start gap-1.5">
+          <div class="flex min-h-5 items-center justify-between gap-2">
             <label for="ai-key" :class="labelClass">API Key</label>
             <UiBadge v-if="aiConfig.hasApiKey" variant="success">已保存密钥</UiBadge>
           </div>

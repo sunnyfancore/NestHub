@@ -755,12 +755,13 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin: 0 auto 2px;
+    margin: 0 0 2px;
     width: 100%;
     max-width: var(--nh-content-max, 1280px);
   }
 
   .navigation-dock .portal-tag-bar {
+    margin: 0 auto 2px;
     justify-content: center;
   }
 

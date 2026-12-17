@@ -325,22 +325,22 @@ function handleSubmit() {
     :prevent-close="Boolean(submitting)"
     @update:open="emit('update:modelValue', $event)"
   >
-    <form class="space-y-4" @submit.prevent="handleSubmit">
-      <div class="space-y-1.5">
-        <label class="block text-[13px] font-medium text-[var(--ui-text)]">
-          所属分类 <span class="text-[var(--ui-danger)]">*</span>
-        </label>
-        <UiSelect
-          v-model="form.categoryId"
-          :options="selectOptions"
-          :disabled="submitting"
-          placeholder="请选择分类"
-          @change="errors.categoryId = ''"
-        />
-        <p v-if="errors.categoryId" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.categoryId }}</p>
-      </div>
+    <form class="space-y-3.5" @submit.prevent="handleSubmit">
+      <div class="grid gap-3.5 sm:grid-cols-2">
+        <div class="space-y-1.5">
+          <label class="block text-[13px] font-medium text-[var(--ui-text)]">
+            所属分类 <span class="text-[var(--ui-danger)]">*</span>
+          </label>
+          <UiSelect
+            v-model="form.categoryId"
+            :options="selectOptions"
+            :disabled="submitting"
+            placeholder="请选择分类"
+            @change="errors.categoryId = ''"
+          />
+          <p v-if="errors.categoryId" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.categoryId }}</p>
+        </div>
 
-      <div class="grid gap-4 sm:grid-cols-2">
         <div class="space-y-1.5">
           <div class="flex items-center justify-between">
             <label for="link-dlg-title" class="text-[13px] font-medium text-[var(--ui-text)]">
@@ -358,23 +358,25 @@ function handleSubmit() {
           />
           <p v-if="errors.title" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.title }}</p>
         </div>
+      </div>
 
-        <div class="space-y-1.5">
-          <label for="link-dlg-url" class="block text-[13px] font-medium text-[var(--ui-text)]">
-            主链接 <span class="text-[var(--ui-danger)]">*</span>
-          </label>
-          <div class="flex min-w-0 gap-2">
-            <UiInput
-              id="link-dlg-url"
-              v-model="form.url"
-              class="min-w-0 flex-1"
-              :maxlength="1024"
-              :disabled="submitting"
-              placeholder="https://example.com"
-              @update:model-value="errors.url = ''"
-            />
+      <div class="space-y-1.5">
+        <label for="link-dlg-url" class="block text-[13px] font-medium text-[var(--ui-text)]">
+          主链接 <span class="text-[var(--ui-danger)]">*</span>
+        </label>
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <UiInput
+            id="link-dlg-url"
+            v-model="form.url"
+            class="min-w-0 flex-1"
+            :maxlength="1024"
+            :disabled="submitting"
+            placeholder="https://example.com"
+            @update:model-value="errors.url = ''"
+          />
+          <div class="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
             <UiButton
-              class="shrink-0 px-2.5"
+              class="shrink-0 px-3"
               :loading="fetchingMeta"
               :disabled="submitting || !form.url.trim()"
               title="抓取网页标题、简介与候选图标"
@@ -383,7 +385,7 @@ function handleSubmit() {
               <Sparkles v-if="!fetchingMeta" class="size-4" />抓取
             </UiButton>
             <UiButton
-              class="shrink-0 px-2.5"
+              class="shrink-0 px-3"
               variant="outline"
               :loading="suggestingAi"
               :disabled="submitting || !form.url.trim() || isPrivateContext"
@@ -393,8 +395,8 @@ function handleSubmit() {
               <Wand2 v-if="!suggestingAi" class="size-4" />AI 整理
             </UiButton>
           </div>
-          <p v-if="errors.url" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.url }}</p>
         </div>
+        <p v-if="errors.url" class="m-0 text-xs text-[var(--ui-danger)]">{{ errors.url }}</p>
       </div>
 
       <div class="space-y-1.5">
@@ -418,7 +420,7 @@ function handleSubmit() {
         <UiTextarea
           id="link-dlg-desc"
           v-model="form.description"
-          :rows="3"
+          :rows="2"
           :maxlength="500"
           :disabled="submitting"
           placeholder="可选，简短补充站点说明"
@@ -527,12 +529,12 @@ function handleSubmit() {
         </div>
       </div>
 
-      <div class="flex items-center justify-between rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface-2)]/60 px-3 py-2">
-        <div>
+      <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3.5 py-2.5">
+        <div class="min-w-0">
           <div class="text-[13px] font-medium text-[var(--ui-text)]">卡片实时状态与延迟灯</div>
-          <p class="m-0 text-xs text-[var(--ui-text-muted)]">开启后在门户卡片角标展示最近响应延迟与在线状态（适合自建服务 / Homelab）。</p>
+          <p class="m-0 mt-0.5 text-xs text-[var(--ui-text-muted)]">开启后在门户卡片角标展示最近响应延迟与在线状态（适合自建服务 / Homelab）。</p>
         </div>
-        <UiSwitch v-model="form.monitorEnabled" :disabled="submitting" />
+        <UiSwitch v-model="form.monitorEnabled" class="shrink-0" :disabled="submitting" />
       </div>
     </form>
 

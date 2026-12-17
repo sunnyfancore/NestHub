@@ -772,12 +772,16 @@ watch([categories, pinnedLinks], ([roots, pins]) => {
   }
 }, { immediate: true })
 
-watch([navigationLayout, selectedTopCategoryId, dockCategoryId], () => {
+watch([navigationLayout, selectedTopCategoryId, dockCategoryId, selectedTag], () => {
   void nextTick(() => {
     if (portalDisposed || !portal.value) return
     if (!sortableFrame) void initializeSortables()
     setupSectionObserver()
   })
+})
+
+watch(isPublicView, () => {
+  selectedTag.value = ''
 })
 
 function compareLinks(left: PortalLink, right: PortalLink) {
@@ -957,14 +961,36 @@ function linkMatchesSelectedTag(link: PortalLink): boolean {
 }
 
 function toggleTagFilter(tag: string) {
-  selectedTag.value = selectedTag.value === tag ? '' : tag
+  const next = selectedTag.value === tag ? '' : tag
+  selectedTag.value = next
+  if (next) {
+    // 激活标签筛选时清空顶栏/Dock 单分类收敛，避免命中书签在其他分类下导致页面空白。
+    selectedTopCategoryId.value = ''
+    dockCategoryId.value = ''
+  }
 }
 
 function categoryDisplayLinks(category: PortalCategory): PortalLink[] {
-  const containerId = activeLinkContainerId(category)
-  const list = containerId ? sortedLinksMap.value.get(containerId) || [] : []
-  if (!selectedTag.value) return list
-  return list.filter(linkMatchesSelectedTag)
+  if (!selectedTag.value) {
+    const containerId = activeLinkContainerId(category)
+    return containerId ? sortedLinksMap.value.get(containerId) || [] : []
+  }
+  // 标签筛选时聚合当前一级分类及其全部二级子分类下命中的书签，避免只查当前未命中子 Tab 导致白屏。
+  const matched = new Map<string, PortalLink>()
+  const collect = (containerId: string) => {
+    const list = sortedLinksMap.value.get(containerId) || []
+    for (const link of list) {
+      if (linkMatchesSelectedTag(link) && !matched.has(link.id)) {
+        matched.set(link.id, link)
+      }
+    }
+  }
+  collect(category.id)
+  for (const child of category.children) {
+    collect(child.id)
+  }
+  const compare = linkSortMode.value === 'hot' ? createHotComparator() : compareLinks
+  return [...matched.values()].sort(compare)
 }
 
 function activeLinkContainerId(category: PortalCategory) {
@@ -1895,7 +1921,7 @@ async function initializeSortables() {
     const activeContainerId = activeLinkContainerId(root)
     const activeLinksContainer = activeContainerId ? linkContainerRefs.value[activeContainerId] : null
     const activeLinksCount = activeContainerId ? (sortedLinksMap.value.get(activeContainerId)?.length ?? 0) : 0
-    if (activeLinksContainer && activeLinksCount > 1 && linkSortMode.value !== 'hot') {
+    if (activeLinksContainer && activeLinksCount > 1 && linkSortMode.value !== 'hot' && !selectedTag.value) {
       const isChildContainer = activeContainerId !== root.id
       sortables.push(
         Sortable.create(activeLinksContainer, {
@@ -2996,7 +3022,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div
-                v-if="category.children.length"
+                v-if="category.children.length && !selectedTag"
                 class="portal-child-tabs"
                 :ref="(element) => setChildContainerRef(category.id, element)"
               >

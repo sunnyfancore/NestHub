@@ -119,59 +119,67 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
 </script>
 
 <template>
-  <div class="admin-page space-y-5">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="m-0 text-lg font-semibold text-[var(--ui-text)]">{{ targetTenantId ? '公共回收站' : '回收站' }}</h2>
-        <p class="mt-1 mb-0 text-xs text-[var(--ui-text-muted)]">
+  <div class="mx-auto grid w-full min-w-0 max-w-5xl gap-5 text-[var(--ui-text)]">
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ targetTenantId ? '公共回收站' : '回收站' }}</h1>
+          <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
+          <UiBadge class="tabular-nums">{{ totalCount }} 项</UiBadge>
+        </div>
+        <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">
           已删除的分类与书签将保留 {{ data.retentionDays }} 天，到期后由后台自动永久清理。
         </p>
       </div>
-      <div class="flex items-center gap-2">
-        <UiButton variant="outline" size="sm" :loading="loading" @click="load">
-          <RefreshCw class="size-3.5" aria-hidden="true" />
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton variant="outline" class="h-10 sm:h-9" :loading="loading" @click="load">
+          <RefreshCw v-if="!loading" class="size-4" aria-hidden="true" />
           刷新
         </UiButton>
         <UiButton
           v-if="totalCount > 0"
           variant="danger"
-          size="sm"
+          class="h-10 sm:h-9"
           :disabled="busy"
           @click="handlePurge({ purgeAll: true }, '确定永久清空回收站中的全部记录？此操作不可撤销。')"
         >
-          <Trash2 class="size-3.5" aria-hidden="true" />
+          <Trash2 class="size-4" aria-hidden="true" />
           清空回收站
         </UiButton>
       </div>
+    </header>
+
+    <UiAlert v-if="loadError" variant="danger" :description="loadError" />
+
+    <div v-if="loading && totalCount === 0" class="flex min-h-48 items-center justify-center rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)]">
+      <UiSpinner label="正在加载回收站…" />
     </div>
 
-    <UiAlert v-if="loadError" variant="danger">{{ loadError }}</UiAlert>
-
-    <div v-if="loading && totalCount === 0" class="flex justify-center py-12">
-      <UiSpinner />
+    <div v-else-if="totalCount === 0" class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] py-6">
+      <UiEmpty title="回收站为空" description="删除分类或书签后会暂存在这里，支持随时一键还原。" />
     </div>
-
-    <UiEmpty v-else-if="totalCount === 0" title="回收站为空" description="删除分类或书签后会暂存在这里，支持随时一键还原。" />
 
     <template v-else>
-      <section v-if="data.categories.length" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <FolderTree class="size-4 text-[var(--ui-accent-ink)]" aria-hidden="true" />
-          <h3 class="m-0 text-sm font-semibold text-[var(--ui-text)]">已删除分类</h3>
-          <UiBadge variant="default">{{ data.categories.length }}</UiBadge>
+      <section v-if="data.categories.length" class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-2xs">
+        <div class="flex items-center gap-2.5 border-b border-[var(--ui-border)] px-4 py-3.5 sm:px-5">
+          <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
+            <FolderTree class="size-4" aria-hidden="true" />
+          </span>
+          <h2 class="text-[14.5px] font-semibold text-[var(--ui-text)]">已删除分类</h2>
+          <UiBadge variant="default" class="tabular-nums">{{ data.categories.length }}</UiBadge>
         </div>
-        <div class="divide-y divide-[var(--ui-border)]">
+        <div class="divide-y divide-[var(--ui-border)] px-4 sm:px-5">
           <div
             v-for="cat in data.categories"
             :key="cat.id"
-            class="flex flex-wrap items-center justify-between gap-3 py-2.5"
+            class="flex flex-wrap items-center justify-between gap-3 py-3"
           >
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-medium text-sm text-[var(--ui-text)]">{{ cat.name }}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-[var(--ui-text)]">{{ cat.name }}</span>
                 <UiBadge v-if="cat.linkCount" variant="accent">含 {{ cat.linkCount }} 条书签</UiBadge>
               </div>
-              <p class="mt-0.5 mb-0 text-xs text-[var(--ui-text-muted)]">
+              <p class="mt-0.5 text-xs text-[var(--ui-text-subtle)]">
                 删除于 {{ formatDate(cat.deletedAt) }} · 到期清理 {{ formatDate(cat.expiresAt) }}
               </p>
             </div>
@@ -182,36 +190,40 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
               </UiButton>
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="icon"
+                class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]"
+                aria-label="彻底删除分类"
                 :disabled="busy"
                 @click="handlePurge({ categoryIds: [cat.id] }, `彻底删除分类「${cat.name}」？此操作不可撤销。`)"
               >
-                <Trash2 class="size-3.5 text-[var(--ui-danger)]" aria-hidden="true" />
+                <Trash2 class="size-4" aria-hidden="true" />
               </UiButton>
             </div>
           </div>
         </div>
       </section>
 
-      <section v-if="data.links.length" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface)] p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <Link2 class="size-4 text-[var(--ui-accent-ink)]" aria-hidden="true" />
-          <h3 class="m-0 text-sm font-semibold text-[var(--ui-text)]">已删除书签</h3>
-          <UiBadge variant="default">{{ data.links.length }}</UiBadge>
+      <section v-if="data.links.length" class="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-2xs">
+        <div class="flex items-center gap-2.5 border-b border-[var(--ui-border)] px-4 py-3.5 sm:px-5">
+          <span class="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
+            <Link2 class="size-4" aria-hidden="true" />
+          </span>
+          <h2 class="text-[14.5px] font-semibold text-[var(--ui-text)]">已删除书签</h2>
+          <UiBadge variant="default" class="tabular-nums">{{ data.links.length }}</UiBadge>
         </div>
-        <div class="divide-y divide-[var(--ui-border)]">
+        <div class="divide-y divide-[var(--ui-border)] px-4 sm:px-5">
           <div
             v-for="link in data.links"
             :key="link.id"
-            class="flex flex-wrap items-center justify-between gap-3 py-2.5"
+            class="flex flex-wrap items-center justify-between gap-3 py-3"
           >
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-medium text-sm text-[var(--ui-text)] truncate">{{ link.title }}</span>
+                <span class="truncate text-sm font-medium text-[var(--ui-text)]">{{ link.title }}</span>
                 <UiBadge v-if="link.categoryName" variant="default">{{ link.categoryName }}</UiBadge>
               </div>
-              <p class="mt-0.5 mb-0 text-xs text-[var(--ui-text-subtle)] truncate">{{ link.url }}</p>
-              <p class="mt-0.5 mb-0 text-[11px] text-[var(--ui-text-muted)]">
+              <p class="mt-0.5 truncate text-xs text-[var(--ui-text-muted)]">{{ link.url }}</p>
+              <p class="mt-0.5 text-[11px] text-[var(--ui-text-subtle)]">
                 删除于 {{ formatDate(link.deletedAt) }} · 到期清理 {{ formatDate(link.expiresAt) }}
               </p>
             </div>
@@ -222,11 +234,13 @@ onBeforeUnmount(() => { ++loadSeq; ++viewGen })
               </UiButton>
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="icon"
+                class="text-[var(--ui-danger)] hover:bg-[var(--ui-danger-soft)] hover:text-[var(--ui-danger)]"
+                aria-label="彻底删除书签"
                 :disabled="busy"
                 @click="handlePurge({ linkIds: [link.id] }, `彻底删除书签「${link.title}」？此操作不可撤销。`)"
               >
-                <Trash2 class="size-3.5 text-[var(--ui-danger)]" aria-hidden="true" />
+                <Trash2 class="size-4" aria-hidden="true" />
               </UiButton>
             </div>
           </div>
