@@ -504,3 +504,98 @@ func TestCustomWorkerHandlesBothAPIAndManifestWithoutTouchingDirectGitHub(t *tes
 		t.Fatalf("expected custom worker to handle API, compare, and manifest without touching direct GitHub")
 	}
 }
+
+func TestLoadManifestFallsBackToReleasesAtomWhenAPIRateLimited(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	cfg := &config.Config{
+		BuildRevision: strings.Repeat("a", 40),
+		AppLauncher:   true,
+		Updates: config.UpdatesConfig{
+			Enabled:           true,
+			DataPath:          t.TempDir(),
+			ManifestPublicKey: base64.StdEncoding.EncodeToString(pub),
+		},
+	}
+	svc := NewSystemUpdateService(cfg, nil, nil)
+	svc.overrideLinux = true
+
+	zipData, zipSHA := buildTestUpdateZip(t)
+	olderRev := strings.Repeat("1", 40)
+	newerRev := strings.Repeat("9", 40)
+	olderTag := "app-" + olderRev
+	newerTag := "app-" + newerRev
+	newerManifestURL := "https://github.com/sunnyfancore/NestHub/releases/download/" + newerTag + "/manifest.json"
+	newerPkgURL := "https://github.com/sunnyfancore/NestHub/releases/download/" + newerTag + "/nesthub-linux-x64.zip"
+	newerManifestRaw := buildSignedManifest(t, priv, newerTag, newerRev, svc.rid(), newerPkgURL, int64(len(zipData)), zipSHA)
+
+	atomXML := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Release notes from NestHub</title>
+  <entry>
+    <id>tag:github.com,2008:Repository/1214892787/v1.4.0</id>
+    <updated>2026-12-18T02:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/sunnyfancore/NestHub/releases/tag/v1.4.0"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1214892787/%s</id>
+    <updated>2026-12-17T15:12:56Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/sunnyfancore/NestHub/releases/tag/%s"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1214892787/%s</id>
+    <updated>2026-12-17T16:14:51Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/sunnyfancore/NestHub/releases/tag/%s"/>
+  </entry>
+</feed>`, olderTag, olderTag, newerTag, newerTag)
+
+	mirror := "https://ghfast.example"
+	client := &http.Client{
+		Transport: updateRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			u := r.URL.String()
+			switch {
+			case strings.Contains(u, "api.github.com"):
+				resp := httpResponse(403, []byte(`{"message":"API rate limit exceeded"}`))
+				resp.Header.Set("X-RateLimit-Remaining", "0")
+				return resp, nil
+			case u == mirror+"/https://github.com/sunnyfancore/NestHub/releases.atom":
+				return httpResponse(200, []byte(atomXML)), nil
+			case u == mirror+"/"+newerManifestURL:
+				return httpResponse(200, newerManifestRaw), nil
+			default:
+				return httpResponse(502, nil), nil
+			}
+		}),
+	}
+	svc.customClient = client
+	svc.fallbackMirrors = []string{""}
+	if err := svc.SaveNetworkSettings(UpdateNetworkSettings{MirrorUrl: mirror}); err != nil {
+		t.Fatalf("save network: %v", err)
+	}
+
+	st, err := svc.Check(context.Background(), true)
+	if err != nil {
+		t.Fatalf("expected Atom fallback to succeed on API 403, got error: %v", err)
+	}
+	if !st.HasUpdate || st.LatestRevision != newerRev {
+		t.Fatalf("expected latest=%s hasUpdate=true, got %+v", newerRev, st)
+	}
+
+	// Now simulate both API 403 and Atom unavailable: error should clearly mention rate limit (HTTP 403).
+	svc.customClient = &http.Client{
+		Transport: updateRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.Contains(r.URL.String(), "api.github.com") {
+				resp := httpResponse(403, []byte(`{"message":"API rate limit exceeded"}`))
+				resp.Header.Set("X-RateLimit-Remaining", "0")
+				return resp, nil
+			}
+			return httpResponse(503, nil), nil
+		}),
+	}
+	_, err = svc.Check(context.Background(), true)
+	if err == nil || !strings.Contains(err.Error(), "限流") || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("expected descriptive rate-limit error, got: %v", err)
+	}
+}

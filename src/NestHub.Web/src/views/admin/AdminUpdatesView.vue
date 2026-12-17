@@ -119,7 +119,7 @@ const stage = computed(() => ({ pulling: 1, replacing: 2, checking: 3, rollingBa
 const elapsed = computed(() => startedAt.value ? Math.max(0, Math.floor(((finishedAt.value || now.value + clockOffset.value) - startedAt.value) / 1000)) : 0)
 const failed = computed(() => localFailure.value || info.value?.updateState === 'failed')
 const completed = computed(() => info.value?.updateState === 'success' && !updating.value && !info.value?.hasUpdate)
-const statusTitle = computed(() => uncertain.value ? '等待确认任务状态' : updating.value ? disconnected.value ? '应用正在重新连接' : info.value?.updateState === 'rollingBack' ? '正在恢复原版本' : '更新正在进行' : failed.value ? '更新未完成' : completed.value ? '更新已完成' : info.value?.updateState === 'unchanged' ? '发布包尚未就绪' : info.value?.hasUpdate ? '有新版本可用' : info.value?.latestRevision ? '当前版本已就绪' : checkError.value ? '版本信息待确认' : checking.value ? '正在获取版本信息' : '尚未发布应用包')
+const statusTitle = computed(() => uncertain.value ? '等待确认任务状态' : updating.value ? disconnected.value ? '应用正在重新连接' : info.value?.updateState === 'rollingBack' ? '正在恢复原版本' : '更新正在进行' : failed.value ? '更新未完成' : checkError.value ? '版本信息待确认' : completed.value ? '更新已完成' : info.value?.updateState === 'unchanged' ? '发布包尚未就绪' : info.value?.hasUpdate && info.value?.latestRevision ? '有新版本可用' : info.value?.latestRevision ? '当前版本已就绪' : checking.value ? '正在获取版本信息' : '尚未发布应用包')
 function size(bytes?: number | null) { return ((bytes || 0) / 1024 / 1024).toFixed(1) + ' MB' }
 const elapsedTimer = setInterval(() => { now.value = Date.now() }, 1000)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -141,8 +141,18 @@ function syncClock(result: UpdateStatus) {
 }
 function schedule() { if (!disposed) timer = setTimeout(poll, 2000) }
 function mergeProgress(result: UpdateStatus) {
-  info.value = { ...info.value!, ...result, latestRevision: info.value?.latestRevision || '', publishedAt: info.value?.publishedAt || null, workflowUrl: info.value?.workflowUrl || '', hasUpdate: info.value?.hasUpdate || false }
-  if (completed.value) info.value.hasUpdate = info.value.currentRevision !== info.value.latestRevision
+  const latestRevision = info.value?.latestRevision || ''
+  info.value = {
+    ...info.value!,
+    ...result,
+    latestRevision,
+    publishedAt: info.value?.publishedAt || null,
+    workflowUrl: info.value?.workflowUrl || '',
+    hasUpdate: latestRevision ? Boolean(info.value?.hasUpdate) : false,
+  }
+  if (completed.value && info.value.latestRevision) {
+    info.value.hasUpdate = info.value.currentRevision !== info.value.latestRevision
+  }
 }
 function consume(result: UpdateStatus) {
   const identity = result.updateStartedAt || result.updateTaskUpdatedAt || ''
@@ -350,7 +360,7 @@ function stepStyle(index: number) {
         :description="info.disabledReason || '当前运行容器缺少更新配置。请按下方说明补齐 Compose 并重新创建容器，单独下载应用包不会启用此功能。'" />
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap max-md:[&>button]:min-h-10">
         <UiButton :loading="checking" :disabled="updating" @click="check(true)"><RefreshCw v-if="!checking" class="size-4" />检查更新</UiButton>
-        <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking || networkBusy || probing" @click="apply">
+        <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || !info?.latestRevision || !!checkError || uncertain || checking || networkBusy || probing" @click="apply">
           <Download v-if="!updating" class="size-4" />{{ info && !info.updateEnabled ? '需先配置更新服务' : updating ? '更新中' : '更新到最新版' }}
         </UiButton>
         <UiButton v-if="uncertain" @click="resume">继续查看进度</UiButton>

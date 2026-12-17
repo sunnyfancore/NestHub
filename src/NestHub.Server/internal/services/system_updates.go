@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -120,6 +121,16 @@ type githubRelease struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 	} `json:"assets"`
+}
+
+type githubAtomFeed struct {
+	Entries []struct {
+		ID      string `xml:"id"`
+		Updated string `xml:"updated"`
+		Links   []struct {
+			Href string `xml:"href,attr"`
+		} `xml:"link"`
+	} `xml:"entry"`
 }
 
 type SystemUpdateService struct {
@@ -428,6 +439,7 @@ func (s *SystemUpdateService) fetchGitHubAPI(ctx context.Context, client *http.C
 	}
 
 	var lastErr error
+	var rateLimited bool
 	for idx, target := range urls {
 		if ctx.Err() != nil {
 			break
@@ -443,15 +455,31 @@ func (s *SystemUpdateService) fetchGitHubAPI(ctx context.Context, client *http.C
 		req.Header.Set("Accept", "application/vnd.github+json")
 		resp, err := client.Do(req)
 		if err != nil {
+			timedOut := errors.Is(attemptCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
 			cancel()
-			lastErr = ServiceUnavailable("无法连接到 GitHub 版本服务。")
+			if timedOut {
+				lastErr = ServiceUnavailable("连接 GitHub 版本服务超时。")
+			} else {
+				lastErr = ServiceUnavailable("无法连接到 GitHub 版本服务。")
+			}
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 		resp.Body.Close()
 		cancel()
-		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			lastErr = ServiceUnavailable("查询 GitHub 版本失败。")
+		if readErr != nil {
+			lastErr = ServiceUnavailable("读取 GitHub 版本响应失败。")
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+				if resp.Header.Get("X-RateLimit-Remaining") == "0" || strings.Contains(strings.ToLower(string(body)), "rate limit") || resp.StatusCode == http.StatusTooManyRequests {
+					rateLimited = true
+					lastErr = ServiceUnavailable(fmt.Sprintf("GitHub API 触发访问限流（HTTP %d）。", resp.StatusCode))
+					continue
+				}
+			}
+			lastErr = ServiceUnavailable(fmt.Sprintf("查询 GitHub 版本失败（HTTP %d）。", resp.StatusCode))
 			continue
 		}
 		if decodeCheck != nil {
@@ -462,10 +490,125 @@ func (s *SystemUpdateService) fetchGitHubAPI(ctx context.Context, client *http.C
 		}
 		return body, nil
 	}
+	if rateLimited {
+		return nil, ServiceUnavailable("GitHub API 触发访问限流（HTTP 403），请稍后重试或配置加速节点/代理。")
+	}
 	if lastErr != nil {
 		return nil, lastErr
 	}
 	return nil, ServiceUnavailable("无法连接到 GitHub 版本服务。")
+}
+
+func isSafeReleaseTag(tag string) bool {
+	if !strings.HasPrefix(tag, "app-") || len(tag) <= len("app-") || len(tag) > 128 {
+		return false
+	}
+	for i := 0; i < len(tag); i++ {
+		c := tag[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return !strings.Contains(tag, "..")
+}
+
+func parseReleasesAtom(body []byte) ([]githubRelease, error) {
+	var feed githubAtomFeed
+	if err := xml.Unmarshal(body, &feed); err != nil {
+		return nil, err
+	}
+	var out []githubRelease
+	seen := map[string]bool{}
+	for _, entry := range feed.Entries {
+		var tag string
+		for _, link := range entry.Links {
+			if idx := strings.Index(link.Href, "/releases/tag/"); idx >= 0 {
+				cand := strings.TrimSpace(link.Href[idx+len("/releases/tag/"):])
+				if q := strings.IndexAny(cand, "?#/"); q >= 0 {
+					cand = cand[:q]
+				}
+				if isSafeReleaseTag(cand) {
+					tag = cand
+					break
+				}
+			}
+		}
+		if tag == "" {
+			if slash := strings.LastIndex(entry.ID, "/"); slash >= 0 {
+				cand := strings.TrimSpace(entry.ID[slash+1:])
+				if isSafeReleaseTag(cand) {
+					tag = cand
+				}
+			}
+		}
+		if tag == "" || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		rel := githubRelease{
+			Draft:       false,
+			TagName:     tag,
+			PublishedAt: strings.TrimSpace(entry.Updated),
+		}
+		rel.Assets = []struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		}{
+			{
+				Name:               "manifest.json",
+				BrowserDownloadURL: updateRepository + "/releases/download/" + tag + "/manifest.json",
+			},
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+func (s *SystemUpdateService) loadReleasesFromAtom(ctx context.Context, client *http.Client, settings UpdateNetworkSettings, allowFallback bool) ([]githubRelease, error) {
+	atomURL := updateRepository + "/releases.atom"
+	mirrors := s.candidateMirrors(settings.MirrorUrl, allowFallback)
+	var lastErr error
+	for idx, mirror := range mirrors {
+		if ctx.Err() != nil {
+			break
+		}
+		target := atomURL
+		if mirror != "" {
+			target = mirror + "/" + atomURL
+		}
+		attemptCtx, cancel := attemptContext(ctx, 8*time.Second, idx < len(mirrors)-1)
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, target, nil)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "NestHub-Updates/2.0")
+		req.Header.Set("Accept", "application/atom+xml, application/xml, text/xml")
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			lastErr = ServiceUnavailable("连接 GitHub Releases 订阅源失败。")
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		resp.Body.Close()
+		cancel()
+		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			lastErr = ServiceUnavailable(fmt.Sprintf("获取 GitHub Releases 订阅源失败（HTTP %d）。", resp.StatusCode))
+			continue
+		}
+		releases, parseErr := parseReleasesAtom(body)
+		if parseErr != nil {
+			lastErr = BadGateway("GitHub Releases 订阅源格式无效。")
+			continue
+		}
+		return releases, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, ServiceUnavailable("无法获取 GitHub Releases 订阅源。")
 }
 
 func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Client, settings UpdateNetworkSettings, limit int, allowFallback bool) (*ReleaseManifest, error) {
@@ -480,7 +623,16 @@ func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Cli
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		// Fallback to https://github.com/sunnyfancore/NestHub/releases.atom (exempt from api.github.com 60/hr IP rate limits
+		// and natively supported by all github.com download mirrors & self-hosted Workers).
+		atomReleases, atomErr := s.loadReleasesFromAtom(ctx, client, settings, allowFallback)
+		if atomErr != nil {
+			if se, ok := AsStatusError(err); ok && strings.Contains(se.Message, "限流") {
+				return nil, ServiceUnavailable("GitHub API 触发访问限流（HTTP 403），且 Atom 备用源不可达，请稍后重试或切换加速节点/代理。")
+			}
+			return nil, err
+		}
+		releases = atomReleases
 	}
 
 	var filtered []githubRelease
