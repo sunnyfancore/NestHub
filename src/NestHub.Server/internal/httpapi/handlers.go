@@ -1123,7 +1123,7 @@ func (s *Server) handleShareDelete(w http.ResponseWriter, r *http.Request) {
 // --- Transition ---
 
 func (s *Server) handleTransitionGet(w http.ResponseWriter, r *http.Request) {
-	res, err := s.transitionSvc.Get(r.Context(), GetTenantContext(r.Context()))
+	res, err := s.transitionSvc.Get(r.Context(), resolveTargetTenant(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -1137,7 +1137,7 @@ func (s *Server) handleTransitionUpdate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	res, err := s.transitionSvc.Update(r.Context(), req, GetTenantContext(r.Context()))
+	res, err := s.transitionSvc.Update(r.Context(), req, resolveTargetTenant(r))
 	if err != nil {
 		writeError(w, err)
 		return

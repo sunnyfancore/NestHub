@@ -8,12 +8,17 @@ export interface TransitionSetting {
   adScript2?: string | null
 }
 
-export async function getTransitionSetting(): Promise<TransitionSetting> {
-  const { data } = await http.get<TransitionSetting>('/transition')
+export async function getTransitionSetting(targetTenantId?: string): Promise<TransitionSetting> {
+  const params = targetTenantId ? { targetTenantId } : {}
+  const { data } = await http.get<TransitionSetting>('/transition', { params })
   return data
 }
 
-export async function updateTransitionSetting(payload: TransitionSetting): Promise<TransitionSetting> {
-  const { data } = await http.put<TransitionSetting>('/transition', payload)
+export async function updateTransitionSetting(
+  payload: TransitionSetting,
+  targetTenantId?: string,
+): Promise<TransitionSetting> {
+  const params = targetTenantId ? { targetTenantId } : {}
+  const { data } = await http.put<TransitionSetting>('/transition', payload, { params })
   return data
 }

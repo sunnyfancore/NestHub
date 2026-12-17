@@ -309,8 +309,8 @@ onBeforeUnmount(() => {
         <UiBadge class="tabular-nums">{{ tree.length }} 个一级 · {{ items.length - tree.length }} 个二级</UiBadge>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UiButton variant="outline" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="sorting || saving || !items.length" @click="aiOrganizeVisible = true">
-          <Wand2 class="size-4 text-[var(--ui-accent)]" />AI 整理分类
+        <UiButton variant="outline" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="sorting || saving" @click="aiOrganizeVisible = true">
+          <Wand2 class="size-4 text-[var(--ui-accent)]" />{{ items.length ? 'AI 整理分类' : 'AI 建分类 & 发现好站' }}
         </UiButton>
         <UiButton variant="primary" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="sorting || saving" @click="openCreate()"><Plus class="size-4" />添加分类</UiButton>
       </div>
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
     <AdminAiOrganizeDialog
       v-model:open="aiOrganizeVisible"
       :categories="items"
-      initial-mode="categories"
+      :initial-mode="items.length ? 'categories' : 'discover'"
       :target-tenant-id="targetTenantId"
       @applied="notifyPortalDataChanged(); load()"
     />

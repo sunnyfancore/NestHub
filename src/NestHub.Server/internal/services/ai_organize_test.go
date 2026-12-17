@@ -236,3 +236,97 @@ func TestAIOrganize2ChildCategoryCreation(t *testing.T) {
 		t.Fatalf("expected child folder under root-dev named AI 助手, got parent=%q name=%q", parentID, folderName)
 	}
 }
+
+func TestAIDiscoverCNOnlyAndPublicInheritance(t *testing.T) {
+	store := featureStore(t)
+	svc := NewAdminService(store, cache.NewPortalCache())
+	ctx := t.Context()
+	now := store.TimeArg(time.Now().UTC())
+
+	publicID := "00000000-0000-0000-0000-000000000001"
+	adminID := "a"
+	if _, err := store.DB.ExecContext(ctx, `INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,'公共导航',?,?)`, publicID, now, now); err != nil {
+		t.Fatalf("seed public tenant: %v", err)
+	}
+	store.DB.ExecContext(ctx, `INSERT INTO folders(id,tenant_id,parent_id,name,is_private,created_at,updated_at) VALUES('pub-dev',?,NULL,'开发工具',0,?,?)`, publicID, now, now)
+	store.DB.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,tags,created_at,updated_at) VALUES('pub-b1',?,'pub-dev','掘金','https://juejin.cn','前端',?,?)`, publicID, now, now)
+
+	// SuperAdmin configures AI only in personal tenant; public tenant has none.
+	if _, err := svc.AIConfig(ctx, adminID, &AIInput{
+		Enabled:      true,
+		BaseURL:      "https://example.org/v1",
+		Model:        "deepseek-chat",
+		APIKey:       "super-key",
+		CustomPrompt: "偏好免费工具",
+	}); err != nil {
+		t.Fatalf("AIConfig admin: %v", err)
+	}
+
+	pubCtx := WithAIFallbackTenant(ctx, adminID)
+	pubCfg, err := svc.AIConfig(pubCtx, publicID, nil)
+	if err != nil {
+		t.Fatalf("AIConfig public fallback: %v", err)
+	}
+	cfgMap := pubCfg.(map[string]any)
+	if !cfgMap["enabled"].(bool) || !cfgMap["inherited"].(bool) || cfgMap["model"] != "deepseek-chat" {
+		t.Fatalf("expected inherited superadmin AI config, got %#v", cfgMap)
+	}
+
+	mockService(t, aiOrganizeClient, func(w http.ResponseWriter, r *http.Request) {
+		reply := `<think>推荐国内直连网站</think>{"summary":"精选国内热门开发与 AI 网站","items":[
+  {"title":"Google","url":"https://www.google.com","description":"海外搜索","tags":"搜索","newCategoryName":"搜索引擎","categoryIcon":"fa-search","reason":"测试拦截"},
+  {"title":"稀土掘金","url":"https://juejin.cn/","description":"已有重复","tags":"技术","categoryId":"pub-dev","reason":"应去重"},
+  {"title":"DeepSeek","url":"https://chat.deepseek.com","description":"国产开源大模型对话平台","tags":"AI,大模型","newCategoryName":"AI 工具","categoryIcon":"fa-magic","reason":"国内直连好用"},
+  {"title":"Gitee","url":"https://gitee.com","description":"国内代码托管平台","tags":"Git,代码","categoryId":"pub-dev","reason":"国内稳定托管"}
+]}`
+		json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{"content": reply}}},
+		})
+	})
+
+	plan, err := svc.DiscoverPlan(pubCtx, publicID, AIDiscoverPlanInput{
+		Region:       "cn_only",
+		Topics:       []string{"AI 大模型", "编程开发"},
+		Count:        15,
+		CategoryMode: "auto_create",
+	})
+	if err != nil {
+		t.Fatalf("DiscoverPlan: %v", err)
+	}
+	if plan.FilteredBlocked != 1 {
+		t.Fatalf("expected 1 blocked overseas site filtered in cn_only mode, got %d", plan.FilteredBlocked)
+	}
+	if plan.SkippedExisting != 1 {
+		t.Fatalf("expected 1 existing duplicate skipped, got %d", plan.SkippedExisting)
+	}
+	if len(plan.Items) != 2 {
+		t.Fatalf("expected 2 curated domestic sites, got %#v", plan.Items)
+	}
+
+	applyItems := make([]AIDiscoverApplyItem, 0, len(plan.Items))
+	for _, it := range plan.Items {
+		applyItems = append(applyItems, AIDiscoverApplyItem{
+			Title:           it.Title,
+			URL:             it.URL,
+			Description:     it.Description,
+			Tags:            it.Tags,
+			CategoryID:      it.CategoryID,
+			NewCategoryName: func() string { if it.IsNewCategory { return it.CategoryName }; return "" }(),
+			NewCategoryIcon: it.CategoryIcon,
+		})
+	}
+	applied, err := svc.DiscoverApply(pubCtx, publicID, AIDiscoverApplyInput{Items: applyItems})
+	if err != nil {
+		t.Fatalf("DiscoverApply: %v", err)
+	}
+	if applied["created"] != 2 || applied["categoriesCreated"] != 1 {
+		t.Fatalf("unexpected DiscoverApply result: %#v", applied)
+	}
+
+	// Idempotent re-apply must skip duplicates.
+	again, err := svc.DiscoverApply(pubCtx, publicID, AIDiscoverApplyInput{Items: applyItems})
+	if err != nil || again["created"] != 0 || again["skippedDuplicates"] != 2 {
+		t.Fatalf("expected duplicate skip on re-apply, got %#v (err=%v)", again, err)
+	}
+}
+

@@ -55,6 +55,7 @@ export async function importBookmarks(
   categoryId: string | undefined,
   file: File,
   skipDuplicates = true,
+  targetTenantId?: string,
 ): Promise<BookmarkImportResult> {
   const formData = new FormData()
   if (categoryId) formData.append('categoryId', categoryId)
@@ -62,6 +63,7 @@ export async function importBookmarks(
   formData.append('file', file)
 
   const { data } = await http.post<BookmarkImportResult>('/admin/import', formData, {
+    params: tenantParams(targetTenantId),
     headers: {
       'Content-Type': 'multipart/form-data',
     },
@@ -374,6 +376,30 @@ export async function applyAiTags(
   const { data } = await http.post<import('@/types/models').AiTagApplyResult>(
     '/admin/ai/tags/apply',
     { groups },
+    { params: tenantParams(targetTenantId), timeout: 60000 },
+  )
+  return data
+}
+
+export async function planAiDiscover(
+  payload: import('@/types/models').AiDiscoverPlanInput,
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiDiscoverPlanResult> {
+  const { data } = await http.post<import('@/types/models').AiDiscoverPlanResult>(
+    '/admin/ai/discover/plan',
+    payload,
+    { params: tenantParams(targetTenantId), timeout: 120000 },
+  )
+  return data
+}
+
+export async function applyAiDiscover(
+  items: import('@/types/models').AiDiscoverApplyItem[],
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiDiscoverApplyResult> {
+  const { data } = await http.post<import('@/types/models').AiDiscoverApplyResult>(
+    '/admin/ai/discover/apply',
+    { items },
     { params: tenantParams(targetTenantId), timeout: 60000 },
   )
   return data

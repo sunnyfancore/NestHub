@@ -255,13 +255,22 @@ function startRequest(auth: Auth, publicView: boolean, kind: RequestState['kind'
   return pending
 }
 
+function readInitialPublicView(): boolean {
+  if (typeof window !== 'undefined') {
+    const q = new URLSearchParams(window.location.search).get('view')
+    if (q === 'public') return true
+    if (q === 'personal') return false
+  }
+  return localStorage.getItem(VIEW_KEY) === 'true'
+}
+
 // 判断缓存是否命中；未命中时发起预取。返回发起的请求，命中缓存或被取代时返回 undefined。
 async function decidePrefetch(publicView?: boolean): Promise<RequestState | undefined> {
   const auth = useAuthStore()
   const initial = version
   await auth.ensureSessionReady()
   const session = auth.sessionVersion
-  const view = auth.isAuthenticated && (publicView ?? localStorage.getItem(VIEW_KEY) === 'true')
+  const view = auth.isAuthenticated && (publicView ?? readInitialPublicView())
   if (initial !== version || matches(auth, view) || await readCache(auth, view)) return undefined
   if (initial !== version || session !== auth.sessionVersion || auth.token !== localStorage.getItem(AUTH_TOKEN_KEY)) return undefined
   return startRequest(auth, view, 'prefetch')
@@ -320,7 +329,7 @@ export function usePortalResource({ saving = ref(false), privacyActive, onPrivat
   const auth = useAuthStore()
   const portal = ref<PortalResponse | null>(null)
   const source = ref<Source | null>(null)
-  const isPublicView = ref(localStorage.getItem(VIEW_KEY) === 'true')
+  const isPublicView = ref(readInitialPublicView())
   const loading = ref(false)
   const portalError = ref('')
   let disposed = false

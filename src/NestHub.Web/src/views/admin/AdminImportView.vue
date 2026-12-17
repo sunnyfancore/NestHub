@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ArrowRight, CircleCheck, CircleX, FileText, Layers, Upload, X } from 'lucide-vue-next'
 import { getAdminCategories, importBookmarks } from '@/api/admin'
-import { UiAlert, UiButton, UiCheckbox, UiSelect } from '@/components/ui'
+import { UiAlert, UiBadge, UiButton, UiCheckbox, UiSelect } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
 import { cn } from '@/lib/utils'
 import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import type { AdminCategoryItem, BookmarkImportResult } from '@/types/models'
+
+const route = useRoute()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
 
 const loading = ref(false)
 const categoryId = ref('')
@@ -24,8 +28,11 @@ const categoryOptions = computed(() => categories.value.map(item => ({
 })))
 
 async function loadCategories() {
+  const tenant = targetTenantId.value
   try {
-    categories.value = await getAdminCategories()
+    const list = await getAdminCategories(tenant)
+    if (tenant !== targetTenantId.value) return
+    categories.value = list
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '获取分类列表失败。')
   }
@@ -93,13 +100,13 @@ async function submit() {
   loading.value = true
 
   try {
-    const imported = await importBookmarks(categoryId.value || undefined, file.value, skipDuplicates.value)
+    const imported = await importBookmarks(categoryId.value || undefined, file.value, skipDuplicates.value, targetTenantId.value)
     result.value = imported
     if (imported.imported > 0) notifyPortalDataChanged()
     if (imported.imported === 0 && imported.failed > 0) toast.error('书签导入失败，没有书签被成功导入。')
     else if (imported.failed > 0) toast.warning(`已导入 ${imported.imported} 个书签，${imported.failed} 个导入失败。`)
     else if (imported.imported === 0) toast.warning('未在文件中发现可导入的书签。')
-    else toast.success('书签导入完成。')
+    else toast.success(targetTenantId.value ? '公共空间书签导入完成。' : '书签导入完成。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '书签导入失败。')
   } finally {
@@ -107,7 +114,13 @@ async function submit() {
   }
 }
 
-loadCategories()
+watch(targetTenantId, () => {
+  categoryId.value = ''
+  file.value = null
+  result.value = null
+  categories.value = []
+  void loadCategories()
+}, { immediate: true })
 
 const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
 const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
@@ -116,7 +129,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 <template>
   <div class="mx-auto grid w-full max-w-4xl gap-5">
     <header class="min-w-0">
-      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">书签导入</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-semibold tracking-tight text-[var(--ui-text)] sm:text-2xl">{{ targetTenantId ? '公共书签导入' : '书签导入' }}</h1>
+        <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
+      </div>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">支持导入浏览器导出的 HTML 书签文件。不选分类时，将自动根据书签文件中的文件夹结构创建分类。</p>
     </header>
 

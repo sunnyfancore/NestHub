@@ -525,6 +525,7 @@ export interface AiConfig {
   model: string
   hasApiKey: boolean
   customPrompt?: string
+  inherited?: boolean
 }
 
 export interface SaveAiConfigRequest {
@@ -657,6 +658,56 @@ export interface AiTagPlanResult {
 
 export interface AiTagApplyResult {
   updated: number
+}
+
+export type AiDiscoverRegion = 'cn_only' | 'global' | 'overseas'
+export type AiDiscoverCategoryMode = 'auto_create' | 'existing_only'
+
+export interface AiDiscoverPlanInput {
+  region: AiDiscoverRegion
+  topics: string[]
+  count: number
+  categoryMode: AiDiscoverCategoryMode
+  verifyReachable: boolean
+  customPrompt?: string
+}
+
+export interface AiDiscoverItem {
+  title: string
+  url: string
+  description: string
+  tags: string
+  categoryId?: string
+  categoryName: string
+  categoryIcon?: string
+  newCategoryParentId?: string
+  isNewCategory: boolean
+  reachStatus: 'ok' | 'unreachable' | 'unchecked'
+  reason?: string
+}
+
+export interface AiDiscoverPlanResult {
+  summary: string
+  items: AiDiscoverItem[]
+  filteredBlocked: number
+  skippedExisting: number
+}
+
+export interface AiDiscoverApplyItem {
+  title: string
+  url: string
+  description: string
+  tags: string
+  categoryId?: string
+  newCategoryName?: string
+  newCategoryIcon?: string
+  newCategoryParentId?: string
+}
+
+export interface AiDiscoverApplyResult {
+  created: number
+  categoriesCreated: number
+  skippedDuplicates: number
 }
 
 export type NotificationWebhookType = 'generic' | 'bark' | 'feishu' | 'wecom' | 'telegram'

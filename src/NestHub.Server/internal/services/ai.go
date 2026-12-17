@@ -169,22 +169,57 @@ func fetchWebpageSnippet(ctx context.Context, rawURL string) (string, string) {
 	return truncateRunes(m.Title, 120), truncateRunes(m.Description, 300)
 }
 
-func (s *AdminService) loadAI(ctx context.Context, tenant string) (AIInput, error) {
+type aiFallbackKey struct{}
+
+// WithAIFallbackTenant lets a superadmin operating on another tenant (such as the public navigation space)
+// reuse their own configured AI credentials when the target tenant has no separate AI config.
+func WithAIFallbackTenant(ctx context.Context, tenantID string) context.Context {
+	if strings.TrimSpace(tenantID) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, aiFallbackKey{}, strings.TrimSpace(tenantID))
+}
+
+func aiFallbackTenant(ctx context.Context) string {
+	v, _ := ctx.Value(aiFallbackKey{}).(string)
+	return v
+}
+
+func (s *AdminService) loadAIWithMeta(ctx context.Context, tenant string) (AIInput, bool, error) {
 	var a AIInput
 	e := s.store.Read().QueryRowContext(ctx, `SELECT enabled,COALESCE(base_url,''),COALESCE(api_key,''),COALESCE(model,''),COALESCE(custom_prompt,'') FROM ai_settings WHERE tenant_id=?`, tenant).Scan(&a.Enabled, &a.BaseURL, &a.APIKey, &a.Model, &a.CustomPrompt)
 	if e == sql.ErrNoRows {
 		e = nil
 	}
-	return a, e
+	if e != nil {
+		return a, false, e
+	}
+	if !a.Enabled && a.BaseURL == "" {
+		if fallback := aiFallbackTenant(ctx); fallback != "" && fallback != tenant {
+			var fb AIInput
+			fe := s.store.Read().QueryRowContext(ctx, `SELECT enabled,COALESCE(base_url,''),COALESCE(api_key,''),COALESCE(model,''),COALESCE(custom_prompt,'') FROM ai_settings WHERE tenant_id=?`, fallback).Scan(&fb.Enabled, &fb.BaseURL, &fb.APIKey, &fb.Model, &fb.CustomPrompt)
+			if fe == nil && fb.Enabled && fb.BaseURL != "" && fb.Model != "" {
+				return fb, true, nil
+			}
+		}
+	}
+	return a, false, nil
+}
+
+func (s *AdminService) loadAI(ctx context.Context, tenant string) (AIInput, error) {
+	a, _, err := s.loadAIWithMeta(ctx, tenant)
+	return a, err
 }
 
 // AIConfig 仅返回密钥存在标记，空密钥沿用原值。
 func (s *AdminService) AIConfig(ctx context.Context, tenant string, in *AIInput) (any, error) {
-	a, e := s.loadAI(ctx, tenant)
-	if e != nil {
-		return nil, e
-	}
 	if in != nil {
+		// 写入始终针对当前租户自身记录，避免误把超管个人密钥写入或覆盖公共租户。
+		var own AIInput
+		e := s.store.Read().QueryRowContext(ctx, `SELECT enabled,COALESCE(base_url,''),COALESCE(api_key,''),COALESCE(model,''),COALESCE(custom_prompt,'') FROM ai_settings WHERE tenant_id=?`, tenant).Scan(&own.Enabled, &own.BaseURL, &own.APIKey, &own.Model, &own.CustomPrompt)
+		if e != nil && e != sql.ErrNoRows {
+			return nil, e
+		}
 		in.BaseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 		in.CustomPrompt = strings.TrimSpace(in.CustomPrompt)
 		if (in.BaseURL != "" || in.Enabled) && (!validWebURL(in.BaseURL, 500) || strings.ContainsAny(in.BaseURL, "?#")) || RuneLen(in.Model) > 120 || RuneLen(in.APIKey) > 512 || strings.ContainsAny(in.APIKey, "\r\n") || RuneLen(in.CustomPrompt) > 1000 {
@@ -193,13 +228,24 @@ func (s *AdminService) AIConfig(ctx context.Context, tenant string, in *AIInput)
 		if in.ClearAPIKey {
 			in.APIKey = ""
 		} else if in.APIKey == "" {
-			in.APIKey = a.APIKey
+			in.APIKey = own.APIKey
 		}
-		a = *in
-		_, e = s.store.DB.ExecContext(ctx, `REPLACE INTO ai_settings(tenant_id,enabled,base_url,api_key,model,custom_prompt,updated_at) VALUES(?,?,?,?,?,?,?)`, tenant, a.Enabled, a.BaseURL, a.APIKey, a.Model, a.CustomPrompt, s.store.TimeArg(time.Now()))
-		if e != nil {
+		a := *in
+		if _, e = s.store.DB.ExecContext(ctx, `REPLACE INTO ai_settings(tenant_id,enabled,base_url,api_key,model,custom_prompt,updated_at) VALUES(?,?,?,?,?,?,?)`, tenant, a.Enabled, a.BaseURL, a.APIKey, a.Model, a.CustomPrompt, s.store.TimeArg(time.Now())); e != nil {
 			return nil, e
 		}
+		return map[string]any{
+			"enabled":      a.Enabled,
+			"baseUrl":      a.BaseURL,
+			"model":        a.Model,
+			"hasApiKey":    a.APIKey != "",
+			"customPrompt": a.CustomPrompt,
+			"inherited":    false,
+		}, nil
+	}
+	a, inherited, e := s.loadAIWithMeta(ctx, tenant)
+	if e != nil {
+		return nil, e
 	}
 	return map[string]any{
 		"enabled":      a.Enabled,
@@ -207,6 +253,7 @@ func (s *AdminService) AIConfig(ctx context.Context, tenant string, in *AIInput)
 		"model":        a.Model,
 		"hasApiKey":    a.APIKey != "",
 		"customPrompt": a.CustomPrompt,
+		"inherited":    inherited,
 	}, nil
 }
 

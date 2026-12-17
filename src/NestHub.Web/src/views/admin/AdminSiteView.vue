@@ -779,7 +779,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             <p :class="hintClass">可选接入任意 OpenAI 兼容接口，用于单条书签「AI 整理」与链接管理页「AI 整站整理」；未开启时零外部请求。</p>
           </div>
         </div>
-        <UiBadge :variant="aiConfig.enabled ? 'success' : 'default'" dot>{{ aiConfig.enabled ? '已启用' : '未启用' }}</UiBadge>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UiBadge v-if="aiConfig.inherited" variant="accent">已自动复用超管 AI 配置</UiBadge>
+          <UiBadge :variant="aiConfig.enabled ? 'success' : 'default'" dot>{{ aiConfig.enabled ? '已启用' : '未启用' }}</UiBadge>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6">

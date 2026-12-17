@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AdminLoadNotice from '@/components/admin/AdminLoadNotice.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Check, Eye, Monitor, Moon, Save, Smartphone, Sun, Undo2 } from 'lucide-vue-next'
 import { getAdminThemes } from '@/api/admin'
 import { getSiteSettings, updateSiteSettings } from '@/api/site'
@@ -12,6 +13,10 @@ import { themes as themeDefs, resolveTheme, type NavLayout } from '@/themes'
 import { writeThemeSnapshot } from '@/themes/boot'
 
 type ThemeCard = AdminThemeOption & { nav: NavLayout; scheme: 'both' | 'dark-only' }
+
+const route = useRoute()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+let loadSeq = 0
 
 const ready = ref(false)
 const loadError = ref('')
@@ -38,7 +43,8 @@ const themeOptions = computed(() => themes.value.map(theme => ({ label: theme.ti
 const dirty = computed(() => ready.value && (form.value.themeName !== saved.value.pc || form.value.mobileThemeName !== saved.value.mobile))
 
 function previewTheme(name: string) {
-  window.open(`/?preview=${name}`, '_blank', 'noopener,noreferrer')
+  const view = targetTenantId.value ? 'public' : 'personal'
+  window.open(`/?preview=${encodeURIComponent(name)}&view=${view}`, '_blank', 'noopener,noreferrer')
 }
 
 /** 仅深色主题始终以深色预览，其余主题跟随预览模式切换。 */
@@ -64,36 +70,44 @@ function discardChanges() {
 }
 
 async function load() {
+  const seq = ++loadSeq
+  const tenant = targetTenantId.value
   loading.value = true
   loadError.value = ''
 
   try {
-    const available = await getAdminThemes()
+    const [available, site] = await Promise.all([getAdminThemes(), getSiteSettings(tenant)])
+    if (seq !== loadSeq || tenant !== targetTenantId.value) return
     themes.value = themeDefs
       .map(def => ({ ...available.find(theme => theme.name === def.name)!, name: def.name, title: def.title, nav: def.nav, scheme: def.scheme }))
       .filter(theme => theme.version)
-    form.value = await getSiteSettings()
+    form.value = site
     form.value.themeName = resolveTheme(form.value.themeName)
     form.value.mobileThemeName = resolveTheme(form.value.mobileThemeName)
     rememberSaved()
     ready.value = true
   } catch (error: any) {
-    loadError.value = error?.response?.data?.message || '获取主题信息失败。'
+    if (seq === loadSeq) loadError.value = error?.response?.data?.message || '获取主题信息失败。'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 async function submit() {
   if (!ready.value || loading.value || saving.value) return
+  const tenant = targetTenantId.value
   saving.value = true
 
   try {
-    form.value = await updateSiteSettings({ ...form.value })
+    const updated = await updateSiteSettings({ ...form.value }, tenant)
+    if (tenant !== targetTenantId.value) return
+    form.value = updated
     localStorage.removeItem(CACHE_KEY)
-    writeThemeSnapshot(form.value.themeName, form.value.mobileThemeName)
+    if (!tenant) {
+      writeThemeSnapshot(form.value.themeName, form.value.mobileThemeName)
+    }
     rememberSaved()
-    toast.success('主题设置已保存。')
+    toast.success(tenant ? '公共空间主题设置已保存。' : '主题设置已保存。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '主题设置保存失败。')
   } finally {
@@ -101,7 +115,11 @@ async function submit() {
   }
 }
 
-onMounted(load)
+watch(targetTenantId, () => {
+  ready.value = false
+  saving.value = false
+  void load()
+}, { immediate: true })
 
 const segmentClass = (active: boolean) => cn(
   'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 sm:h-7 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]',
@@ -112,8 +130,19 @@ const segmentClass = (active: boolean) => cn(
 </script>
 
 <template>
-  <div class="relative grid gap-5">
-    <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
+    <div class="relative grid gap-5">
+      <header class="flex flex-wrap items-end justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl font-semibold tracking-tight text-[var(--ui-text)] sm:text-2xl">{{ targetTenantId ? '公共主题外观' : '主题外观' }}</h1>
+            <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
+          </div>
+          <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">
+            {{ targetTenantId ? '为公共导航视图单独指定 PC 与手机前台主题，不影响你的个人空间主题。' : '分别为 PC 与手机端挑选前台导航主题。' }}
+          </p>
+        </div>
+      </header>
+      <AdminLoadNotice :message="loadError" :loading="loading" @retry="load" />
 
     <div v-if="loading && !ready" class="flex min-h-60 items-center justify-center rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)]">
       <UiSpinner label="正在加载主题…" />

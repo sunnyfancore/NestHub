@@ -538,11 +538,11 @@ onMounted(async () => {
       </div>
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <UiButton variant="primary" class="col-span-2 h-10 sm:h-9" :disabled="!categoriesReady || saving" @click="openCreate"><Plus class="size-4" />添加链接</UiButton>
-        <UiButton variant="outline" class="h-10 sm:h-9" :disabled="!categoriesReady || !allLinks.length" @click="openAiOrganize('missing')"><Wand2 class="size-4 text-[var(--ui-accent)]" />AI 智能整理</UiButton>
+        <UiButton variant="outline" class="h-10 sm:h-9" :disabled="!categoriesReady" @click="openAiOrganize(allLinks.length ? 'missing' : 'all')"><Wand2 class="size-4 text-[var(--ui-accent)]" />AI 智能整理</UiButton>
         <UiButton variant="outline" class="h-10 sm:h-9" :loading="checking" :disabled="loading" @click="runHealthCheck()"><Activity v-if="!checking" class="size-4" />{{ checking ? '巡检中…' : '立即巡检' }}</UiButton>
         <UiButton variant="outline" class="h-10 sm:h-9" @click="openDuplicates"><Layers class="size-4" />重复检测</UiButton>
         <UiButton variant="outline" class="h-10 sm:h-9" @click="openBrokenIcons"><ImageOff class="size-4" />破图治理</UiButton>
-        <UiButton variant="outline" class="h-10 sm:h-9" @click="$router.push('/admin/import')"><Import class="size-4" />书签导入</UiButton>
+        <UiButton variant="outline" class="h-10 sm:h-9" @click="$router.push(targetTenantId ? '/admin/public-import' : '/admin/import')"><Import class="size-4" />书签导入</UiButton>
         <UiButton variant="ghost" class="h-10 sm:h-9" :loading="loading" @click="loadLinks"><RefreshCw v-if="!loading" class="size-4" />刷新</UiButton>
       </div>
     </header>
@@ -692,7 +692,7 @@ onMounted(async () => {
       :links="allLinks"
       :categories="categories"
       :selected-ids="[...selectedIds]"
-      initial-mode="links"
+      :initial-mode="allLinks.length ? 'links' : 'discover'"
       :initial-scope="aiOrganizeScope"
       :target-tenant-id="targetTenantId"
       @applied="handleAiOrganizeApplied"

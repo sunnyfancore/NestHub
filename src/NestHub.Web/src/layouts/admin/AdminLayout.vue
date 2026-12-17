@@ -209,6 +209,9 @@ const PERSONAL_TO_PUBLIC: Record<string, string> = {
   '/admin/categories': '/admin/public-categories',
   '/admin/links': '/admin/public-links',
   '/admin/site': '/admin/public-site',
+  '/admin/themes': '/admin/public-themes',
+  '/admin/transition': '/admin/public-transition',
+  '/admin/import': '/admin/public-import',
   '/admin/submissions': '/admin/public-submissions',
   '/admin/trash': '/admin/public-trash',
 }
@@ -233,14 +236,14 @@ const allSections: NavSection[] = [
     title: '站点与外观',
     children: [
       { label: '站点设置', to: '/admin/site', publicTo: '/admin/public-site', icon: SlidersHorizontal },
-      { label: '主题外观', to: '/admin/themes', icon: Palette },
-      { label: '过滤页面', to: '/admin/transition', icon: Filter },
+      { label: '主题外观', to: '/admin/themes', publicTo: '/admin/public-themes', icon: Palette },
+      { label: '过滤页面', to: '/admin/transition', publicTo: '/admin/public-transition', icon: Filter },
     ],
   },
   {
     title: '数据与安全',
     children: [
-      { label: '书签导入', to: '/admin/import', icon: Upload },
+      { label: '书签导入', to: '/admin/import', publicTo: '/admin/public-import', icon: Upload },
       { label: '数据备份', to: '/admin/backup', icon: HardDriveDownload },
       { label: '扩展 API', to: '/admin/api', icon: KeyRound },
       { label: '安全设置', to: '/admin/security', icon: ShieldCheck },
@@ -352,7 +355,7 @@ const avatarInitial = computed(() => {
 })
 
 function goPortal() {
-  router.push('/')
+  router.push(isPublicSpace.value ? { path: '/', query: { view: 'public' } } : '/')
 }
 
 function logout() {

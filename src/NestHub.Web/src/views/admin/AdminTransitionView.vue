@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Code, Save, Timer } from 'lucide-vue-next'
 import { getTransitionSetting, updateTransitionSetting, type TransitionSetting } from '@/api/transition'
-import { UiAlert, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
+import { UiAlert, UiBadge, UiButton, UiInput, UiSpinner, UiSwitch, UiTextarea } from '@/components/ui'
 import { toast } from '@/composables/useFeedback'
+
+const route = useRoute()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+let loadSeq = 0
 
 const loading = ref(true)
 const ready = ref(false)
@@ -31,16 +36,20 @@ function validSeconds(value: number) {
 }
 
 async function load() {
+  const seq = ++loadSeq
+  const tenant = targetTenantId.value
   loading.value = true
   ready.value = false
 
   try {
-    form.value = await getTransitionSetting()
+    const res = await getTransitionSetting(tenant)
+    if (seq !== loadSeq || tenant !== targetTenantId.value) return
+    form.value = res
     ready.value = true
   } catch (error: any) {
-    toast.error(error?.response?.data?.message || '获取过滤页设置失败。')
+    if (seq === loadSeq) toast.error(error?.response?.data?.message || '获取过滤页设置失败。')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -50,11 +59,14 @@ async function submit() {
     toast.warning('停留时间需为 0 - 86400 之间的整数秒。')
     return
   }
+  const tenant = targetTenantId.value
   saving.value = true
 
   try {
-    form.value = await updateTransitionSetting(form.value)
-    toast.success('过滤页设置已保存。')
+    const updated = await updateTransitionSetting(form.value, tenant)
+    if (tenant !== targetTenantId.value) return
+    form.value = updated
+    toast.success(tenant ? '公共空间过滤页设置已保存。' : '过滤页设置已保存。')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || '过滤页设置保存失败。')
   } finally {
@@ -62,7 +74,9 @@ async function submit() {
   }
 }
 
-onMounted(load)
+watch(targetTenantId, () => {
+  void load()
+}, { immediate: true })
 
 const cardClass = 'relative rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)] shadow-[0_1px_2px_rgba(17,32,30,0.04)]'
 const labelClass = 'text-[13px] font-medium text-[var(--ui-text)]'
@@ -72,7 +86,10 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
 <template>
   <div class="mx-auto grid w-full min-w-0 max-w-4xl grid-cols-1 gap-4 sm:gap-5">
     <header>
-      <h1 class="text-xl font-semibold tracking-[-0.01em] text-[var(--ui-text)]">过滤页面</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-semibold tracking-tight text-[var(--ui-text)] sm:text-2xl">{{ targetTenantId ? '公共过滤页面' : '过滤页面' }}</h1>
+        <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
+      </div>
       <p class="mt-1 text-[13px] text-[var(--ui-text-subtle)]">访客打开外部链接前的中转停留页。</p>
     </header>
 

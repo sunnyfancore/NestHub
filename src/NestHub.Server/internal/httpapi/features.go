@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"github.com/go-chi/chi/v5"
 	"nesthub/internal/models"
 	"nesthub/internal/services"
@@ -104,38 +105,65 @@ func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) htt
 		}
 		r.Post("/api/admin/submissions/{id}/reject", review)
 		r.Delete("/api/admin/submissions/{id}", review)
+		aiCtx := func(r *http.Request) (context.Context, string) {
+			caller := GetTenantContext(r.Context())
+			target := resolveTargetTenant(r)
+			ctx := r.Context()
+			if caller != nil && target != nil && caller.IsSuperAdmin && caller.TenantID != target.TenantID {
+				ctx = services.WithAIFallbackTenant(ctx, caller.TenantID)
+			}
+			return ctx, target.TenantID
+		}
 		r.Get("/api/admin/ai/config", func(w http.ResponseWriter, r *http.Request) {
-			v, e := s.adminSvc.AIConfig(r.Context(), resolveTargetTenant(r).TenantID, nil)
+			ctx, tid := aiCtx(r)
+			v, e := s.adminSvc.AIConfig(ctx, tid, nil)
 			respond(w, v, e)
 		})
 		r.Put("/api/admin/ai/config", withInput(func(r *http.Request, in services.AIInput) (any, error) {
-			return s.adminSvc.AIConfig(r.Context(), resolveTargetTenant(r).TenantID, &in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.AIConfig(ctx, tid, &in)
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/test", func(w http.ResponseWriter, r *http.Request) {
-			v, e := s.adminSvc.Chat(r.Context(), resolveTargetTenant(r).TenantID, nil)
+			ctx, tid := aiCtx(r)
+			v, e := s.adminSvc.Chat(ctx, tid, nil)
 			respond(w, v, e)
 		})
 		r.With(limit.Middleware).Post("/api/admin/ai/suggest", withInput(func(r *http.Request, in services.LinkInput) (any, error) {
-			return s.adminSvc.Chat(r.Context(), resolveTargetTenant(r).TenantID, &in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.Chat(ctx, tid, &in)
 		}))
 		organizeLimit := NewFixedWindowLimiter(40, time.Minute)
 		r.With(organizeLimit.Middleware).Post("/api/admin/ai/organize/preview", withInput(func(r *http.Request, in services.AIOrganizePreviewInput) (any, error) {
-			return s.adminSvc.OrganizePreview(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.OrganizePreview(ctx, tid, in)
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/organize/apply", withInput(func(r *http.Request, in services.AIOrganizeApplyInput) (any, error) {
-			return s.adminSvc.OrganizeApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.OrganizeApply(ctx, tid, in)
 		}))
 		r.With(organizeLimit.Middleware).Post("/api/admin/ai/categories/plan", withInput(func(r *http.Request, in services.AICategoryPlanOptions) (any, error) {
-			return s.adminSvc.CategoriesPlan(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.CategoriesPlan(ctx, tid, in)
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/categories/apply", withInput(func(r *http.Request, in services.AICategoryApplyInput) (any, error) {
-			return s.adminSvc.CategoriesApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.CategoriesApply(ctx, tid, in)
 		}))
 		r.With(organizeLimit.Middleware).Post("/api/admin/ai/tags/plan", withInput(func(r *http.Request, in services.AITagPlanInput) (any, error) {
-			return s.adminSvc.TagsPlan(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.TagsPlan(ctx, tid, in)
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/tags/apply", withInput(func(r *http.Request, in services.AITagApplyInput) (any, error) {
-			return s.adminSvc.TagsApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.TagsApply(ctx, tid, in)
+		}))
+		r.With(organizeLimit.Middleware).Post("/api/admin/ai/discover/plan", withInput(func(r *http.Request, in services.AIDiscoverPlanInput) (any, error) {
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.DiscoverPlan(ctx, tid, in)
+		}))
+		r.With(limit.Middleware).Post("/api/admin/ai/discover/apply", withInput(func(r *http.Request, in services.AIDiscoverApplyInput) (any, error) {
+			ctx, tid := aiCtx(r)
+			return s.adminSvc.DiscoverApply(ctx, tid, in)
 		}))
 		r.With(RequireSuperAdmin).Get("/api/admin/notifications/config", func(w http.ResponseWriter, r *http.Request) {
 			v, e := s.adminSvc.Notifications(r.Context(), nil)

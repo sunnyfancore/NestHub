@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import {
   ArrowRight,
   Check,
+  Compass,
+  ExternalLink,
   FolderPlus,
   FolderTree,
   Link2,
@@ -16,10 +18,12 @@ import {
 } from 'lucide-vue-next'
 import {
   applyAiCategories,
+  applyAiDiscover,
   applyAiOrganize,
   applyAiTags,
   getAiConfig,
   planAiCategories,
+  planAiDiscover,
   planAiTags,
   previewAiOrganize,
 } from '@/api/admin'
@@ -33,6 +37,10 @@ import type {
   AiCategoryAction,
   AiCategoryActionType,
   AiCategoryPlanOptions,
+  AiDiscoverApplyItem,
+  AiDiscoverCategoryMode,
+  AiDiscoverItem,
+  AiDiscoverRegion,
   AiExtraCategory,
   AiOrganizeChangeInput,
   AiOrganizeOptions,
@@ -40,7 +48,7 @@ import type {
   AiTagMergeGroup,
 } from '@/types/models'
 
-type CenterTab = 'categories' | 'links' | 'tags'
+type CenterTab = 'discover' | 'categories' | 'links' | 'tags'
 type ScopeMode = 'missing' | 'all' | 'selected'
 type LinkFilter = 'changed' | 'recat' | 'newcat' | 'title' | 'meta' | 'all'
 
@@ -66,6 +74,7 @@ const activeTab = ref<CenterTab>('links')
 // ── Shared AI status ──
 const aiChecked = ref(false)
 const aiEnabled = ref(false)
+const aiInherited = ref(false)
 const aiModel = ref('')
 const aiLoadError = ref('')
 const savedCustomPrompt = ref('')
@@ -573,9 +582,160 @@ async function confirmApplyTags() {
   }
 }
 
+// ── Tab 0: AI Discover Popular Sites (发现热门站点，适合公共导航一键建站) ──
+const DISCOVER_REGIONS: Array<{ value: AiDiscoverRegion; title: string; desc: string }> = [
+  { value: 'cn_only', title: '纯国内直连', desc: '仅精选中国大陆可顺畅直连的主流站点，自动过滤墙外域名' },
+  { value: 'global', title: '全球中英精选', desc: '兼顾国内外热门优质工具、开发文档与 AI 平台' },
+  { value: 'overseas', title: '海外精选', desc: '聚焦国际主流开发、设计与 AI 前沿工具站' },
+]
+const DISCOVER_TOPICS = [
+  '日常效率与办公',
+  'AI 大模型与智能体',
+  '编程开发与云服务',
+  '设计与创意素材',
+  '实用在线工具',
+  '学习文档与知识库',
+  '影音娱乐与资讯',
+  '自建运维 / Homelab',
+]
+const discoverStage = ref<'config' | 'running' | 'review'>('config')
+const discoverRegion = ref<AiDiscoverRegion>('cn_only')
+const discoverTopics = ref<string[]>(['日常效率与办公', 'AI 大模型与智能体', '编程开发与云服务', '实用在线工具'])
+const discoverCount = ref('20')
+const discoverCountOptions = [
+  { value: '15', label: '约 15 个站点（快速）' },
+  { value: '20', label: '约 20 个站点（推荐）' },
+  { value: '30', label: '约 30 个站点（丰富）' },
+  { value: '45', label: '约 45 个站点（完整导航）' },
+]
+const discoverCategoryMode = ref<AiDiscoverCategoryMode>('auto_create')
+const discoverVerifyReachable = ref(true)
+const discoverSummary = ref('')
+const discoverItems = ref<Array<AiDiscoverItem & { _key: string }>>([])
+const discoverCheckedKeys = ref(new Set<string>())
+const discoverFilteredBlocked = ref(0)
+const discoverSkippedExisting = ref(0)
+const discoverApplying = ref(false)
+const discoverError = ref('')
+const discoverEditingKey = ref('')
+
+const discoverNewCategories = computed(() => {
+  const names = new Set<string>()
+  for (const item of discoverItems.value) {
+    if (discoverCheckedKeys.value.has(item._key) && item.isNewCategory && item.categoryName) {
+      const parentName = item.newCategoryParentId ? categoryPathMap.value.get(item.newCategoryParentId) : ''
+      names.add(parentName ? `${parentName} / ${item.categoryName}` : item.categoryName)
+    }
+  }
+  return [...names]
+})
+
+function toggleDiscoverTopic(topic: string) {
+  if (discoverTopics.value.includes(topic)) {
+    discoverTopics.value = discoverTopics.value.filter(t => t !== topic)
+  } else {
+    discoverTopics.value = [...discoverTopics.value, topic]
+  }
+}
+
+function toggleDiscoverKey(key: string, checked: boolean) {
+  const next = new Set(discoverCheckedKeys.value)
+  if (checked) next.add(key)
+  else next.delete(key)
+  discoverCheckedKeys.value = next
+}
+
+async function runDiscoverPlan() {
+  if (discoverStage.value === 'running' || discoverApplying.value) return
+  if (!aiEnabled.value) {
+    toast.warning('请先在「站点设置 → AI 助手」启用并配置 AI 接口。')
+    return
+  }
+  if (!discoverTopics.value.length) {
+    toast.warning('请至少选择一个主题方向。')
+    return
+  }
+  const seq = ++runSeq
+  const tenant = props.targetTenantId
+  discoverStage.value = 'running'
+  discoverError.value = ''
+  discoverSummary.value = ''
+  discoverItems.value = []
+  discoverCheckedKeys.value = new Set()
+  discoverFilteredBlocked.value = 0
+  discoverSkippedExisting.value = 0
+  discoverEditingKey.value = ''
+  void ensureFontAwesome().catch(() => {})
+
+  try {
+    const res = await planAiDiscover(
+      {
+        region: discoverRegion.value,
+        topics: discoverTopics.value,
+        count: Number(discoverCount.value) || 20,
+        categoryMode: visibleCategories.value.length ? discoverCategoryMode.value : 'auto_create',
+        verifyReachable: discoverVerifyReachable.value,
+        customPrompt: extraPrompt.value.trim() || undefined,
+      },
+      tenant,
+    )
+    if (seq !== runSeq || !props.open || tenant !== props.targetTenantId) return
+    discoverSummary.value = res.summary || ''
+    discoverFilteredBlocked.value = res.filteredBlocked || 0
+    discoverSkippedExisting.value = res.skippedExisting || 0
+    const keyed = (res.items || []).map((item, idx) => ({ ...item, _key: `${item.url}-${idx}` }))
+    discoverItems.value = keyed
+    // 若开启了验活，默认仅勾选可达/未检项，跳过不可达项（用户仍可手动勾选）。
+    discoverCheckedKeys.value = new Set(keyed.filter(i => i.reachStatus !== 'unreachable').map(i => i._key))
+    discoverStage.value = 'review'
+  } catch (error: any) {
+    if (seq !== runSeq || !props.open) return
+    discoverError.value = error?.response?.data?.message || error?.message || '收集热门站点失败，请重试。'
+    discoverStage.value = 'config'
+  }
+}
+
+async function confirmApplyDiscover() {
+  if (discoverApplying.value) return
+  const chosen = discoverItems.value.filter(i => discoverCheckedKeys.value.has(i._key))
+  if (!chosen.length) {
+    toast.warning('请先勾选至少一个要收录的站点。')
+    return
+  }
+  const seq = ++runSeq
+  const tenant = props.targetTenantId
+  discoverApplying.value = true
+  try {
+    const payload: AiDiscoverApplyItem[] = chosen.map(item => ({
+      title: item.title.trim(),
+      url: item.url.trim(),
+      description: item.description.trim(),
+      tags: item.tags.trim(),
+      categoryId: item.isNewCategory ? undefined : item.categoryId || undefined,
+      newCategoryName: item.isNewCategory ? item.categoryName.trim() : undefined,
+      newCategoryIcon: item.isNewCategory ? item.categoryIcon : undefined,
+      newCategoryParentId: item.isNewCategory ? item.newCategoryParentId : undefined,
+    }))
+    const res = await applyAiDiscover(payload, tenant)
+    if (seq !== runSeq || tenant !== props.targetTenantId) return
+    const parts = [`已收录 ${res.created} 个站点`]
+    if (res.categoriesCreated > 0) parts.push(`新建 ${res.categoriesCreated} 个分类`)
+    if (res.skippedDuplicates > 0) parts.push(`跳过重复 ${res.skippedDuplicates} 个`)
+    toast.success(`热门站点收录完成：${parts.join('，')}。`)
+    emit('applied')
+    emit('update:open', false)
+  } catch (error: any) {
+    if (seq === runSeq) toast.error(error?.response?.data?.message || '收录热门站点失败。')
+  } finally {
+    if (seq === runSeq) discoverApplying.value = false
+  }
+}
+
 // ── Dialog lifecycle ──
 const anyBusy = computed(
   () =>
+    discoverStage.value === 'running' ||
+    discoverApplying.value ||
     catStage.value === 'running' ||
     catApplying.value ||
     analyzingLinks.value ||
@@ -593,11 +753,13 @@ async function checkAiConfig() {
     const cfg = await getAiConfig(tenant)
     if (seq !== runSeq || !props.open || tenant !== props.targetTenantId) return
     aiEnabled.value = Boolean(cfg.enabled && cfg.baseUrl && cfg.model)
+    aiInherited.value = Boolean(cfg.inherited)
     aiModel.value = cfg.model || ''
     savedCustomPrompt.value = cfg.customPrompt || ''
   } catch (error: any) {
     if (seq !== runSeq || !props.open) return
     aiEnabled.value = false
+    aiInherited.value = false
     aiLoadError.value = error?.response?.data?.message || '读取 AI 配置失败。'
   } finally {
     if (seq === runSeq) aiChecked.value = true
@@ -606,8 +768,19 @@ async function checkAiConfig() {
 
 function resetAll() {
   ++runSeq
-  activeTab.value = props.initialMode || (allPropsLinks.value.length ? 'links' : 'categories')
+  activeTab.value = props.initialMode || (allPropsLinks.value.length ? 'links' : 'discover')
   extraPrompt.value = ''
+
+  discoverStage.value = 'config'
+  discoverSummary.value = ''
+  discoverItems.value = []
+  discoverCheckedKeys.value = new Set()
+  discoverFilteredBlocked.value = 0
+  discoverSkippedExisting.value = 0
+  discoverApplying.value = false
+  discoverError.value = ''
+  discoverEditingKey.value = ''
+
   catStage.value = 'config'
   catSummary.value = ''
   catActions.value = []
@@ -690,8 +863,24 @@ function goToAiSettings() {
       <div
         role="tablist"
         aria-label="AI 整理模式"
-        class="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-1"
+        class="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] p-1 sm:grid-cols-4"
       >
+        <button
+          type="button"
+          role="tab"
+          :disabled="anyBusy"
+          :aria-selected="activeTab === 'discover'"
+          :class="cn(
+            'flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-[13px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-55',
+            activeTab === 'discover'
+              ? 'bg-[var(--ui-surface)] font-semibold text-[var(--ui-accent)] shadow-2xs'
+              : 'text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]',
+          )"
+          @click="activeTab = 'discover'"
+        >
+          <Compass class="size-4" aria-hidden="true" />
+          <span>发现热门站点</span>
+        </button>
         <button
           type="button"
           role="tab"
@@ -713,7 +902,7 @@ function goToAiSettings() {
           role="tab"
           :disabled="anyBusy || !allPropsLinks.length"
           :aria-selected="activeTab === 'links'"
-          :title="!allPropsLinks.length ? '请在「链接管理」页面使用书签深度整理' : undefined"
+          :title="!allPropsLinks.length ? '请在「链接管理」页面且已有书签时使用书签深度整理' : undefined"
           :class="cn(
             'flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] text-[13px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50',
             activeTab === 'links'
@@ -748,19 +937,207 @@ function goToAiSettings() {
         <span class="inline-flex items-center gap-1.5">
           <ShieldCheck class="size-4 shrink-0 text-[var(--ui-success)]" aria-hidden="true" />
           <span>
+            <template v-if="targetTenantId">当前目标：<strong class="text-[var(--ui-accent)]">公共导航空间</strong> · </template>
             隐私保护：已排除 <strong class="text-[var(--ui-text)]">{{ localPrivateCategoryCount }}</strong> 个私密分类
             <template v-if="allPropsLinks.length">（<strong class="text-[var(--ui-text)]">{{ localPrivateLinkCount }}</strong> 条私密书签）</template>
             ，绝不外发。
           </span>
         </span>
         <div class="flex flex-wrap items-center gap-1.5">
+          <UiBadge v-if="aiInherited" variant="success">复用超管 AI</UiBadge>
           <UiBadge v-if="savedCustomPrompt" variant="default" title="已在站点设置中配置默认整理偏好">已加载默认偏好</UiBadge>
           <UiBadge v-if="aiEnabled && aiModel" variant="accent">{{ aiModel }}</UiBadge>
         </div>
       </div>
 
+      <!-- ════════════════════ TAB 0: 发现热门站点 ════════════════════ -->
+      <template v-if="activeTab === 'discover'">
+        <UiAlert v-if="discoverError" variant="danger" :title="discoverError" />
+
+        <template v-if="discoverStage === 'config'">
+          <fieldset class="space-y-2">
+            <legend class="text-[13px] font-semibold text-[var(--ui-text)]">1. 选择网络与地区范围</legend>
+            <div class="grid gap-2.5 sm:grid-cols-3">
+              <label
+                v-for="reg in DISCOVER_REGIONS"
+                :key="reg.value"
+                class="flex cursor-pointer flex-col gap-1 rounded-xl border p-3 transition-colors"
+                :class="discoverRegion === reg.value ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)]' : 'border-[var(--ui-border)] hover:bg-[var(--ui-subtle)]'"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[13px] font-semibold text-[var(--ui-text)]">{{ reg.title }}</span>
+                  <input v-model="discoverRegion" type="radio" :value="reg.value" class="accent-[var(--ui-accent)]" />
+                </div>
+                <span class="text-xs leading-relaxed text-[var(--ui-text-muted)]">{{ reg.desc }}</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="space-y-2">
+            <div class="flex items-center justify-between">
+              <legend class="text-[13px] font-semibold text-[var(--ui-text)]">2. 选择收录主题方向</legend>
+              <span class="text-xs text-[var(--ui-text-subtle)]">已选 {{ discoverTopics.length }} 项</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="topic in DISCOVER_TOPICS"
+                :key="topic"
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors"
+                :class="discoverTopics.includes(topic) ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]' : 'border-[var(--ui-border)] bg-[var(--ui-surface)] text-[var(--ui-text-muted)] hover:text-[var(--ui-text)]'"
+                @click="toggleDiscoverTopic(topic)"
+              >
+                <Check v-if="discoverTopics.includes(topic)" class="size-3.5" aria-hidden="true" />
+                <span>{{ topic }}</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="grid gap-1.5">
+              <label class="text-[13px] font-medium text-[var(--ui-text)]">期望收集数量</label>
+              <UiSelect v-model="discoverCount" :options="discoverCountOptions" />
+            </div>
+            <div class="grid gap-1.5">
+              <label class="text-[13px] font-medium text-[var(--ui-text)]">分类归属方式</label>
+              <UiSelect
+                v-model="discoverCategoryMode"
+                :options="[
+                  { value: 'auto_create', label: '自动规划分类并收录（复用已有 + 自动新建）' },
+                  { value: 'existing_only', label: '仅收录到现有分类下' },
+                ]"
+                :disabled="!visibleCategories.length"
+              />
+            </div>
+          </div>
+
+          <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--ui-border)] p-3 hover:bg-[var(--ui-subtle)]">
+            <UiCheckbox v-model="discoverVerifyReachable" />
+            <span class="min-w-0">
+              <span class="block text-[13px] font-medium text-[var(--ui-text)]">生成后自动检测站点可访问性</span>
+              <span class="block text-xs text-[var(--ui-text-muted)]">由服务端并发探测推荐官网连通状态，自动取消勾选不可达或幻觉域名</span>
+            </span>
+          </label>
+
+          <div class="grid gap-1.5">
+            <label class="text-[13px] font-medium text-[var(--ui-text)]">补充筛选要求（可选）</label>
+            <UiInput
+              v-model="extraPrompt"
+              :maxlength="300"
+              placeholder="例如：面向大众访客的免费无广告效率站、不要套壳导航站、优先官方大厂产品。"
+            />
+          </div>
+        </template>
+
+        <div v-else-if="discoverStage === 'running'" class="flex flex-col items-center justify-center gap-3 py-10 text-center">
+          <UiSpinner />
+          <p class="text-sm font-medium text-[var(--ui-text)]">
+            AI 正在收集{{ discoverRegion === 'cn_only' ? '纯国内直连' : discoverRegion === 'overseas' ? '海外精选' : '全球热门' }}优质站点并规划分类…
+          </p>
+          <p class="text-xs text-[var(--ui-text-muted)]">
+            {{ discoverVerifyReachable ? '同时会去重站内已有域名并逐一检测官网连通性，请稍候。' : '正在自动去重站内已有域名并分配分类与标签。' }}
+          </p>
+        </div>
+
+        <template v-else>
+          <div v-if="discoverSummary" class="flex items-start gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--ui-accent)_30%,var(--ui-border))] bg-[var(--ui-accent-soft)] px-3.5 py-2.5 text-xs text-[var(--ui-text)]">
+            <Sparkles class="mt-0.5 size-4 shrink-0 text-[var(--ui-accent)]" aria-hidden="true" />
+            <span><strong>AI 策展摘要：</strong>{{ discoverSummary }}</span>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2 text-[var(--ui-text-muted)]">
+              <span>精选 <strong class="text-[var(--ui-text)]">{{ discoverItems.length }}</strong> 个新站</span>
+              <span v-if="discoverFilteredBlocked > 0">· 已拦截 <strong class="text-[var(--ui-warning)]">{{ discoverFilteredBlocked }}</strong> 个境外受限站</span>
+              <span v-if="discoverSkippedExisting > 0">· 已去重 <strong>{{ discoverSkippedExisting }}</strong> 个已有站</span>
+              <span>· 已勾选 <strong class="text-[var(--ui-accent)]">{{ discoverCheckedKeys.size }}</strong> 个</span>
+            </div>
+            <div v-if="discoverItems.length" class="flex items-center gap-2">
+              <button type="button" class="cursor-pointer text-[var(--ui-accent)] hover:underline" @click="discoverCheckedKeys = new Set(discoverItems.map(i => i._key))">全选</button>
+              <button type="button" class="cursor-pointer text-[var(--ui-text-muted)] hover:underline" @click="discoverCheckedKeys = new Set()">清空</button>
+            </div>
+          </div>
+
+          <div
+            v-if="discoverNewCategories.length"
+            class="flex flex-wrap items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--ui-accent)_30%,var(--ui-border))] bg-[var(--ui-accent-soft)] px-3 py-2 text-xs text-[var(--ui-accent)]"
+          >
+            <FolderPlus class="size-4 shrink-0" aria-hidden="true" />
+            <span class="font-medium">收录时将自动新建分类：</span>
+            <UiBadge v-for="name in discoverNewCategories" :key="name" variant="accent">{{ name }}</UiBadge>
+          </div>
+
+          <div v-if="!discoverItems.length" class="rounded-xl border border-[var(--ui-border)] py-6">
+            <UiEmpty title="未生成可收录的新站点" description="推荐站点可能均已在站内存在或被地区规则过滤，可调整主题方向后重试。" />
+          </div>
+
+          <div v-else class="max-h-[410px] divide-y divide-[var(--ui-border)] overflow-y-auto rounded-xl border border-[var(--ui-border)]">
+            <div v-for="item in discoverItems" :key="item._key" class="flex items-start gap-3 p-3 text-xs hover:bg-[var(--ui-subtle)]/60">
+              <div class="pt-0.5">
+                <UiCheckbox :model-value="discoverCheckedKeys.has(item._key)" @update:model-value="toggleDiscoverKey(item._key, $event)" />
+              </div>
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="font-semibold text-[var(--ui-text)]">{{ item.title }}</span>
+                    <UiBadge :variant="item.isNewCategory ? 'accent' : 'default'">
+                      <i v-if="item.isNewCategory && item.categoryIcon" :class="[normalizeFaClass(item.categoryIcon), 'mr-1']" aria-hidden="true" />
+                      {{ item.isNewCategory ? `新建：${item.categoryName}` : item.categoryName }}
+                    </UiBadge>
+                    <UiBadge v-if="item.reachStatus === 'ok'" variant="success" dot>可达</UiBadge>
+                    <UiBadge v-else-if="item.reachStatus === 'unreachable'" variant="danger" dot>检测不可达</UiBadge>
+                  </div>
+                  <button
+                    type="button"
+                    class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--ui-accent)] hover:bg-[var(--ui-accent-soft)]"
+                    @click="discoverEditingKey = discoverEditingKey === item._key ? '' : item._key"
+                  >
+                    <Pencil class="size-3" aria-hidden="true" />{{ discoverEditingKey === item._key ? '完成' : '微调' }}
+                  </button>
+                </div>
+
+                <div v-if="discoverEditingKey === item._key" class="grid gap-2 rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] p-2.5 sm:grid-cols-2">
+                  <div class="grid gap-1">
+                    <span class="text-[11px] text-[var(--ui-text-subtle)]">标题</span>
+                    <UiInput v-model="item.title" size="sm" />
+                  </div>
+                  <div class="grid gap-1">
+                    <span class="text-[11px] text-[var(--ui-text-subtle)]">网址</span>
+                    <UiInput v-model="item.url" size="sm" />
+                  </div>
+                  <div class="grid gap-1">
+                    <span class="text-[11px] text-[var(--ui-text-subtle)]">标签</span>
+                    <UiInput v-model="item.tags" size="sm" />
+                  </div>
+                  <div class="grid gap-1">
+                    <span class="text-[11px] text-[var(--ui-text-subtle)]">简介</span>
+                    <UiInput v-model="item.description" size="sm" />
+                  </div>
+                </div>
+
+                <template v-else>
+                  <a
+                    :href="item.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 break-all font-mono text-[11px] text-[var(--ui-accent-ink)] hover:underline"
+                  >
+                    <span>{{ item.url }}</span>
+                    <ExternalLink class="size-3 shrink-0" aria-hidden="true" />
+                  </a>
+                  <p v-if="item.description" class="text-[var(--ui-text-muted)]">{{ item.description }}</p>
+                  <div v-if="item.tags" class="flex flex-wrap items-center gap-1">
+                    <UiBadge v-for="t in item.tags.split(',').filter(Boolean)" :key="t" variant="outline">#{{ t }}</UiBadge>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
+
       <!-- ════════════════════ TAB 1: 自动整理分类 ════════════════════ -->
-      <template v-if="activeTab === 'categories'">
+      <template v-else-if="activeTab === 'categories'">
         <UiAlert v-if="catError" variant="danger" :title="catError" />
 
         <template v-if="catStage === 'config'">
@@ -1210,8 +1587,24 @@ function goToAiSettings() {
     </div>
 
     <template #footer>
+      <!-- Tab 0 footer -->
+      <template v-if="activeTab === 'discover'">
+        <template v-if="discoverStage === 'config'">
+          <UiButton variant="outline" @click="emit('update:open', false)">取消</UiButton>
+          <UiButton variant="primary" :disabled="!aiEnabled || !discoverTopics.length" @click="runDiscoverPlan">
+            <Compass class="size-4" aria-hidden="true" />开始收集热门站点
+          </UiButton>
+        </template>
+        <template v-else-if="discoverStage === 'review'">
+          <UiButton variant="outline" :disabled="discoverApplying" @click="discoverStage = 'config'">重新筛选</UiButton>
+          <UiButton variant="primary" :loading="discoverApplying" :disabled="!discoverCheckedKeys.size" @click="confirmApplyDiscover">
+            <Check v-if="!discoverApplying" class="size-4" aria-hidden="true" />一键收录已勾选（{{ discoverCheckedKeys.size }}）
+          </UiButton>
+        </template>
+      </template>
+
       <!-- Tab 1 footer -->
-      <template v-if="activeTab === 'categories'">
+      <template v-else-if="activeTab === 'categories'">
         <template v-if="catStage === 'config'">
           <UiButton variant="outline" @click="emit('update:open', false)">取消</UiButton>
           <UiButton variant="primary" :disabled="!aiEnabled || !hasAnyCatOption || !visibleCategories.length" @click="runCategoryPlan">
