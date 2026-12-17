@@ -231,11 +231,38 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           tag="app-$GITHUB_SHA"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" publish/application/assets/* --clobber
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "Application ${GITHUB_SHA:0:8}" --notes "应用更新包（Go 静态二进制，Linux x64 / ARM64）。基础运行环境变更请更新 Docker 镜像。"
-            gh release upload "$tag" publish/application/assets/*
-          fi
-          gh release edit "$tag" --draft=false
+          ls -lh publish/application/assets/
+
+          retry() {
+            local max_attempts="$1"
+            shift
+            local attempt=1
+            until "$@"; do
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                return 1
+              fi
+              local delay=$((attempt * 5))
+              echo "Command failed (attempt $attempt/$max_attempts), retrying in ${delay}s: $*" >&2
+              sleep "$delay"
+              attempt=$((attempt + 1))
+            done
+          }
+
+          publish_assets() {
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" publish/application/assets/* --clobber
+            else
+              gh release create "$tag" publish/application/assets/* \
+                --target "$GITHUB_SHA" \
+                --draft \
+                --prerelease \
+                --title "Application ${GITHUB_SHA:0:8}" \
+                --notes "应用更新包（Go 静态二进制，Linux x64 / ARM64）。基础运行环境变更请更新 Docker 镜像。"
+            fi
+          }
+
+          retry 4 publish_assets
+          sleep 2
+          retry 4 gh release edit "$tag" --draft=false
