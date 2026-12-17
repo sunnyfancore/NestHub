@@ -711,12 +711,12 @@ function togglePrivacyLock() {
   }
 }
 
-async function openCategoryGroup(category: PortalCategory) {
-  const links = categoryDisplayLinks(category).filter((item) => /^https?:\/\//i.test(item.url))
+async function openLinkBatch(groupTitle: string, source: PortalLink[]) {
+  const links = source.filter((item) => /^https?:\/\//i.test(item.url))
   if (!links.length) return
   if (links.length > 8) {
     const confirmed = await confirmDanger(
-      `确认一次在新标签页打开「${category.name}」下的 ${links.length} 个链接吗？如浏览器拦截弹窗请允许本站点弹出窗口。`,
+      `确认一次在新标签页打开「${groupTitle}」下的 ${links.length} 个链接吗？如浏览器拦截弹窗请允许本站点弹出窗口。`,
       '打开本组链接',
       '全部打开',
     )
@@ -728,6 +728,15 @@ async function openCategoryGroup(category: PortalCategory) {
       : link.url
     window.open(href, '_blank', 'noopener,noreferrer')
   }
+}
+
+function openCategoryGroup(category: PortalCategory) {
+  return openLinkBatch(category.name, categoryDisplayLinks(category))
+}
+
+function openTagGroup() {
+  if (!selectedTag.value) return
+  return openLinkBatch(`#${selectedTag.value}`, filteredTagEntries.value.map((entry) => entry.link))
 }
 
 const categories = computed(() => portal.value?.categories ?? [])
@@ -964,33 +973,22 @@ function toggleTagFilter(tag: string) {
   const next = selectedTag.value === tag ? '' : tag
   selectedTag.value = next
   if (next) {
-    // 激活标签筛选时清空顶栏/Dock 单分类收敛，避免命中书签在其他分类下导致页面空白。
-    selectedTopCategoryId.value = ''
-    dockCategoryId.value = ''
+    scrollToTop()
   }
 }
 
-function categoryDisplayLinks(category: PortalCategory): PortalLink[] {
-  if (!selectedTag.value) {
-    const containerId = activeLinkContainerId(category)
-    return containerId ? sortedLinksMap.value.get(containerId) || [] : []
-  }
-  // 标签筛选时聚合当前一级分类及其全部二级子分类下命中的书签，避免只查当前未命中子 Tab 导致白屏。
-  const matched = new Map<string, PortalLink>()
-  const collect = (containerId: string) => {
-    const list = sortedLinksMap.value.get(containerId) || []
-    for (const link of list) {
-      if (linkMatchesSelectedTag(link) && !matched.has(link.id)) {
-        matched.set(link.id, link)
-      }
-    }
-  }
-  collect(category.id)
-  for (const child of category.children) {
-    collect(child.id)
-  }
+/** 全局标签筛选结果：完全脱离当前选中的侧栏/顶栏/Dock 菜单，跨全站分类聚合去重。 */
+const filteredTagEntries = computed<PaletteLinkEntry[]>(() => {
+  if (!selectedTag.value) return []
   const compare = linkSortMode.value === 'hot' ? createHotComparator() : compareLinks
-  return [...matched.values()].sort(compare)
+  return linkEntries.value
+    .filter(({ link }) => linkMatchesSelectedTag(link))
+    .sort((left, right) => compare(left.link, right.link))
+})
+
+function categoryDisplayLinks(category: PortalCategory): PortalLink[] {
+  const containerId = activeLinkContainerId(category)
+  return containerId ? sortedLinksMap.value.get(containerId) || [] : []
 }
 
 function activeLinkContainerId(category: PortalCategory) {
@@ -1494,16 +1492,19 @@ function openMobileSidebar() {
 }
 
 function selectTopCategory(id: string) {
+  selectedTag.value = ''
   selectedTopCategoryId.value = id
   scrollToTop()
 }
 
 function selectDockCategory(id: string) {
+  selectedTag.value = ''
   dockCategoryId.value = id
   scrollToTop()
 }
 
 function isSidebarCategoryActive(category: PortalCategory) {
+  if (selectedTag.value) return false
   return activeSectionId.value === category.id || category.children.some(child => child.id === activeSectionId.value)
 }
 
@@ -1522,12 +1523,20 @@ function revealSidebarCategory(category: PortalCategory) {
 }
 
 function navigateCategory(category: PortalCategory) {
+  const exitingTag = Boolean(selectedTag.value)
+  if (exitingTag) {
+    selectedTag.value = ''
+  }
   if (!hasDesktopSidebar.value) {
     revealSidebarCategory(category)
     void nextTick(() => scrollToSection(category.id))
     return
   }
-  scrollToSection(category.id)
+  if (exitingTag) {
+    void nextTick(() => scrollToSection(category.id))
+  } else {
+    scrollToSection(category.id)
+  }
   if (category.children.length) {
     const expanded = !expandedMenu.value[category.id]
     expandedMenu.value[category.id] = expanded
@@ -1681,6 +1690,7 @@ async function refreshPortal() {
 }
 
 function selectChildCategory(category: PortalCategory, childId: string) {
+  selectedTag.value = ''
   revealSidebarCategory(category)
   setActiveChildTab(category, childId)
   void nextTick(() => scrollToSection(category.id, childId))
@@ -2239,7 +2249,7 @@ onBeforeUnmount(() => {
             :href="'#' + anchorId(category.id)"
             :title="category.name"
             :aria-expanded="hasDesktopSidebar && category.children.length ? Boolean(expandedMenu[category.id]) : undefined"
-            :aria-current="activeSectionId === category.id ? 'location' : undefined"
+            :aria-current="!selectedTag && activeSectionId === category.id ? 'location' : undefined"
             :class="{ 'is-active': isSidebarCategoryActive(category) }"
             @click.prevent="navigateCategory(category)"
           >
@@ -2287,8 +2297,8 @@ onBeforeUnmount(() => {
                   class="portal-sidebar__child-link"
                   :href="'#' + anchorId(category.id)"
                   :title="child.name"
-                  :aria-current="activeSectionId === child.id ? 'location' : undefined"
-                  :class="{ 'is-active': activeSectionId === child.id }"
+                  :aria-current="!selectedTag && activeSectionId === child.id ? 'location' : undefined"
+                  :class="{ 'is-active': !selectedTag && activeSectionId === child.id }"
                   @click.prevent="selectChildCategory(category, child.id)"
                 >
                   <span v-if="portal?.canEdit" class="portal-sidebar__child-drag">
@@ -2451,8 +2461,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="portal-top-pill"
-              :class="{ 'is-active': selectedTopCategoryId === '' }"
-              :aria-pressed="selectedTopCategoryId === ''"
+              :class="{ 'is-active': !selectedTag && selectedTopCategoryId === '' }"
+              :aria-pressed="!selectedTag && selectedTopCategoryId === ''"
               @click="selectTopCategory('')"
             >全部</button>
             <button
@@ -2460,8 +2470,8 @@ onBeforeUnmount(() => {
               :key="category.id"
               type="button"
               class="portal-top-pill"
-              :class="{ 'is-active': selectedTopCategoryId === category.id }"
-              :aria-pressed="selectedTopCategoryId === category.id"
+              :class="{ 'is-active': !selectedTag && selectedTopCategoryId === category.id }"
+              :aria-pressed="!selectedTag && selectedTopCategoryId === category.id"
               @click="selectTopCategory(category.id)"
             >{{ category.name }}</button>
           </div>
@@ -2872,7 +2882,7 @@ onBeforeUnmount(() => {
           </button>
         </section>
 
-        <section v-if="pinnedLinks.length && navigationLayout === 'workspace'" class="portal-pinned portal-pinned--chips" aria-label="置顶快捷">
+        <section v-if="!selectedTag && pinnedLinks.length && navigationLayout === 'workspace'" class="portal-pinned portal-pinned--chips" aria-label="置顶快捷">
           <div class="portal-pinned__chips">
             <button
               v-for="link in pinnedLinks"
@@ -2936,7 +2946,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="frequentLinks.length && categories.length"
+          v-if="!selectedTag && frequentLinks.length && categories.length"
           class="portal-frequent"
           :class="{ 'is-collapsed': frequentCollapsed }"
           aria-label="常用速达"
@@ -2971,8 +2981,125 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <!-- 独立标签筛选视图：完全脱离左侧/顶栏/Dock 分类菜单，全站跨分类聚合展示 -->
+        <section
+          v-if="selectedTag && categories.length"
+          class="portal-section portal-section--tag-view"
+          aria-label="标签筛选结果"
+        >
+          <div class="portal-section__head">
+            <div class="portal-section__title">
+              <span class="portal-section__tag-hash" aria-hidden="true">#</span>
+              <h2>{{ selectedTag }}</h2>
+              <span class="portal-section__count">{{ filteredTagEntries.length }}</span>
+            </div>
+            <div class="portal-section__tools">
+              <button
+                v-if="filteredTagEntries.length > 1"
+                type="button"
+                class="portal-section__open-all"
+                :title="`在新标签页打开标签 #${selectedTag} 下的全部 ${filteredTagEntries.length} 个链接`"
+                @click.stop="openTagGroup"
+              >
+                <UiIcon name="external" :size="12" />
+                <span>打开本组</span>
+              </button>
+              <button
+                type="button"
+                class="portal-section__sort"
+                :class="{ 'is-active': linkSortMode === 'hot' }"
+                :aria-pressed="linkSortMode === 'hot'"
+                :title="linkSortMode === 'hot' ? '当前按热度排序，点击恢复默认排序' : '当前为默认排序，点击按热度排序'"
+                @click.stop="toggleLinkSortMode"
+              >
+                <span class="portal-section__sort-dot" aria-hidden="true"></span>
+                <span>{{ linkSortMode === 'hot' ? '按热度' : '默认排序' }}</span>
+              </button>
+              <button
+                type="button"
+                class="portal-section__clear-tag"
+                title="退出标签筛选，返回全部分类"
+                @click="selectedTag = ''"
+              >
+                <UiIcon name="times" :size="12" />
+                <span>清除筛选</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="filteredTagEntries.length" class="portal-grid">
+            <article
+              v-for="entry in filteredTagEntries"
+              :key="entry.link.id"
+              class="portal-card"
+              :class="{ 'is-pinned': entry.link.isPinned }"
+              :data-link-id="entry.link.id"
+              @click="openLink(entry.link)"
+              @contextmenu.prevent="openContextMenu(entry.link, $event)"
+            >
+              <button class="portal-card__main" type="button">
+                <span class="portal-card__icon">
+                  <ConfiguredIcon v-if="entry.link.fontIcon" :icon="entry.link.fontIcon" fallback="link" />
+                  <PortalSiteIcon v-else :url="entry.link.url" :icon-url="entry.link.iconUrl" :title="entry.link.title" />
+                  <span
+                    v-if="entry.link.standbyUrl"
+                    class="portal-card__channel"
+                    :class="{ 'is-standby': channelOf(entry.link) === 'standby' }"
+                    :title="channelOf(entry.link) === 'standby' ? '当前通道：备用地址' : '当前通道：主地址'"
+                  >{{ channelOf(entry.link) === 'standby' ? '备' : '主' }}</span>
+                  <span
+                    v-if="portal?.canEdit && entry.link.checkStatus === 3"
+                    class="portal-card__dead"
+                    title="上次巡检不可达 · 建议检查或右键切换备用链"
+                    aria-label="链接上次巡检不可达"
+                  ></span>
+                </span>
+
+                <div class="portal-card__copy">
+                  <strong :title="`${entry.link.title}（${entry.categoryPath}）`">{{ entry.link.title }}</strong>
+                  <p :title="`${entry.categoryPath} · ${cardSubtitle(entry.link)}`">{{ cardSubtitle(entry.link) }}</p>
+                </div>
+
+                <span
+                  v-if="latencyBadgeMeta(entry.link)"
+                  class="portal-card__latency"
+                  :data-status="latencyBadgeMeta(entry.link)!.status"
+                  :title="latencyBadgeMeta(entry.link)!.title"
+                >{{ latencyBadgeMeta(entry.link)!.text }}</span>
+
+                <span v-if="entry.link.isPinned" class="portal-card__pin" title="置顶" aria-hidden="true"></span>
+                <span
+                  v-if="entry.link.checkStatus === 3"
+                  class="portal-card__dead"
+                  title="链接可能已失效"
+                  role="img"
+                  aria-label="链接可能已失效"
+                ></span>
+                <span class="portal-card__arrow" aria-hidden="true">
+                  <UiIcon name="external" :size="13" />
+                </span>
+              </button>
+              <button
+                type="button"
+                class="portal-card__more"
+                :aria-expanded="contextMenu.link?.id === entry.link.id"
+                :aria-label="entry.link.title + '的更多操作'"
+                @click.stop="openContextMenu(entry.link, $event)"
+              >
+                <UiIcon name="ellipsis-h" :size="16" />
+              </button>
+            </article>
+          </div>
+          <div v-else class="portal-tag-empty">
+            <p>标签 <strong>#{{ selectedTag }}</strong> 下暂无书签。</p>
+            <button type="button" class="portal-btn portal-btn--primary" @click="selectedTag = ''">
+              返回全部书签
+            </button>
+          </div>
+        </section>
+
         <div
-          v-if="categories.length"
+          v-else-if="categories.length"
           ref="rootSectionContainerRef"
           :class="{ 'portal-dock-stage': navigationLayout === 'dock' }"
           :style="navigationLayout === 'dock' ? undefined : { display: 'grid', gap: 'inherit', minWidth: 0 }"
@@ -3003,7 +3130,6 @@ onBeforeUnmount(() => {
 
           <section
             v-for="category in visibleCategories"
-            v-show="!selectedTag || categoryDisplayLinks(category).length > 0"
             :id="anchorId(category.id)"
             :key="category.id"
             class="portal-section"
@@ -3022,7 +3148,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div
-                v-if="category.children.length && !selectedTag"
+                v-if="category.children.length"
                 class="portal-child-tabs"
                 :ref="(element) => setChildContainerRef(category.id, element)"
               >
@@ -3192,16 +3318,16 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="portal-dock-item"
-            :class="{ 'is-active': dockCategoryId === '' }"
-            :aria-pressed="dockCategoryId === ''"
+            :class="{ 'is-active': !selectedTag && dockCategoryId === '' }"
+            :aria-pressed="!selectedTag && dockCategoryId === ''"
             @click="selectDockCategory('')"
           >全部</button>
           <button
             v-if="pinnedLinks.length"
             type="button"
             class="portal-dock-item"
-            :class="{ 'is-active': dockCategoryId === '__pinned__' }"
-            :aria-pressed="dockCategoryId === '__pinned__'"
+            :class="{ 'is-active': !selectedTag && dockCategoryId === '__pinned__' }"
+            :aria-pressed="!selectedTag && dockCategoryId === '__pinned__'"
             @click="selectDockCategory('__pinned__')"
           >置顶</button>
           <button
@@ -3209,8 +3335,8 @@ onBeforeUnmount(() => {
             :key="'dock-' + category.id"
             type="button"
             class="portal-dock-item"
-            :class="{ 'is-active': dockCategoryId === category.id }"
-            :aria-pressed="dockCategoryId === category.id"
+            :class="{ 'is-active': !selectedTag && dockCategoryId === category.id }"
+            :aria-pressed="!selectedTag && dockCategoryId === category.id"
             @click="selectDockCategory(category.id)"
           >{{ category.name }}</button>
         </div>

@@ -808,6 +808,60 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .portal-section__tag-hash {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-ink);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .portal-section__clear-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--nh-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--nh-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--nh-dur-fast) var(--nh-ease),
+      background-color var(--nh-dur-fast) var(--nh-ease),
+      color var(--nh-dur-fast) var(--nh-ease);
+  }
+
+  .portal-section__clear-tag:hover {
+    border-color: var(--nh-border-strong);
+    background: var(--nh-surface-hover);
+    color: var(--nh-text);
+  }
+
+  .portal-tag-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 36px 16px;
+    color: var(--nh-text-muted);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .portal-tag-empty p {
+    margin: 0;
+  }
+
   /* ── PWA offline & update status bar ── */
   .portal-pwa-bar {
     display: flex;
