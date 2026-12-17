@@ -303,13 +303,18 @@ export async function suggestLinkWithAi(
 }
 
 export async function previewAiOrganize(
-  payload: { linkIds: string[]; options: import('@/types/models').AiOrganizeOptions },
+  payload: {
+    linkIds: string[]
+    options: import('@/types/models').AiOrganizeOptions
+    extraCategories?: import('@/types/models').AiExtraCategory[]
+    customPrompt?: string
+  },
   targetTenantId?: string,
 ): Promise<import('@/types/models').AiOrganizePreviewResult> {
   const { data } = await http.post<import('@/types/models').AiOrganizePreviewResult>(
     '/admin/ai/organize/preview',
     payload,
-    { params: tenantParams(targetTenantId), timeout: 90000 },
+    { params: tenantParams(targetTenantId), timeout: 100000 },
   )
   return data
 }
@@ -321,6 +326,54 @@ export async function applyAiOrganize(
   const { data } = await http.post<import('@/types/models').AiOrganizeApplyResult>(
     '/admin/ai/organize/apply',
     { changes },
+    { params: tenantParams(targetTenantId), timeout: 60000 },
+  )
+  return data
+}
+
+export async function planAiCategories(
+  options: import('@/types/models').AiCategoryPlanOptions,
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiCategoryPlanResult> {
+  const { data } = await http.post<import('@/types/models').AiCategoryPlanResult>(
+    '/admin/ai/categories/plan',
+    options,
+    { params: tenantParams(targetTenantId), timeout: 100000 },
+  )
+  return data
+}
+
+export async function applyAiCategories(
+  actions: import('@/types/models').AiCategoryAction[],
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiCategoryApplyResult> {
+  const { data } = await http.post<import('@/types/models').AiCategoryApplyResult>(
+    '/admin/ai/categories/apply',
+    { actions },
+    { params: tenantParams(targetTenantId), timeout: 60000 },
+  )
+  return data
+}
+
+export async function planAiTags(
+  customPrompt?: string,
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiTagPlanResult> {
+  const { data } = await http.post<import('@/types/models').AiTagPlanResult>(
+    '/admin/ai/tags/plan',
+    customPrompt?.trim() ? { customPrompt: customPrompt.trim() } : {},
+    { params: tenantParams(targetTenantId), timeout: 90000 },
+  )
+  return data
+}
+
+export async function applyAiTags(
+  groups: Array<{ target: string; sources: string[] }>,
+  targetTenantId?: string,
+): Promise<import('@/types/models').AiTagApplyResult> {
+  const { data } = await http.post<import('@/types/models').AiTagApplyResult>(
+    '/admin/ai/tags/apply',
+    { groups },
     { params: tenantParams(targetTenantId), timeout: 60000 },
   )
   return data

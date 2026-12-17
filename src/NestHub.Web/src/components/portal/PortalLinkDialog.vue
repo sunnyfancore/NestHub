@@ -160,13 +160,26 @@ async function autoSuggestAi() {
       props.targetTenantId,
     )
     if (requestId !== metaRequestId || !props.modelValue) return
-    if (res.description?.trim()) form.value.description = res.description.trim().slice(0, 500)
-    if (res.tags?.trim()) form.value.tags = res.tags.trim().slice(0, 255)
+    const updatedParts: string[] = []
+    const suggestedTitle = res.title?.trim()
+    if (suggestedTitle && (!form.value.title.trim() || /[\s\-_|—·]/.test(form.value.title))) {
+      form.value.title = suggestedTitle.slice(0, 120)
+      errors.value.title = ''
+      updatedParts.push('标题')
+    }
+    if (res.description?.trim()) {
+      form.value.description = res.description.trim().slice(0, 500)
+      updatedParts.push('描述')
+    }
+    if (res.tags?.trim()) {
+      form.value.tags = res.tags.trim().slice(0, 255)
+      updatedParts.push('标签')
+    }
     if (res.suggestedCategoryId && props.categoryOptions.some(o => o.id === res.suggestedCategoryId)) {
       form.value.categoryId = res.suggestedCategoryId
       errors.value.categoryId = ''
     }
-    toast.success(`AI 已生成描述与标签${res.suggestedCategoryName ? `，推荐分类「${res.suggestedCategoryName}」` : ''}。`)
+    toast.success(`AI 已整理${updatedParts.length ? updatedParts.join('、') : '内容'}${res.suggestedCategoryName ? `，推荐分类「${res.suggestedCategoryName}」` : ''}。`)
   } catch (error: any) {
     if (requestId !== metaRequestId || !props.modelValue) return
     toast.error(error?.response?.data?.message || error?.message || 'AI 整理失败，请先在「站点设置」启用并配置 AI 接口。')

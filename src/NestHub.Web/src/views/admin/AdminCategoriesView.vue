@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Wand2 } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiEmpty, UiInput, UiSpinner } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import ConfiguredIcon from '@/components/icons/ConfiguredIcon.vue'
@@ -10,6 +10,7 @@ import { getAdminCategories } from '@/api/admin'
 import { deleteCategory, updateCategory, createCategory, sortCategories } from '@/api/categories'
 import { notifyPortalDataChanged } from '@/lib/portalEvents'
 import PortalCategoryDialog from '@/components/portal/PortalCategoryDialog.vue'
+import AdminAiOrganizeDialog from '@/components/admin/AdminAiOrganizeDialog.vue'
 import type {
   AdminCategoryItem,
   PortalCategory,
@@ -29,6 +30,7 @@ const loading = ref(false)
 const saving = ref(false)
 const items = ref<AdminCategoryItem[]>([])
 const dialogVisible = ref(false)
+const aiOrganizeVisible = ref(false)
 const editingCategory = ref<PortalCategory | null>(null)
 const treeRef = ref<HTMLElement | null>(null)
 const sortables: { destroy(): void }[] = []
@@ -283,6 +285,7 @@ async function resetSortOrder() {
 
 watch(() => route.path, () => {
   dialogVisible.value = false
+  aiOrganizeVisible.value = false
   items.value = []
   keyword.value = ''
   expandedNodes.value = {}
@@ -305,7 +308,12 @@ onBeforeUnmount(() => {
         <UiBadge v-if="targetTenantId" variant="accent">公共空间</UiBadge>
         <UiBadge class="tabular-nums">{{ tree.length }} 个一级 · {{ items.length - tree.length }} 个二级</UiBadge>
       </div>
-      <UiButton variant="primary" class="h-10 w-full sm:h-9 sm:w-auto" :disabled="sorting || saving" @click="openCreate()"><Plus class="size-4" />添加分类</UiButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton variant="outline" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="sorting || saving || !items.length" @click="aiOrganizeVisible = true">
+          <Wand2 class="size-4 text-[var(--ui-accent)]" />AI 整理分类
+        </UiButton>
+        <UiButton variant="primary" class="h-10 flex-1 sm:h-9 sm:flex-none" :disabled="sorting || saving" @click="openCreate()"><Plus class="size-4" />添加分类</UiButton>
+      </div>
     </header>
     <UiAlert v-if="loadError" variant="warning" :title="loadError">
       <template #action><UiButton size="sm" :loading="loading" @click="load">重新加载</UiButton></template>
@@ -398,6 +406,14 @@ onBeforeUnmount(() => {
       :default-parent-id="_defaultParentId"
       :submitting="saving"
       @submit="submit"
+    />
+
+    <AdminAiOrganizeDialog
+      v-model:open="aiOrganizeVisible"
+      :categories="items"
+      initial-mode="categories"
+      :target-tenant-id="targetTenantId"
+      @applied="notifyPortalDataChanged(); load()"
     />
   </div>
 </template>

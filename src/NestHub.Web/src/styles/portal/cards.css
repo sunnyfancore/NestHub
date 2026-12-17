@@ -749,19 +749,45 @@
     pointer-events: auto;
   }
 
-  /* ── Portal hot tag filter bar ── */
+  /* ── Portal hot tag filter bar (collapsible like frequent) ── */
+  .portal-tag-section {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    max-width: var(--nh-content-max, 1280px);
+    margin: 0;
+  }
+
+  .portal-tag-section.is-collapsed {
+    gap: 0;
+  }
+
+  .portal-tag-section__head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .navigation-dock .portal-tag-section {
+    margin: 0 auto;
+    justify-items: center;
+  }
+
+  .navigation-dock .portal-tag-section__head-row {
+    justify-content: center;
+  }
+
   .portal-tag-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin: 0 0 2px;
+    margin: 0;
     width: 100%;
-    max-width: var(--nh-content-max, 1280px);
   }
 
   .navigation-dock .portal-tag-bar {
-    margin: 0 auto 2px;
     justify-content: center;
   }
 

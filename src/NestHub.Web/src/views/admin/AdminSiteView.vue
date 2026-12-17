@@ -67,14 +67,26 @@ const form = ref<SaveSiteSettingsRequest>({
   intranetAutoSwitch: false,
   allowSubmissions: false,
 })
-const aiConfig = ref<AiConfig & { apiKey: string; clearApiKey: boolean }>({
+const aiConfig = ref<AiConfig & { apiKey: string; clearApiKey: boolean; customPrompt: string }>({
   enabled: false,
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
   hasApiKey: false,
   apiKey: '',
   clearApiKey: false,
+  customPrompt: '',
 })
+const AI_PROMPT_PRESETS = [
+  { label: '极简中文风格', text: '分类名与简介使用简洁中文，不超过 20 字；英文知名产品保留原名（如 GitHub、Docker、Cloudflare）。' },
+  { label: '严控一级 ≤ 8 个', text: '一级分类严格控制在 8 个以内，细分领域作为二级子分类收纳，避免首页侧栏过长。' },
+  { label: '技术开发导向', text: '优先按「常用导航 / 工作开发 / AI 工具 / 自建运维 / 资料文档」组织分类，技术标签用简短英文缩写（如 VPS、PVE、Docker、AI）。' },
+  { label: '保守不乱移', text: '优先复用现有分类，仅在分类明显错放或重复冗余时再移动或合并，尽量保持用户原有习惯。' },
+]
+function appendAiPreset(text: string) {
+  const cur = aiConfig.value.customPrompt.trim()
+  if (cur.includes(text)) return
+  aiConfig.value.customPrompt = cur ? `${cur}\n${text}` : text
+}
 const aiSaving = ref(false)
 const aiTesting = ref(false)
 const wallpaperModes = [
@@ -140,9 +152,9 @@ async function load() {
       allowSubmissions: Boolean(result.allowSubmissions),
     }
     if (ai) {
-      aiConfig.value = { ...ai, apiKey: '', clearApiKey: false }
+      aiConfig.value = { ...ai, customPrompt: ai.customPrompt || '', apiKey: '', clearApiKey: false }
     } else {
-      aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false }
+      aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false, customPrompt: '' }
     }
     customEngines.value = (result.customSearchEngines ?? []).map(item => ({ ...item }))
     savedEnginesSnapshot.value = JSON.stringify(customEngines.value)
@@ -225,11 +237,12 @@ async function saveAiSettings() {
         model: aiConfig.value.model.trim(),
         apiKey: aiConfig.value.apiKey.trim() || undefined,
         clearApiKey: aiConfig.value.clearApiKey,
+        customPrompt: aiConfig.value.customPrompt.trim(),
       },
       tenant,
     )
     if (currentRequest !== requestId || tenant !== targetTenantId.value) return
-    aiConfig.value = { ...saved, apiKey: '', clearApiKey: false }
+    aiConfig.value = { ...saved, customPrompt: saved.customPrompt || '', apiKey: '', clearApiKey: false }
     toast.success('AI 智能整理配置已保存。')
   } catch (error: any) {
     if (currentRequest === requestId && tenant === targetTenantId.value) {
@@ -371,7 +384,7 @@ watch(targetTenantId, () => {
   uploadingWallpaper.value = false
   aiSaving.value = false
   aiTesting.value = false
-  aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false }
+  aiConfig.value = { enabled: false, baseUrl: '', model: '', hasApiKey: false, apiKey: '', clearApiKey: false, customPrompt: '' }
   void load()
 }, { immediate: true })
 
@@ -793,6 +806,32 @@ const hintClass = 'text-xs leading-relaxed text-[var(--ui-text-subtle)]'
             <UiBadge v-if="aiConfig.hasApiKey" variant="success">已保存密钥</UiBadge>
           </div>
           <UiInput id="ai-key" v-model="aiConfig.apiKey" type="password" autocomplete="off" class="h-10 sm:h-9" :placeholder="aiConfig.hasApiKey ? '留空保持原有密钥' : 'sk-...'" />
+        </div>
+        <div class="grid gap-2 sm:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="ai-custom-prompt" :class="labelClass">默认整理偏好（自定义规则，可选）</label>
+            <span class="text-[11px] tabular-nums text-[var(--ui-text-subtle)]">{{ aiConfig.customPrompt.length }}/1000</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-[var(--ui-text-subtle)]">一键填入：</span>
+            <button
+              v-for="preset in AI_PROMPT_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--ui-text-muted)] transition-colors hover:border-[var(--ui-accent)] hover:text-[var(--ui-accent)]"
+              @click="appendAiPreset(preset.text)"
+            >
+              <Plus class="size-3" aria-hidden="true" />{{ preset.label }}
+            </button>
+          </div>
+          <UiTextarea
+            id="ai-custom-prompt"
+            v-model="aiConfig.customPrompt"
+            :rows="3"
+            :maxlength="1000"
+            placeholder="例如：一级分类不超过 8 个；保留 GitHub / Docker 等英文原名；技术类标签统一用简洁缩写。"
+          />
+          <p :class="hintClass">对单条「AI 整理」、自动整理分类、书签深度整理及标签规范合并全部生效。</p>
         </div>
       </div>
 

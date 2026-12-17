@@ -99,7 +99,7 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 		}
 	}
 	for _, spec := range specs {
-		if spec.name == "folders" || spec.name == "bookmarks" || spec.name == "tenants" || spec.name == "share_links" || spec.name == "site_settings" {
+		if spec.name == "folders" || spec.name == "bookmarks" || spec.name == "tenants" || spec.name == "share_links" || spec.name == "site_settings" || spec.name == "ai_settings" {
 			rows, err := readTx.QueryContext(ctx, "SELECT * FROM "+spec.name+" WHERE 1=0")
 			if err != nil {
 				return nil, err
@@ -112,7 +112,7 @@ func CopyAll(ctx context.Context, src, dst *Store) (map[string]int, error) {
 			spec.columns = append([]string(nil), spec.columns...)
 			for _, col := range cols {
 				switch col {
-				case "allow_submissions", "deleted_at", "intranet_auto_switch", "intranet_probe_url", "is_private", "last_latency_ms", "monitor_enabled", "privacy_pin_hash", "wallpaper_blur", "wallpaper_mode", "wallpaper_overlay", "wallpaper_url", "custom_search_engines", "totp_enabled", "totp_secret", "totp_recovery_hashes", "view_count", "max_views", "last_viewed_at":
+				case "allow_submissions", "custom_prompt", "deleted_at", "intranet_auto_switch", "intranet_probe_url", "is_private", "last_latency_ms", "monitor_enabled", "privacy_pin_hash", "wallpaper_blur", "wallpaper_mode", "wallpaper_overlay", "wallpaper_url", "custom_search_engines", "totp_enabled", "totp_secret", "totp_recovery_hashes", "view_count", "max_views", "last_viewed_at":
 					spec.columns = append(spec.columns, col)
 				}
 			}

@@ -125,6 +125,18 @@ func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) htt
 		r.With(limit.Middleware).Post("/api/admin/ai/organize/apply", withInput(func(r *http.Request, in services.AIOrganizeApplyInput) (any, error) {
 			return s.adminSvc.OrganizeApply(r.Context(), resolveTargetTenant(r).TenantID, in)
 		}))
+		r.With(organizeLimit.Middleware).Post("/api/admin/ai/categories/plan", withInput(func(r *http.Request, in services.AICategoryPlanOptions) (any, error) {
+			return s.adminSvc.CategoriesPlan(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
+		r.With(limit.Middleware).Post("/api/admin/ai/categories/apply", withInput(func(r *http.Request, in services.AICategoryApplyInput) (any, error) {
+			return s.adminSvc.CategoriesApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
+		r.With(organizeLimit.Middleware).Post("/api/admin/ai/tags/plan", withInput(func(r *http.Request, in services.AITagPlanInput) (any, error) {
+			return s.adminSvc.TagsPlan(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
+		r.With(limit.Middleware).Post("/api/admin/ai/tags/apply", withInput(func(r *http.Request, in services.AITagApplyInput) (any, error) {
+			return s.adminSvc.TagsApply(r.Context(), resolveTargetTenant(r).TenantID, in)
+		}))
 		r.With(RequireSuperAdmin).Get("/api/admin/notifications/config", func(w http.ResponseWriter, r *http.Request) {
 			v, e := s.adminSvc.Notifications(r.Context(), nil)
 			respond(w, v, e)

@@ -58,6 +58,7 @@ type WorkspaceViewMode = typeof workspaceViews[number]['mode']
 
 const LINK_SORT_KEY = 'nesthub.link-sort'
 const FREQUENT_COLLAPSED_KEY = 'nesthub.frequent-collapsed'
+const TAGS_COLLAPSED_KEY = 'nesthub.tags-collapsed'
 type LinkSortMode = 'default' | 'hot'
 /** 系统分享或 PWA 快捷方式预填到新建链接弹窗的内容。 */
 type LaunchLinkPrefill = { url: string; title: string }
@@ -149,6 +150,7 @@ watch(paletteRef, (instance) => {
 })
 const linkSortMode = ref<LinkSortMode>(readStorage(LINK_SORT_KEY) === 'hot' ? 'hot' : 'default')
 const frequentCollapsed = ref(readStorage(FREQUENT_COLLAPSED_KEY) === '1')
+const tagsCollapsed = ref(readStorage(TAGS_COLLAPSED_KEY) === '1')
 
 watch(linkSortMode, (mode) => {
   writeStorage(LINK_SORT_KEY, mode)
@@ -158,6 +160,7 @@ watch(linkSortMode, (mode) => {
   })
 })
 watch(frequentCollapsed, (collapsed) => writeStorage(FREQUENT_COLLAPSED_KEY, collapsed ? '1' : '0'))
+watch(tagsCollapsed, (collapsed) => writeStorage(TAGS_COLLAPSED_KEY, collapsed ? '1' : '0'))
 
 watch(workspaceViewMode, (mode) => {
   try {
@@ -2919,30 +2922,56 @@ onBeforeUnmount(() => {
 
         <section
           v-if="hotTags.length && categories.length"
-          class="portal-tag-bar"
+          class="portal-tag-section"
+          :class="{ 'is-collapsed': tagsCollapsed }"
           aria-label="按标签筛选书签"
         >
-          <button
-            type="button"
-            class="portal-tag-chip"
-            :class="{ 'is-active': !selectedTag }"
-            :aria-pressed="!selectedTag"
-            @click="selectedTag = ''"
-          >
-            全部
-          </button>
-          <button
-            v-for="item in hotTags"
-            :key="item.tag"
-            type="button"
-            class="portal-tag-chip"
-            :class="{ 'is-active': selectedTag === item.tag }"
-            :aria-pressed="selectedTag === item.tag"
-            @click="toggleTagFilter(item.tag)"
-          >
-            <span>#{{ item.tag }}</span>
-            <span class="portal-tag-chip__count">{{ item.count }}</span>
-          </button>
+          <div class="portal-tag-section__head-row">
+            <button
+              type="button"
+              class="portal-frequent__head"
+              :aria-expanded="!tagsCollapsed"
+              aria-controls="portal-tag-list"
+              @click="tagsCollapsed = !tagsCollapsed"
+            >
+              <span class="portal-frequent__title">热门标签</span>
+              <span class="portal-frequent__meta">跨分类筛选 · {{ hotTags.length }}</span>
+              <UiIcon :name="tagsCollapsed ? 'angle-right' : 'angle-down'" :size="13" class="portal-frequent__arrow" />
+            </button>
+            <button
+              v-if="tagsCollapsed && selectedTag"
+              type="button"
+              class="portal-tag-chip is-active"
+              title="点击清除当前标签筛选"
+              @click="selectedTag = ''"
+            >
+              <span>#{{ selectedTag }}</span>
+              <UiIcon name="times" :size="11" />
+            </button>
+          </div>
+          <div v-show="!tagsCollapsed" id="portal-tag-list" class="portal-tag-bar">
+            <button
+              type="button"
+              class="portal-tag-chip"
+              :class="{ 'is-active': !selectedTag }"
+              :aria-pressed="!selectedTag"
+              @click="selectedTag = ''"
+            >
+              全部
+            </button>
+            <button
+              v-for="item in hotTags"
+              :key="item.tag"
+              type="button"
+              class="portal-tag-chip"
+              :class="{ 'is-active': selectedTag === item.tag }"
+              :aria-pressed="selectedTag === item.tag"
+              @click="toggleTagFilter(item.tag)"
+            >
+              <span>#{{ item.tag }}</span>
+              <span class="portal-tag-chip__count">{{ item.count }}</span>
+            </button>
+          </div>
         </section>
 
         <section

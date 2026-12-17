@@ -12,6 +12,7 @@ const ai_settingsTable = `CREATE TABLE IF NOT EXISTS ai_settings (
  base_url VARCHAR(500) NULL,
  api_key VARCHAR(512) NULL,
  model VARCHAR(120) NULL,
+ custom_prompt VARCHAR(1000) NULL,
  updated_at DATETIME NOT NULL)`
 
 const notification_settingsTable = `CREATE TABLE IF NOT EXISTS notification_settings (
@@ -257,6 +258,7 @@ func (s *Store) autoSyncSQLite(ctx context.Context) error {
 		{"tenants", "totp_secret", "VARCHAR(128) NULL"},
 		{"tenants", "totp_enabled", "INT NOT NULL DEFAULT 0"},
 		{"tenants", "totp_recovery_hashes", "TEXT NULL"},
+		{"ai_settings", "custom_prompt", "VARCHAR(1000) NULL"},
 		{"share_links", "view_count", "INT NOT NULL DEFAULT 0"},
 		{"share_links", "max_views", "INT NULL"},
 		{"share_links", "last_viewed_at", "DATETIME NULL"},
@@ -508,6 +510,7 @@ func (s *Store) autoSyncMySQL(ctx context.Context) error {
 		{"tenants", "totp_secret", "VARCHAR(128) NULL"},
 		{"tenants", "totp_enabled", "INT NOT NULL DEFAULT 0"},
 		{"tenants", "totp_recovery_hashes", "TEXT NULL"},
+		{"ai_settings", "custom_prompt", "VARCHAR(1000) NULL"},
 		{"share_links", "view_count", "INT NOT NULL DEFAULT 0"},
 		{"share_links", "max_views", "INT NULL"},
 		{"share_links", "last_viewed_at", "DATETIME NULL"},

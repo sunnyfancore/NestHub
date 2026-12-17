@@ -524,6 +524,7 @@ export interface AiConfig {
   baseUrl: string
   model: string
   hasApiKey: boolean
+  customPrompt?: string
 }
 
 export interface SaveAiConfigRequest {
@@ -532,9 +533,11 @@ export interface SaveAiConfigRequest {
   apiKey?: string
   clearApiKey?: boolean
   model: string
+  customPrompt?: string
 }
 
 export interface AiSuggestion {
+  title?: string
   description: string
   tags: string
   suggestedCategoryId?: string
@@ -548,6 +551,12 @@ export interface AiOrganizeOptions {
   recategorize: boolean
   allowNewCategories: boolean
   onlyMissingMeta: boolean
+  fetchMeta?: boolean
+}
+
+export interface AiExtraCategory {
+  name: string
+  parentId?: string
 }
 
 export interface AiOrganizeSuggestion {
@@ -563,6 +572,7 @@ export interface AiOrganizeSuggestion {
   tags: string
   categoryId: string
   categoryName: string
+  newCategoryParentId?: string
   isNewCategory: boolean
   reason: string
   changed: boolean
@@ -580,12 +590,73 @@ export interface AiOrganizeChangeInput {
   tags: string
   categoryId?: string
   newCategoryName?: string
+  newCategoryParentId?: string
 }
 
 export interface AiOrganizeApplyResult {
   updated: number
   categoriesCreated: number
   skipped: number
+}
+
+export type AiCategoryActionType = 'create' | 'rename' | 'reparent' | 'merge' | 'reorder' | 'delete_empty'
+
+export interface AiCategoryPlanOptions {
+  mergeDuplicates: boolean
+  buildHierarchy: boolean
+  optimizeNamesAndIcons: boolean
+  reorderByUsage: boolean
+  cleanEmpty: boolean
+  maxRootCategories: number
+  customPrompt?: string
+}
+
+export interface AiCategoryAction {
+  action: AiCategoryActionType
+  tempId?: string
+  categoryId?: string
+  categoryName?: string
+  name?: string
+  icon?: string
+  description?: string
+  targetParentId?: string
+  targetParentName?: string
+  targetCategoryId?: string
+  targetCategoryName?: string
+  sortOrder?: number
+  reason?: string
+}
+
+export interface AiCategoryPlanResult {
+  summary: string
+  actions: AiCategoryAction[]
+  skippedPrivate: number
+}
+
+export interface AiCategoryApplyResult {
+  created: number
+  renamed: number
+  reparented: number
+  merged: number
+  reordered: number
+  deleted: number
+  skipped: number
+}
+
+export interface AiTagMergeGroup {
+  target: string
+  sources: string[]
+  affectedLinks: number
+  reason: string
+}
+
+export interface AiTagPlanResult {
+  totalTags: number
+  groups: AiTagMergeGroup[]
+}
+
+export interface AiTagApplyResult {
+  updated: number
 }
 
 export type NotificationWebhookType = 'generic' | 'bark' | 'feishu' | 'wecom' | 'telegram'
