@@ -284,6 +284,7 @@ func (s *Server) Router() http.Handler {
 				r.Get("/network", s.handleUpdatesNetworkGet)
 				r.Put("/network", s.handleUpdatesNetworkSave)
 				r.Post("/network/test", s.handleUpdatesNetworkTest)
+				r.Post("/network/probe", s.handleUpdatesNetworkProbe)
 			})
 		})
 	})
@@ -1295,6 +1296,20 @@ func (s *Server) handleUpdatesNetworkTest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "GitHub 版本查询、校验清单与应用包连接正常。"})
+}
+
+func (s *Server) handleUpdatesNetworkProbe(w http.ResponseWriter, r *http.Request) {
+	var req services.MirrorProbeRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	res, err := s.updateSvc.ProbeMirrors(r.Context(), req)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {

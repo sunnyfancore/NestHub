@@ -40,6 +40,46 @@ type UpdateNetworkSettings struct {
 	MirrorUrl string `json:"mirrorUrl"`
 }
 
+type UpdateMirrorPreset struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type MirrorProbeRequest struct {
+	ProxyUrl   string               `json:"proxyUrl"`
+	MirrorUrl  string               `json:"mirrorUrl"`
+	Candidates []UpdateMirrorPreset `json:"candidates,omitempty"`
+}
+
+type MirrorProbeItem struct {
+	Label     string `json:"label"`
+	URL       string `json:"url"`
+	OK        bool   `json:"ok"`
+	LatencyMs int64  `json:"latencyMs"`
+	Error     string `json:"error,omitempty"`
+}
+
+type MirrorProbeResult struct {
+	TargetPackageURL string            `json:"targetPackageUrl,omitempty"`
+	RecommendedURL   *string           `json:"recommendedUrl"`
+	RecommendedLabel string            `json:"recommendedLabel,omitempty"`
+	FastestMs        int64             `json:"fastestMs,omitempty"`
+	Results          []MirrorProbeItem `json:"results"`
+}
+
+var DefaultUpdateMirrors = []UpdateMirrorPreset{
+	{Label: "GitHub 直连", URL: ""},
+	{Label: "Akams CDN", URL: "https://github.akams.cn"},
+	{Label: "HomeBoyc", URL: "https://ghproxy.homeboyc.cn"},
+	{Label: "HK GH-Proxy", URL: "https://hk.gh-proxy.org"},
+	{Label: "CDN GH-Proxy", URL: "https://cdn.gh-proxy.org"},
+	{Label: "GHFast", URL: "https://ghfast.top"},
+	{Label: "GH-Proxy", URL: "https://gh-proxy.com"},
+	{Label: "GHProxy.net", URL: "https://ghproxy.net"},
+	{Label: "GH-Proxy.org", URL: "https://gh-proxy.org"},
+	{Label: "GHProxy.vip", URL: "https://ghproxy.vip"},
+}
+
 type SystemUpdateStatus struct {
 	CurrentRevision   string  `json:"currentRevision"`
 	LatestRevision    string  `json:"latestRevision"`
@@ -83,16 +123,17 @@ type githubRelease struct {
 }
 
 type SystemUpdateService struct {
-	cfg           *config.Config
-	customClient  *http.Client
-	shutdownFn    func()
-	mu            sync.Mutex
-	installing    bool
-	cached        *SystemUpdateStatus
-	checkedAt     time.Time
-	manifest      *ReleaseManifest
-	networkGen    atomic.Int64
-	overrideLinux bool // used in tests if needed
+	cfg             *config.Config
+	customClient    *http.Client
+	shutdownFn      func()
+	mu              sync.Mutex
+	installing      bool
+	cached          *SystemUpdateStatus
+	checkedAt       time.Time
+	manifest        *ReleaseManifest
+	networkGen      atomic.Int64
+	overrideLinux   bool     // used in tests if needed
+	fallbackMirrors []string // nil => DefaultUpdateMirrors; overrideable in tests
 }
 
 func NewSystemUpdateService(cfg *config.Config, shutdownFn func(), customClient *http.Client) *SystemUpdateService {
@@ -301,26 +342,145 @@ func downloadURL(original string, settings UpdateNetworkSettings) (string, error
 	return settings.MirrorUrl + "/" + original, nil
 }
 
-func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Client, limit int) (*ReleaseManifest, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://api.github.com/repos/sunnyfancore/NestHub/releases?per_page="+itoa(limit), nil)
-	if err != nil {
-		return nil, err
+func (s *SystemUpdateService) candidateMirrors(primary string, allowFallback bool) []string {
+	primary = strings.TrimRight(strings.TrimSpace(primary), "/")
+	out := []string{primary}
+	if !allowFallback {
+		return out
 	}
-	req.Header.Set("User-Agent", "NestHub-Updates/2.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, ServiceUnavailable("无法连接到 GitHub 版本服务。")
+	seen := map[string]bool{primary: true}
+	var pool []string
+	if s.fallbackMirrors != nil {
+		pool = s.fallbackMirrors
+	} else {
+		for _, preset := range DefaultUpdateMirrors {
+			if preset.URL != "" {
+				pool = append(pool, preset.URL)
+			}
+		}
+		pool = append(pool, "")
 	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	resp.Body.Close()
-	if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ServiceUnavailable("查询 GitHub 版本失败。")
+	for _, raw := range pool {
+		u := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func mirrorLabel(mirrorURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(mirrorURL), "/")
+	if trimmed == "" {
+		return "GitHub 直连"
+	}
+	for _, preset := range DefaultUpdateMirrors {
+		if strings.EqualFold(preset.URL, trimmed) {
+			return preset.Label
+		}
+	}
+	if u, err := url.Parse(trimmed); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return trimmed
+}
+
+func attemptContext(parent context.Context, capDur time.Duration, hasMore bool) (context.Context, context.CancelFunc) {
+	if !hasMore || capDur <= 0 {
+		return context.WithCancel(parent)
+	}
+	if deadline, ok := parent.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= capDur {
+			return context.WithCancel(parent)
+		}
+	}
+	return context.WithTimeout(parent, capDur)
+}
+
+func (s *SystemUpdateService) fetchGitHubAPI(ctx context.Context, client *http.Client, apiURL string, settings UpdateNetworkSettings, allowFallback bool, decodeCheck func([]byte) error) ([]byte, error) {
+	// Order:
+	// 1. If user configured a MirrorUrl (e.g. self-hosted Cloudflare Worker or API-capable mirror),
+	//    try it FIRST so evening direct-API timeouts never stall version checks.
+	// 2. Direct api.github.com.
+	// 3. Remaining fallback mirrors (when allowFallback is true).
+	var urls []string
+	seen := map[string]bool{}
+	addURL := func(u string) {
+		if u != "" && !seen[u] {
+			seen[u] = true
+			urls = append(urls, u)
+		}
+	}
+	primary := strings.TrimRight(strings.TrimSpace(settings.MirrorUrl), "/")
+	if primary != "" {
+		addURL(primary + "/" + apiURL)
+	}
+	addURL(apiURL)
+	if allowFallback {
+		for _, m := range s.candidateMirrors(primary, true) {
+			if m == "" || m == primary {
+				continue
+			}
+			addURL(m + "/" + apiURL)
+		}
 	}
 
+	var lastErr error
+	for idx, target := range urls {
+		if ctx.Err() != nil {
+			break
+		}
+		attemptCtx, cancel := attemptContext(ctx, 8*time.Second, idx < len(urls)-1)
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, target, nil)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "NestHub-Updates/2.0")
+		req.Header.Set("Accept", "application/vnd.github+json")
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			lastErr = ServiceUnavailable("无法连接到 GitHub 版本服务。")
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+		resp.Body.Close()
+		cancel()
+		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			lastErr = ServiceUnavailable("查询 GitHub 版本失败。")
+			continue
+		}
+		if decodeCheck != nil {
+			if err := decodeCheck(body); err != nil {
+				lastErr = BadGateway("发布列表无效。")
+				continue
+			}
+		}
+		return body, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, ServiceUnavailable("无法连接到 GitHub 版本服务。")
+}
+
+func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Client, settings UpdateNetworkSettings, limit int, allowFallback bool) (*ReleaseManifest, error) {
 	var releases []githubRelease
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil, BadGateway("发布列表无效。")
+	apiURL := "https://api.github.com/repos/sunnyfancore/NestHub/releases?per_page=" + itoa(limit)
+	_, err := s.fetchGitHubAPI(ctx, client, apiURL, settings, allowFallback, func(body []byte) error {
+		var parsed []githubRelease
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return err
+		}
+		releases = parsed
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	var filtered []githubRelease
@@ -335,6 +495,7 @@ func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Cli
 		return ti.After(tj)
 	})
 
+	mirrors := s.candidateMirrors(settings.MirrorUrl, allowFallback)
 	for _, r := range filtered {
 		var manifestURL string
 		for _, a := range r.Assets {
@@ -349,33 +510,248 @@ func (s *SystemUpdateService) loadManifest(ctx context.Context, client *http.Cli
 		if err := ValidateUpdateURL(manifestURL); err != nil {
 			return nil, err
 		}
-		mReq, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
-		if err != nil {
-			return nil, err
+
+		var lastErr error
+		for idx, mirror := range mirrors {
+			if ctx.Err() != nil {
+				break
+			}
+			dlURL, err := downloadURL(manifestURL, UpdateNetworkSettings{MirrorUrl: mirror})
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			attemptCtx, cancel := attemptContext(ctx, 10*time.Second, idx < len(mirrors)-1)
+			mReq, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, dlURL, nil)
+			if err != nil {
+				cancel()
+				lastErr = err
+				continue
+			}
+			mReq.Header.Set("User-Agent", "NestHub-Updates/2.0")
+			mResp, err := client.Do(mReq)
+			if err != nil {
+				cancel()
+				lastErr = ServiceUnavailable("下载更新清单失败。")
+				continue
+			}
+			mBody, mErr := io.ReadAll(io.LimitReader(mResp.Body, 1024*1024))
+			mResp.Body.Close()
+			cancel()
+			if mErr != nil || mResp.StatusCode < 200 || mResp.StatusCode >= 300 {
+				lastErr = ServiceUnavailable("下载更新清单失败。")
+				continue
+			}
+			var manifest ReleaseManifest
+			if err := json.Unmarshal(mBody, &manifest); err != nil {
+				lastErr = BadGateway("更新清单无效。")
+				continue
+			}
+			if err := ValidateManifest(&manifest, s.rid()); err != nil {
+				lastErr = err
+				continue
+			}
+			if err := verifyManifest(s.cfg.Updates.ManifestPublicKey, manifest, r.TagName, s.rid()); err != nil {
+				lastErr = err
+				continue
+			}
+			return &manifest, nil
 		}
-		mReq.Header.Set("User-Agent", "NestHub-Updates/2.0")
-		mResp, err := client.Do(mReq)
-		if err != nil {
-			return nil, ServiceUnavailable("下载更新清单失败。")
+		if lastErr != nil {
+			return nil, lastErr
 		}
-		mBody, mErr := io.ReadAll(io.LimitReader(mResp.Body, 1024*1024))
-		mResp.Body.Close()
-		if mErr != nil || mResp.StatusCode < 200 || mResp.StatusCode >= 300 {
-			return nil, ServiceUnavailable("下载更新清单失败。")
-		}
-		var manifest ReleaseManifest
-		if err := json.Unmarshal(mBody, &manifest); err != nil {
-			return nil, BadGateway("更新清单无效。")
-		}
-		if err := ValidateManifest(&manifest, s.rid()); err != nil {
-			return nil, err
-		}
-		if err := verifyManifest(s.cfg.Updates.ManifestPublicKey, manifest, r.TagName, s.rid()); err != nil {
-			return nil, err
-		}
-		return &manifest, nil
+		return nil, ServiceUnavailable("下载更新清单失败。")
 	}
 	return nil, nil
+}
+
+func (s *SystemUpdateService) probeSingleMirror(ctx context.Context, client *http.Client, pkgURL string, preset UpdateMirrorPreset) MirrorProbeItem {
+	item := MirrorProbeItem{
+		Label: preset.Label,
+		URL:   preset.URL,
+	}
+	dlURL, err := downloadURL(pkgURL, UpdateNetworkSettings{MirrorUrl: preset.URL})
+	if err != nil {
+		item.Error = err.Error()
+		return item
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, dlURL, nil)
+	if err != nil {
+		item.Error = "请求构造失败"
+		return item
+	}
+	req.Header.Set("User-Agent", "NestHub-Updates/2.0")
+	req.Header.Set("Range", "bytes=0-63")
+	resp, err := client.Do(req)
+	if err != nil {
+		item.LatencyMs = time.Since(start).Milliseconds()
+		if errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
+			item.Error = "连接超时"
+		} else {
+			item.Error = "连接失败"
+		}
+		return item
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		item.LatencyMs = time.Since(start).Milliseconds()
+		item.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		return item
+	}
+	prefix := make([]byte, 4)
+	if _, err := io.ReadFull(resp.Body, prefix); err != nil || prefix[0] != 'P' || prefix[1] != 'K' {
+		item.LatencyMs = time.Since(start).Milliseconds()
+		item.Error = "非有效 ZIP 响应"
+		return item
+	}
+	item.LatencyMs = time.Since(start).Milliseconds()
+	if item.LatencyMs < 1 {
+		item.LatencyMs = 1
+	}
+	item.OK = true
+	return item
+}
+
+func (s *SystemUpdateService) ProbeMirrors(ctx context.Context, req MirrorProbeRequest) (*MirrorProbeResult, error) {
+	normalized, err := NormalizeUpdateNetworkSettings(UpdateNetworkSettings{
+		ProxyUrl:  req.ProxyUrl,
+		MirrorUrl: req.MirrorUrl,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	rawCandidates := req.Candidates
+	if len(rawCandidates) == 0 {
+		rawCandidates = DefaultUpdateMirrors
+	}
+	if len(rawCandidates) > 20 {
+		rawCandidates = rawCandidates[:20]
+	}
+
+	var candidates []UpdateMirrorPreset
+	seen := make(map[string]bool)
+	addCandidate := func(label, rawURL string) error {
+		norm, nErr := NormalizeUpdateNetworkSettings(UpdateNetworkSettings{MirrorUrl: rawURL})
+		if nErr != nil {
+			return nErr
+		}
+		if seen[norm.MirrorUrl] {
+			return nil
+		}
+		seen[norm.MirrorUrl] = true
+		lbl := strings.TrimSpace(label)
+		if lbl == "" {
+			lbl = mirrorLabel(norm.MirrorUrl)
+		}
+		candidates = append(candidates, UpdateMirrorPreset{Label: lbl, URL: norm.MirrorUrl})
+		return nil
+	}
+
+	for _, c := range rawCandidates {
+		if err := addCandidate(c.Label, c.URL); err != nil {
+			return nil, err
+		}
+	}
+	if normalized.MirrorUrl != "" {
+		if err := addCandidate(mirrorLabel(normalized.MirrorUrl), normalized.MirrorUrl); err != nil {
+			return nil, err
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = append(candidates, DefaultUpdateMirrors...)
+	}
+
+	metaCtx, metaCancel := context.WithTimeout(ctx, 18*time.Second)
+	defer metaCancel()
+	metaClient, err := s.createClient(normalized, 18*time.Second)
+	if err != nil {
+		return nil, err
+	}
+
+	var pkgURL string
+	manifest, err := s.loadManifest(metaCtx, metaClient, normalized, 10, true)
+	if err == nil && manifest != nil {
+		if pkg, ok := manifest.Packages[s.rid()]; ok {
+			pkgURL = pkg.URL
+		}
+	}
+	if pkgURL == "" {
+		s.mu.Lock()
+		if s.manifest != nil {
+			if pkg, ok := s.manifest.Packages[s.rid()]; ok {
+				pkgURL = pkg.URL
+			}
+		}
+		s.mu.Unlock()
+	}
+	if pkgURL == "" {
+		if err != nil {
+			return nil, err
+		}
+		return nil, BadRequest("暂未找到可测速的应用包。")
+	}
+
+	probeClient := s.customClient
+	if probeClient == nil {
+		tr := &http.Transport{
+			TLSHandshakeTimeout:   6 * time.Second,
+			ResponseHeaderTimeout: 7 * time.Second,
+			DisableKeepAlives:     true,
+		}
+		if normalized.ProxyUrl != "" {
+			pu, pErr := url.Parse(normalized.ProxyUrl)
+			if pErr != nil {
+				return nil, BadRequest("代理地址无效。")
+			}
+			tr.Proxy = http.ProxyURL(pu)
+		}
+		defer tr.CloseIdleConnections()
+		probeClient = &http.Client{Transport: tr, Timeout: 8 * time.Second}
+	}
+
+	results := make([]MirrorProbeItem, len(candidates))
+	sem := make(chan struct{}, 5)
+	var wg sync.WaitGroup
+	for i, cand := range candidates {
+		wg.Add(1)
+		go func(idx int, preset UpdateMirrorPreset) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[idx] = s.probeSingleMirror(ctx, probeClient, pkgURL, preset)
+		}(i, cand)
+	}
+	wg.Wait()
+
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].OK != results[j].OK {
+			return results[i].OK
+		}
+		if results[i].OK {
+			return results[i].LatencyMs < results[j].LatencyMs
+		}
+		return false
+	})
+
+	out := &MirrorProbeResult{
+		TargetPackageURL: pkgURL,
+		Results:          results,
+	}
+	for _, r := range results {
+		if r.OK {
+			u := r.URL
+			out.RecommendedURL = &u
+			out.RecommendedLabel = r.Label
+			out.FastestMs = r.LatencyMs
+			break
+		}
+	}
+	return out, nil
 }
 
 func (s *SystemUpdateService) TestNetwork(ctx context.Context, settings UpdateNetworkSettings) error {
@@ -383,14 +759,14 @@ func (s *SystemUpdateService) TestNetwork(ctx context.Context, settings UpdateNe
 	if err != nil {
 		return err
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 
-	client, err := s.createClient(normalized, 20*time.Second)
+	client, err := s.createClient(normalized, 25*time.Second)
 	if err != nil {
 		return err
 	}
-	manifest, err := s.loadManifest(reqCtx, client, 10)
+	manifest, err := s.loadManifest(reqCtx, client, normalized, 10, true)
 	if err != nil {
 		return err
 	}
@@ -408,6 +784,7 @@ func (s *SystemUpdateService) TestNetwork(ctx context.Context, settings UpdateNe
 		return err
 	}
 	req.Header.Set("User-Agent", "NestHub-Updates/2.0")
+	req.Header.Set("Range", "bytes=0-63")
 	resp, err := client.Do(req)
 	if err != nil {
 		return BadRequest("连接应用包下载服务失败：" + err.Error())
@@ -445,7 +822,7 @@ func (s *SystemUpdateService) Check(ctx context.Context, force bool) (*SystemUpd
 		return nil, err
 	}
 
-	manifest, err := s.loadManifest(reqCtx, client, 30)
+	manifest, err := s.loadManifest(reqCtx, client, netSettings, 30, true)
 	if err != nil {
 		return nil, err
 	}
@@ -460,15 +837,24 @@ func (s *SystemUpdateService) Check(ctx context.Context, force bool) (*SystemUpd
 	hasUpdate := len(latest) == 40 && latest != current
 
 	if hasUpdate && isHexLen(current, 40) {
-		cmpReq, _ := http.NewRequestWithContext(reqCtx, http.MethodGet,
-			"https://api.github.com/repos/sunnyfancore/NestHub/compare/"+current+"..."+latest, nil)
-		cmpReq.Header.Set("User-Agent", "NestHub-Updates/2.0")
-		if cmpResp, cErr := client.Do(cmpReq); cErr == nil {
-			var cmp struct {
+		var cmp struct {
+			Status string `json:"status"`
+		}
+		cmpURL := "https://api.github.com/repos/sunnyfancore/NestHub/compare/" + current + "..." + latest
+		_, cErr := s.fetchGitHubAPI(reqCtx, client, cmpURL, netSettings, true, func(body []byte) error {
+			var parsed struct {
 				Status string `json:"status"`
 			}
-			_ = json.NewDecoder(cmpResp.Body).Decode(&cmp)
-			cmpResp.Body.Close()
+			if err := json.Unmarshal(body, &parsed); err != nil {
+				return err
+			}
+			if parsed.Status == "" {
+				return errors.New("empty compare status")
+			}
+			cmp = parsed
+			return nil
+		})
+		if cErr == nil && cmp.Status != "" {
 			hasUpdate = cmp.Status == "ahead"
 		}
 	}
@@ -588,84 +974,143 @@ func (s *SystemUpdateService) install(manifest *ReleaseManifest, started string)
 	}
 
 	pkg := manifest.Packages[s.rid()]
-	dlURL, err := downloadURL(pkg.URL, netSettings)
-	if err != nil {
+	if err := ValidateUpdateURL(pkg.URL); err != nil {
 		s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
 		return
 	}
 
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
-	req.Header.Set("User-Agent", "NestHub-Updates/2.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		s.report("failed", "下载失败或超时，请检查网络与下载代理后重试。", started, nil, nil)
-		return
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
-		s.report("failed", "下载失败或超时，请检查网络与下载代理后重试。", started, nil, nil)
-		return
-	}
-
-	outFile, err := os.Create(archive)
-	if err != nil {
-		resp.Body.Close()
-		s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
-		return
-	}
-
-	hasher := sha256.New()
-	buf := make([]byte, 81920)
-	var downloaded int64
-	lastReport := time.Time{}
+	candidates := s.candidateMirrors(netSettings.MirrorUrl, true)
 	expectedSize := pkg.Size
+	downloadedOK := false
+	allChecksumOrSizeFailed := true
+	anyNetworkFailed := false
 
-	for {
-		n, rErr := resp.Body.Read(buf)
-		if n > 0 {
-			downloaded += int64(n)
-			if downloaded > expectedSize {
-				outFile.Close()
-				resp.Body.Close()
-				s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
-				return
-			}
-			if _, wErr := outFile.Write(buf[:n]); wErr != nil {
-				outFile.Close()
-				resp.Body.Close()
-				s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
-				return
-			}
-			_, _ = hasher.Write(buf[:n])
-			if time.Since(lastReport) > time.Second {
-				dlCopy := downloaded
-				totCopy := expectedSize
-				s.report("pulling", "正在下载应用包。", started, &dlCopy, &totCopy)
-				lastReport = time.Now()
-			}
-		}
-		if rErr == io.EOF {
+	for idx, mirror := range candidates {
+		if ctx.Err() != nil {
+			anyNetworkFailed = true
 			break
 		}
-		if rErr != nil {
-			outFile.Close()
+		dlURL, err := downloadURL(pkg.URL, UpdateNetworkSettings{MirrorUrl: mirror})
+		if err != nil {
+			continue
+		}
+		label := mirrorLabel(mirror)
+		if idx > 0 {
+			s.report("pulling", fmt.Sprintf("当前通道异常，正在切换 %s 重试下载…", label), started, nil, nil)
+		}
+
+		attemptCtx, attemptCancel := attemptContext(ctx, 4*time.Minute, idx < len(candidates)-1)
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, dlURL, nil)
+		if err != nil {
+			attemptCancel()
+			anyNetworkFailed = true
+			continue
+		}
+		req.Header.Set("User-Agent", "NestHub-Updates/2.0")
+		resp, err := client.Do(req)
+		if err != nil {
+			attemptCancel()
+			anyNetworkFailed = true
+			allChecksumOrSizeFailed = false
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			resp.Body.Close()
-			s.report("failed", "下载失败或超时，请检查网络与下载代理后重试。", started, nil, nil)
+			attemptCancel()
+			anyNetworkFailed = true
+			allChecksumOrSizeFailed = false
+			continue
+		}
+
+		outFile, err := os.Create(archive)
+		if err != nil {
+			resp.Body.Close()
+			attemptCancel()
+			s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
 			return
 		}
-	}
-	outFile.Close()
-	resp.Body.Close()
 
-	if downloaded != expectedSize {
-		s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
-		return
+		hasher := sha256.New()
+		buf := make([]byte, 81920)
+		var downloaded int64
+		var headerBytes [2]byte
+		var headerLen int
+		lastReport := time.Time{}
+		readFailed := false
+		invalidPayload := false
+
+		for {
+			n, rErr := resp.Body.Read(buf)
+			if n > 0 {
+				if headerLen < 2 {
+					for i := 0; i < n && headerLen < 2; i++ {
+						headerBytes[headerLen] = buf[i]
+						headerLen++
+					}
+					if headerLen == 2 && (headerBytes[0] != 'P' || headerBytes[1] != 'K') {
+						invalidPayload = true
+						break
+					}
+				}
+				downloaded += int64(n)
+				if downloaded > expectedSize {
+					invalidPayload = true
+					break
+				}
+				if _, wErr := outFile.Write(buf[:n]); wErr != nil {
+					outFile.Close()
+					resp.Body.Close()
+					attemptCancel()
+					s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
+					return
+				}
+				_, _ = hasher.Write(buf[:n])
+				if time.Since(lastReport) > time.Second {
+					dlCopy := downloaded
+					totCopy := expectedSize
+					s.report("pulling", fmt.Sprintf("正在通过 %s 下载应用包。", label), started, &dlCopy, &totCopy)
+					lastReport = time.Now()
+				}
+			}
+			if rErr == io.EOF {
+				break
+			}
+			if rErr != nil {
+				readFailed = true
+				break
+			}
+		}
+		outFile.Close()
+		resp.Body.Close()
+		attemptCancel()
+
+		if readFailed {
+			_ = os.Remove(archive)
+			anyNetworkFailed = true
+			allChecksumOrSizeFailed = false
+			continue
+		}
+		if invalidPayload || downloaded != expectedSize {
+			_ = os.Remove(archive)
+			continue
+		}
+
+		s.report("replacing", "正在校验应用包。", started, nil, nil)
+		actualHash := hex.EncodeToString(hasher.Sum(nil))
+		if !strings.EqualFold(actualHash, pkg.SHA256) {
+			_ = os.Remove(archive)
+			continue
+		}
+		downloadedOK = true
+		break
 	}
 
-	s.report("replacing", "正在校验应用包。", started, nil, nil)
-	actualHash := hex.EncodeToString(hasher.Sum(nil))
-	if !strings.EqualFold(actualHash, pkg.SHA256) {
-		s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
+	if !downloadedOK {
+		if allChecksumOrSizeFailed && !anyNetworkFailed {
+			s.report("failed", "应用包校验或安装失败，请检查发布包和数据目录权限。", started, nil, nil)
+		} else {
+			s.report("failed", "所有下载通道均失败或超时，请运行节点测速或检查网络代理后重试。", started, nil, nil)
+		}
 		return
 	}
 

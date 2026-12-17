@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Check, ChevronRight, Clock3, Copy, Download, ExternalLink, Loader2, RefreshCw, Save, Wifi } from 'lucide-vue-next'
+import { AlertTriangle, Check, ChevronRight, Clock3, Copy, Download, ExternalLink, Loader2, RefreshCw, Save, Wifi, Zap } from 'lucide-vue-next'
 import { UiAlert, UiBadge, UiButton, UiInput } from '@/components/ui'
 import { confirmDialog, toast } from '@/composables/useFeedback'
 import { copyText } from '@/lib/utils'
@@ -13,14 +13,45 @@ interface UpdateStatus {
   updateStartedAt?: string | null; downloadedBytes?: number | null; totalBytes?: number | null; updateTaskUpdatedAt?: string | null
   serverTime?: string | null
 }
+interface MirrorProbeItem {
+  label: string
+  url: string
+  ok: boolean
+  latencyMs: number
+  error?: string
+}
+interface MirrorProbeResult {
+  targetPackageUrl?: string
+  recommendedUrl: string | null
+  recommendedLabel?: string
+  fastestMs?: number
+  results: MirrorProbeItem[]
+}
 const info = ref<UpdateStatus | null>(null)
 const network = ref({ proxyUrl: '', mirrorUrl: '' })
 const networkReady = ref(false)
 const networkBusy = ref(false)
+const probing = ref(false)
 const networkMessage = ref('')
 const networkError = ref(false)
+const probeResults = ref<MirrorProbeItem[]>([])
+const probeMap = computed(() => {
+  const map: Record<string, MirrorProbeItem> = {}
+  for (const item of probeResults.value) map[item.url] = item
+  return map
+})
+const customProbeItem = computed(() => {
+  const current = network.value.mirrorUrl.trim().replace(/\/+$/, '')
+  if (!current) return null
+  if (networkPresets.some(p => p.url === current)) return null
+  return probeMap.value[current] || null
+})
 const networkPresets = [
   { label: 'GitHub 直连', url: '' },
+  { label: 'Akams CDN', url: 'https://github.akams.cn' },
+  { label: 'HomeBoyc', url: 'https://ghproxy.homeboyc.cn' },
+  { label: 'HK GH-Proxy', url: 'https://hk.gh-proxy.org' },
+  { label: 'CDN GH-Proxy', url: 'https://cdn.gh-proxy.org' },
   { label: 'GHFast', url: 'https://ghfast.top' },
   { label: 'GH-Proxy', url: 'https://gh-proxy.com' },
   { label: 'GHProxy.net', url: 'https://ghproxy.net' },
@@ -33,11 +64,11 @@ async function loadNetwork() {
 }
 // test 为 true 时只测试连接，保存成功后强制刷新版本信息。
 async function configureNetwork(test: boolean) {
-  if (networkBusy.value || !networkReady.value) return
+  if (networkBusy.value || probing.value || !networkReady.value) return
   networkBusy.value = true; networkMessage.value = ''; networkError.value = false
   try {
     const result = test
-      ? await http.post('/system-updates/network/test', network.value, { timeout: 25000 })
+      ? await http.post('/system-updates/network/test', network.value, { timeout: 30000 })
       : await http.put('/system-updates/network', network.value)
     networkMessage.value = result.data.message
     if (!test) { info.value = null; await check(true) }
@@ -45,6 +76,31 @@ async function configureNetwork(test: boolean) {
     networkError.value = true
     networkMessage.value = error?.response?.data?.message || '操作失败，请检查网络后重试。'
   } finally { networkBusy.value = false }
+}
+async function probeMirrors() {
+  if (networkBusy.value || probing.value || !networkReady.value) return
+  probing.value = true; networkMessage.value = ''; networkError.value = false
+  try {
+    const { data } = await http.post<MirrorProbeResult>('/system-updates/network/probe', {
+      proxyUrl: network.value.proxyUrl,
+      mirrorUrl: network.value.mirrorUrl,
+      candidates: networkPresets,
+    }, { timeout: 45000 })
+    if (disposed) return
+    probeResults.value = data.results || []
+    if (data.recommendedUrl !== null && data.recommendedUrl !== undefined) {
+      network.value.mirrorUrl = data.recommendedUrl
+      const okCount = probeResults.value.filter(r => r.ok).length
+      networkMessage.value = `测速完成（${okCount}/${probeResults.value.length} 可用）：已自动选中最快节点「${data.recommendedLabel || 'GitHub 直连'}」（${data.fastestMs} ms），点击“保存下载设置”即可生效。`
+    } else {
+      networkError.value = true
+      networkMessage.value = '所有候选节点均测速失败，请检查服务器网络、配置代理或部署下方自建 Worker 专属加速。'
+    }
+  } catch (error: any) {
+    if (disposed) return
+    networkError.value = true
+    networkMessage.value = error?.response?.data?.message || '节点测速失败，请检查网络后重试。'
+  } finally { probing.value = false }
 }
 const checking = ref(false)
 const updating = ref(false)
@@ -212,9 +268,44 @@ const composeConfig = `environment:
   # Updates__ProxyUrl: http://代理地址:端口
 volumes:
   - ./data/app:/app/AppData`
+const workerScript = `export default {
+  async fetch(request) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405 })
+    }
+    const url = new URL(request.url)
+    if (url.pathname === '/' || url.pathname === '/health') {
+      return new Response('NestHub GitHub Mirror Ready', { status: 200 })
+    }
+    const target = url.pathname.slice(1) + url.search
+    if (!/^https:\\/\\/(github\\.com\\/sunnyfancore\\/NestHub\\/|api\\.github\\.com\\/repos\\/sunnyfancore\\/NestHub\\/)/i.test(target)) {
+      return new Response('Forbidden', { status: 403 })
+    }
+    const headers = new Headers()
+    headers.set('User-Agent', 'NestHub-Updates/2.0')
+    const range = request.headers.get('range')
+    if (range) headers.set('Range', range)
+    const accept = request.headers.get('accept')
+    if (accept) headers.set('Accept', accept)
+    const upstream = await fetch(target, {
+      method: request.method,
+      headers,
+      redirect: 'follow',
+    })
+    return new Response(upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: upstream.headers,
+    })
+  },
+}`
 async function copyConfig() {
   if (await copyText(composeConfig)) toast.success('部署配置已复制。')
   else toast.warning('复制失败，请手动复制配置。')
+}
+async function copyWorkerScript() {
+  if (await copyText(workerScript)) toast.success('Cloudflare Worker 模板代码已复制。')
+  else toast.warning('复制失败，请手动复制代码。')
 }
 
 const statusVariant = computed(() => {
@@ -224,7 +315,7 @@ const statusVariant = computed(() => {
   if (completed.value || info.value?.latestRevision) return 'success'
   return 'default'
 })
-const networkDisabled = computed(() => !networkReady.value || networkBusy.value || updating.value || uncertain.value)
+const networkDisabled = computed(() => !networkReady.value || networkBusy.value || probing.value || updating.value || uncertain.value)
 
 function stepStyle(index: number) {
   if (stage.value === index && failed.value) return 'bg-[var(--ui-danger-soft)] text-[var(--ui-danger)]'
@@ -259,7 +350,7 @@ function stepStyle(index: number) {
         :description="info.disabledReason || '当前运行容器缺少更新配置。请按下方说明补齐 Compose 并重新创建容器，单独下载应用包不会启用此功能。'" />
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap max-md:[&>button]:min-h-10">
         <UiButton :loading="checking" :disabled="updating" @click="check(true)"><RefreshCw v-if="!checking" class="size-4" />检查更新</UiButton>
-        <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking || networkBusy" @click="apply">
+        <UiButton variant="primary" :loading="updating" :disabled="!info?.updateEnabled || !info?.hasUpdate || uncertain || checking || networkBusy || probing" @click="apply">
           <Download v-if="!updating" class="size-4" />{{ info && !info.updateEnabled ? '需先配置更新服务' : updating ? '更新中' : '更新到最新版' }}
         </UiButton>
         <UiButton v-if="uncertain" @click="resume">继续查看进度</UiButton>
@@ -302,16 +393,35 @@ function stepStyle(index: number) {
         <p class="mt-1 text-[var(--ui-text-muted)]">选择应用包下载通道，保存后立即生效，无需修改 Compose 或重启容器。</p>
       </header>
       <fieldset :disabled="networkDisabled" class="min-w-0 space-y-4">
-        <legend class="mb-2 font-medium">应用包加速</legend>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <legend class="font-medium">应用包加速</legend>
+          <span v-if="probeResults.length" class="text-xs text-[var(--ui-text-muted)]">已测速 {{ probeResults.length }} 个节点（按首包响应耗时）</span>
+        </div>
         <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <UiButton v-for="preset in networkPresets" :key="preset.label" size="sm" class="min-w-0 rounded-full max-md:min-h-10"
             :variant="network.mirrorUrl === preset.url ? 'primary' : 'outline'" :aria-pressed="network.mirrorUrl === preset.url"
-            @click="network.mirrorUrl = preset.url">{{ preset.label }}</UiButton>
+            @click="network.mirrorUrl = preset.url">
+            <span>{{ preset.label }}</span>
+            <span v-if="probeMap[preset.url]" class="ml-1 rounded-full px-1.5 py-0.5 text-[11px] font-mono leading-none tabular-nums"
+              :class="network.mirrorUrl === preset.url
+                ? 'bg-white/20 text-current'
+                : probeMap[preset.url]?.ok
+                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-rose-500/10 text-rose-500'">
+              {{ probeMap[preset.url]?.ok ? `${probeMap[preset.url]?.latencyMs}ms` : (probeMap[preset.url]?.error || '不可用') }}
+            </span>
+          </UiButton>
         </div>
         <div class="space-y-2">
-          <label for="update-mirror" class="block font-medium">自定义加速地址</label>
-          <UiInput class="min-w-0 max-sm:h-11 max-sm:text-base" id="update-mirror" v-model="network.mirrorUrl" placeholder="https://加速服务地址，留空为直连" autocomplete="off" />
-          <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">第三方服务仅加速清单和 ZIP，不代理 GitHub API。请先测试可用性，所有应用包仍校验 SHA-256。</p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="update-mirror" class="block font-medium">自定义加速地址 / 自建 Worker</label>
+            <span v-if="customProbeItem" class="rounded-full px-2 py-0.5 text-xs font-mono tabular-nums"
+              :class="customProbeItem.ok ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-500'">
+              {{ customProbeItem.ok ? `自定义节点可用 · ${customProbeItem.latencyMs}ms` : `自定义节点异常 · ${customProbeItem.error || '不可用'}` }}
+            </span>
+          </div>
+          <UiInput class="min-w-0 max-sm:h-11 max-sm:text-base" id="update-mirror" v-model="network.mirrorUrl" placeholder="https://gh.yourdomain.com 或公益加速地址，留空为直连" autocomplete="off" />
+          <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">加速地址同时用于 GitHub API、更新清单（manifest.json）与应用包 ZIP；主通道超时或异常时会自动切换备用节点，全程校验 Ed25519 签名与 SHA-256。</p>
         </div>
         <div class="space-y-2">
           <label for="update-proxy" class="block font-medium">服务器网络代理（可选）</label>
@@ -319,11 +429,35 @@ function stepStyle(index: number) {
           <p class="text-xs leading-relaxed text-[var(--ui-text-muted)]">Clash / Mihomo 常用 HTTP 7890、SOCKS5 7891，V2Ray 常用 SOCKS5 1080。请填写服务器能访问的代理 IP，容器内 127.0.0.1 指向容器自身。留空使用服务器默认网络。</p>
         </div>
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap max-md:[&>button]:min-h-10">
-          <UiButton :loading="networkBusy" @click="configureNetwork(true)"><Wifi v-if="!networkBusy" class="size-4" />测试连接</UiButton>
-          <UiButton variant="primary" :loading="networkBusy" @click="configureNetwork(false)"><Save v-if="!networkBusy" class="size-4" />保存下载设置</UiButton>
+          <UiButton :loading="probing" :disabled="networkBusy" @click="probeMirrors"><Zap v-if="!probing" class="size-4" />一键测速选最快</UiButton>
+          <UiButton :loading="networkBusy" :disabled="probing" @click="configureNetwork(true)"><Wifi v-if="!networkBusy" class="size-4" />测试当前连接</UiButton>
+          <UiButton variant="primary" :loading="networkBusy" :disabled="probing" @click="configureNetwork(false)"><Save v-if="!networkBusy" class="size-4" />保存下载设置</UiButton>
         </div>
       </fieldset>
       <UiAlert v-if="networkMessage" :variant="networkError ? 'danger' : 'success'" :title="networkMessage" />
+      <details class="group rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)]/50 p-3.5 sm:p-4">
+        <summary class="-m-1 flex cursor-pointer list-none select-none items-center gap-2 rounded-lg p-1 text-sm font-medium outline-none transition-colors hover:text-[var(--ui-accent)] focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] [&::-webkit-details-marker]:hidden">
+          <span class="grid size-5 shrink-0 place-items-center rounded-md bg-[var(--ui-bg)] text-[var(--ui-text-subtle)] transition-colors group-hover:text-[var(--ui-accent)]">
+            <ChevronRight class="size-3.5 transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />
+          </span>
+          自建 Cloudflare Worker 专属加速（晚高峰 24h 稳定，零成本）
+        </summary>
+        <div class="mt-3 space-y-3 text-xs leading-relaxed text-[var(--ui-text-muted)]">
+          <p>公益加速在晚高峰容易限流或掉线。如果你有自己的域名与 Cloudflare 账号，5 分钟即可部署专属加速：仅代理 <code class="rounded bg-[var(--ui-bg)] px-1 py-0.5 text-[var(--ui-text)]">sunnyfancore/NestHub</code> 的 API 与 Release 下载，防止被他人盗刷，且同时加速版本检测与安装包。</p>
+          <ol class="list-decimal space-y-1 pl-4">
+            <li>登录 Cloudflare 控制台 → Workers &amp; Pages → 创建 Worker，粘贴下方代码并部署。</li>
+            <li>在 Worker 的「设置 → 域和路由」中绑定自己的子域名（如 <code class="rounded bg-[var(--ui-bg)] px-1 py-0.5 text-[var(--ui-text)]">https://gh.yourdomain.com</code>，请勿使用默认 <code class="rounded bg-[var(--ui-bg)] px-1 py-0.5 text-[var(--ui-text)]">*.workers.dev</code>）。</li>
+            <li>浏览器打开该域名看到 <code class="rounded bg-[var(--ui-bg)] px-1 py-0.5 text-[var(--ui-text)]">NestHub GitHub Mirror Ready</code> 后，填入上方「自定义加速地址」并保存即可。</li>
+          </ol>
+          <div class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-bg)] p-3">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span class="font-medium text-[var(--ui-text)]">Cloudflare Worker 模板（只放行 NestHub 仓库）</span>
+              <UiButton size="sm" @click="copyWorkerScript"><Copy class="size-3.5" />复制 Worker 代码</UiButton>
+            </div>
+            <pre class="overflow-x-auto text-[11px] leading-5 text-[var(--ui-text)]"><code>{{ workerScript }}</code></pre>
+          </div>
+        </div>
+      </details>
     </section>
 
     <details class="group rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg)] shadow-2xs p-4 sm:p-6" :open="!!info && !info.updateEnabled">
