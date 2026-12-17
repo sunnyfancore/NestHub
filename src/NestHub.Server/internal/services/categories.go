@@ -47,7 +47,7 @@ func (s *CategoryService) validateParent(ctx context.Context, tenantID string, s
 	}
 
 	var parentParent sql.NullString
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT parent_id FROM folders WHERE deleted_at IS NULL AND id = ? AND tenant_id = ? LIMIT 1`,
 		pid, tenantID,
 	).Scan(&parentParent)
@@ -207,7 +207,7 @@ func (s *CategoryService) UpdateOrder(ctx context.Context, orderedIDs []string, 
 		args = append(args, id)
 	}
 
-	rows, err := s.store.DB.QueryContext(ctx,
+	rows, err := s.store.Read().QueryContext(ctx,
 		`SELECT id, parent_id FROM folders WHERE deleted_at IS NULL AND tenant_id = ? AND id IN (`+placeholders+`)`,
 		args...,
 	)
@@ -277,7 +277,7 @@ func (s *CategoryService) hasDuplicateName(ctx context.Context, tenantID string,
 		args = append(args, *excludeID)
 	}
 	var count int
-	if err := s.store.DB.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+	if err := s.store.Read().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return false, err
 	}
 	return count > 0, nil

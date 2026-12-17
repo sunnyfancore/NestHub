@@ -9,12 +9,14 @@ export interface AppInfo {
   tenantName: string
 }
 
-export async function getAppInfo(): Promise<AppInfo> {
-  const { data } = await http.get<AppInfo>('/app-info')
+export async function getAppInfo(targetTenantId?: string): Promise<AppInfo> {
+  const params = targetTenantId ? { targetTenantId } : {}
+  const { data } = await http.get<AppInfo>('/app-info', { params })
   return data
 }
 
-export async function getDashboardSummary(): Promise<DashboardSummary> {
-  const { data } = await http.get<DashboardSummary>('/dashboard/summary')
+export async function getDashboardSummary(targetTenantId?: string): Promise<DashboardSummary> {
+  const params = targetTenantId ? { targetTenantId } : {}
+  const { data } = await http.get<DashboardSummary>('/dashboard/summary', { params })
   return data
 }

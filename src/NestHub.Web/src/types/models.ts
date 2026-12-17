@@ -459,6 +459,7 @@ export interface DashboardSummary {
   brokenLinkCount?: number
   intranetLinkCount?: number
   brokenIconCount?: number
+  autoIconCount?: number
   pendingSubmissionCount?: number
   trashCount?: number
   topLinks?: DashboardTopLink[]
@@ -598,6 +599,7 @@ export interface AiOrganizeApplyResult {
   updated: number
   categoriesCreated: number
   skipped: number
+  snapshotFile?: string
 }
 
 export type AiCategoryActionType = 'create' | 'rename' | 'reparent' | 'merge' | 'reorder' | 'delete_empty'
@@ -642,6 +644,7 @@ export interface AiCategoryApplyResult {
   reordered: number
   deleted: number
   skipped: number
+  snapshotFile?: string
 }
 
 export interface AiTagMergeGroup {

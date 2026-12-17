@@ -79,6 +79,8 @@ const aiModel = ref('')
 const aiLoadError = ref('')
 const savedCustomPrompt = ref('')
 const extraPrompt = ref('')
+/** 应用大范围 AI 调整前默认在服务端生成一份 JSON 快照，方便在「数据备份」中一键回滚。 */
+const autoSnapshot = ref(true)
 
 let runSeq = 0
 
@@ -229,7 +231,7 @@ async function confirmApplyCategories() {
   catApplying.value = true
   try {
     const payload: AiCategoryAction[] = chosen.map(({ _key: _omit, ...rest }) => rest)
-    const res = await applyAiCategories(payload, tenant)
+    const res = await applyAiCategories(payload, tenant, autoSnapshot.value)
     if (seq !== runSeq || tenant !== props.targetTenantId) return
     const parts: string[] = []
     if (res.created) parts.push(`新建 ${res.created} 个`)
@@ -238,7 +240,8 @@ async function confirmApplyCategories() {
     if (res.merged) parts.push(`合并 ${res.merged} 个`)
     if (res.reordered) parts.push(`重排 ${res.reordered} 个`)
     if (res.deleted) parts.push(`移入回收站 ${res.deleted} 个`)
-    toast.success(`分类自动整理完成：${parts.length ? parts.join('，') : '无变更'}。`)
+    const snapHint = res.snapshotFile ? '（已自动留底快照，可在数据备份恢复）' : ''
+    toast.success(`分类自动整理完成：${parts.length ? parts.join('，') : '无变更'}${snapHint}。`)
     emit('applied')
     emit('update:open', false)
   } catch (error: any) {
@@ -272,6 +275,7 @@ const totalCount = ref(0)
 const currentBatch = ref(0)
 const totalBatches = ref(0)
 const batchErrors = ref<string[]>([])
+const failedChunks = ref<AdminLinkItem[][]>([])
 const suggestions = ref<AiOrganizeSuggestion[]>([])
 const checkedLinkIds = ref(new Set<string>())
 
@@ -409,6 +413,7 @@ async function startLinkOrganize() {
   currentBatch.value = 0
   totalBatches.value = Math.ceil(list.length / BATCH_SIZE)
   batchErrors.value = []
+  failedChunks.value = []
   suggestions.value = []
   checkedLinkIds.value = new Set()
   editingRowId.value = ''
@@ -418,6 +423,7 @@ async function startLinkOrganize() {
   const nextChecked = new Set<string>()
   const collected: AiOrganizeSuggestion[] = []
   const plannedNewMap = new Map<string, AiExtraCategory>()
+  const failed: AdminLinkItem[][] = []
 
   try {
     for (let i = 0; i < list.length; i += BATCH_SIZE) {
@@ -443,8 +449,74 @@ async function startLinkOrganize() {
         if (seq !== runSeq || !props.open || tenant !== props.targetTenantId) return
         const msg = error?.response?.data?.message || error?.message || '模型请求超时或返回异常'
         batchErrors.value.push(`第 ${currentBatch.value} 批（${chunk.length} 条）失败：${msg}`)
+        failed.push(chunk)
+        failedChunks.value = [...failed]
       } finally {
         if (seq === runSeq) processedCount.value = Math.min(list.length, i + chunk.length)
+      }
+    }
+    if (seq === runSeq && props.open) linkStage.value = 'review'
+  } finally {
+    if (seq === runSeq) analyzingLinks.value = false
+  }
+}
+
+async function retryFailedLinkBatches() {
+  if (analyzingLinks.value || applyingLinks.value || !failedChunks.value.length) return
+  const chunksToRetry = [...failedChunks.value]
+  const seq = ++runSeq
+  const tenant = props.targetTenantId
+  linkStage.value = 'running'
+  analyzingLinks.value = true
+  stopRequested.value = false
+  batchErrors.value = []
+  failedChunks.value = []
+  totalCount.value = chunksToRetry.reduce((sum, c) => sum + c.length, 0)
+  processedCount.value = 0
+  currentBatch.value = 0
+  totalBatches.value = chunksToRetry.length
+
+  const collected = [...suggestions.value]
+  const nextChecked = new Set(checkedLinkIds.value)
+  const plannedNewMap = new Map<string, AiExtraCategory>()
+  for (const item of collected) {
+    if (item.isNewCategory && item.categoryName) {
+      const key = `${item.newCategoryParentId || ''}|${item.categoryName.toLowerCase()}`
+      if (!plannedNewMap.has(key)) {
+        plannedNewMap.set(key, { name: item.categoryName, parentId: item.newCategoryParentId || undefined })
+      }
+    }
+  }
+  const stillFailed: AdminLinkItem[][] = []
+
+  try {
+    for (let idx = 0; idx < chunksToRetry.length; idx++) {
+      if (stopRequested.value || seq !== runSeq || !props.open || tenant !== props.targetTenantId) break
+      currentBatch.value = idx + 1
+      const chunk = chunksToRetry[idx]!
+      try {
+        const items = await runSingleBatchWithRetry(chunk, [...plannedNewMap.values()], tenant)
+        if (seq !== runSeq || !props.open || tenant !== props.targetTenantId) return
+        for (const item of items) {
+          collected.push(item)
+          if (item.changed) nextChecked.add(item.id)
+          if (item.isNewCategory && item.categoryName) {
+            const key = `${item.newCategoryParentId || ''}|${item.categoryName.toLowerCase()}`
+            if (!plannedNewMap.has(key)) {
+              plannedNewMap.set(key, { name: item.categoryName, parentId: item.newCategoryParentId || undefined })
+            }
+          }
+        }
+        suggestions.value = [...collected]
+        checkedLinkIds.value = new Set(nextChecked)
+      } catch (error: any) {
+        if (seq !== runSeq || !props.open || tenant !== props.targetTenantId) return
+        const msg = error?.response?.data?.message || error?.message || '模型请求超时或返回异常'
+        batchErrors.value.push(`重试第 ${currentBatch.value} 批（${chunk.length} 条）失败：${msg}`)
+        stillFailed.push(chunk)
+        failedChunks.value = [...stillFailed]
+      } finally {
+        if (seq === runSeq) processedCount.value = Math.min(totalCount.value, processedCount.value + chunk.length)
       }
     }
     if (seq === runSeq && props.open) linkStage.value = 'review'
@@ -494,17 +566,20 @@ async function confirmApplyLinks() {
       newCategoryName: applyFields.value.category && item.isNewCategory ? item.categoryName : undefined,
       newCategoryParentId: applyFields.value.category && item.isNewCategory ? item.newCategoryParentId : undefined,
     }))
+    let snapshotSaved = ''
     for (let i = 0; i < changes.length; i += 200) {
-      const res = await applyAiOrganize(changes.slice(i, i + 200), tenant)
+      const res = await applyAiOrganize(changes.slice(i, i + 200), tenant, i === 0 && autoSnapshot.value)
       if (seq !== runSeq || tenant !== props.targetTenantId) return
       totalUpdated += res.updated || 0
       totalCreatedCats += res.categoriesCreated || 0
       totalSkipped += res.skipped || 0
+      if (res.snapshotFile) snapshotSaved = res.snapshotFile
     }
     const parts = [`已更新 ${totalUpdated} 条书签`]
     if (totalCreatedCats > 0) parts.push(`新建 ${totalCreatedCats} 个分类`)
     if (totalSkipped > 0) parts.push(`跳过 ${totalSkipped} 条`)
-    toast.success(`书签整理完成：${parts.join('，')}。`)
+    const snapHint = snapshotSaved ? '（已自动留底快照，可在数据备份恢复）' : ''
+    toast.success(`书签整理完成：${parts.join('，')}${snapHint}。`)
     emit('applied')
     emit('update:open', false)
   } catch (error: any) {
@@ -797,6 +872,7 @@ function resetAll() {
   currentBatch.value = 0
   totalBatches.value = 0
   batchErrors.value = []
+  failedChunks.value = []
   suggestions.value = []
   checkedLinkIds.value = new Set()
   editingRowId.value = ''
@@ -1410,7 +1486,13 @@ function goToAiSettings() {
             variant="warning"
             :title="`有 ${batchErrors.length} 个批次分析失败（已保留其余成功结果）`"
             :description="batchErrors.slice(0, 3).join('；')"
-          />
+          >
+            <template v-if="failedChunks.length" #action>
+              <UiButton size="sm" variant="primary" @click="retryFailedLinkBatches">
+                重试失败批次（{{ failedChunks.reduce((s, c) => s + c.length, 0) }} 条）
+              </UiButton>
+            </template>
+          </UiAlert>
 
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2 text-xs">
             <div class="flex flex-wrap items-center gap-1.5">
@@ -1612,6 +1694,10 @@ function goToAiSettings() {
           </UiButton>
         </template>
         <template v-else-if="catStage === 'review'">
+          <label class="mr-auto inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ui-text-muted)]">
+            <UiCheckbox v-model="autoSnapshot" :disabled="catApplying" />
+            <span>应用前自动保存快照（可一键回滚）</span>
+          </label>
           <UiButton variant="outline" :disabled="catApplying" @click="catStage = 'config'">重新配置</UiButton>
           <UiButton variant="primary" :loading="catApplying" :disabled="!catCheckedKeys.size" @click="confirmApplyCategories">
             <Check v-if="!catApplying" class="size-4" aria-hidden="true" />应用已勾选调整（{{ catCheckedKeys.size }}）
@@ -1631,6 +1717,10 @@ function goToAiSettings() {
           <UiButton variant="outline" :disabled="stopRequested" @click="stopRequested = true">停止并预览</UiButton>
         </template>
         <template v-else>
+          <label class="mr-auto inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ui-text-muted)]">
+            <UiCheckbox v-model="autoSnapshot" :disabled="applyingLinks" />
+            <span>应用前自动保存快照（可一键回滚）</span>
+          </label>
           <UiButton variant="outline" :disabled="applyingLinks" @click="linkStage = 'config'">重新配置</UiButton>
           <UiButton variant="primary" :loading="applyingLinks" :disabled="!checkedLinkIds.size" @click="confirmApplyLinks">
             <Check v-if="!applyingLinks" class="size-4" aria-hidden="true" />应用已勾选变更（{{ checkedLinkIds.size }}）

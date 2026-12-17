@@ -186,7 +186,8 @@ type AIOrganizeChangeInput struct {
 }
 
 type AIOrganizeApplyInput struct {
-	Changes []AIOrganizeChangeInput `json:"changes"`
+	Changes      []AIOrganizeChangeInput `json:"changes"`
+	AutoSnapshot bool                    `json:"autoSnapshot,omitempty"`
 }
 
 // stripJSONFence removes optional Markdown ```json ... ``` wrappers or surrounding prose that some models emit.
@@ -693,7 +694,8 @@ type AICategoryPlanResult struct {
 }
 
 type AICategoryApplyInput struct {
-	Actions []AICategoryAction `json:"actions"`
+	Actions      []AICategoryAction `json:"actions"`
+	AutoSnapshot bool               `json:"autoSnapshot,omitempty"`
 }
 
 // CategoriesPlan inspects the entire visible category hierarchy and bookmark distribution to propose

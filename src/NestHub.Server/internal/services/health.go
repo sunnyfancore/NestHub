@@ -51,12 +51,23 @@ func probe(ctx context.Context, raw string) int {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	for _, method := range []string{"HEAD", "GET"} {
-		req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	attempts := []struct {
+		method   string
+		useRange bool
+	}{
+		{http.MethodHead, false},
+		{http.MethodGet, true},
+		{http.MethodGet, false},
+	}
+	for i, att := range attempts {
+		req, err := http.NewRequestWithContext(ctx, att.method, u.String(), nil)
 		if err != nil {
 			return 3
 		}
-		if method == "GET" {
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+		if att.useRange {
 			req.Header.Set("Range", "bytes=0-0")
 		}
 		resp, err := healthClient.Do(req)
@@ -67,10 +78,18 @@ func probe(ctx context.Context, raw string) int {
 			}
 			return 3
 		}
+		// Avoid downloading large response bodies; close immediately after status inspection.
 		resp.Body.Close()
 		code := resp.StatusCode
-		if method == "HEAD" && (code == 405 || code == 403 || code == 501) {
+		if i == 0 && (code == 400 || code == 403 || code == 405 || code == 406 || code == 418 || code == 501) {
 			continue
+		}
+		if i == 1 && (code == 400 || code == 416) {
+			continue
+		}
+		if code == 401 || code == 403 || code == 418 || code == 429 {
+			// Login-gated apps, WAF/Cloudflare challenges, or anti-bot responses confirm the service is reachable.
+			return 1
 		}
 		switch code / 100 {
 		case 2:

@@ -403,7 +403,7 @@ func (s *AuthService) buildAuthResponse(ctx context.Context, tenant *models.Tena
 }
 
 func (s *AuthService) findTenantByEmail(ctx context.Context, email string) (*models.Tenant, error) {
-	row := s.store.DB.QueryRowContext(ctx,
+	row := s.store.Read().QueryRowContext(ctx,
 		`SELECT id, name, email, display_name, password_hash, token_version, last_login_at, is_active, is_super_admin, created_at, updated_at
 		 FROM tenants WHERE LOWER(email) = ? LIMIT 1`,
 		email,
@@ -412,7 +412,7 @@ func (s *AuthService) findTenantByEmail(ctx context.Context, email string) (*mod
 }
 
 func (s *AuthService) findTenantByID(ctx context.Context, id string) (*models.Tenant, error) {
-	row := s.store.DB.QueryRowContext(ctx,
+	row := s.store.Read().QueryRowContext(ctx,
 		`SELECT id, name, email, display_name, password_hash, token_version, last_login_at, is_active, is_super_admin, created_at, updated_at
 		 FROM tenants WHERE id = ? LIMIT 1`,
 		id,

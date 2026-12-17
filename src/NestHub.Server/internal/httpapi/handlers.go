@@ -596,7 +596,7 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAppInfo(w http.ResponseWriter, r *http.Request) {
-	res, err := s.adminSvc.GetAppInfo(r.Context(), GetTenantContext(r.Context()))
+	res, err := s.adminSvc.GetAppInfo(r.Context(), resolveTargetTenant(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -605,7 +605,7 @@ func (s *Server) handleAppInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) {
-	res, err := s.adminSvc.GetDashboardSummary(r.Context(), GetTenantContext(r.Context()), s.iconSvc)
+	res, err := s.adminSvc.GetDashboardSummary(r.Context(), resolveTargetTenant(r), s.iconSvc)
 	if err != nil {
 		writeError(w, err)
 		return

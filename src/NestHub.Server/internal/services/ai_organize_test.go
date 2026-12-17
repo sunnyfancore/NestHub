@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nesthub/internal/cache"
+	"nesthub/internal/models"
 )
 
 func TestExtractJSONPayloadWithThinkAndFence(t *testing.T) {
@@ -329,4 +330,57 @@ func TestAIDiscoverCNOnlyAndPublicInheritance(t *testing.T) {
 		t.Fatalf("expected duplicate skip on re-apply, got %#v (err=%v)", again, err)
 	}
 }
+
+func TestHealthCheckBrowserHeadersAndWAFStatus(t *testing.T) {
+	var seenUA string
+	var statusToReturn int
+	mockService(t, healthClient, func(w http.ResponseWriter, r *http.Request) {
+		seenUA = r.Header.Get("User-Agent")
+		w.WriteHeader(statusToReturn)
+	})
+
+	for _, aliveCode := range []int{200, 401, 403, 418, 429} {
+		statusToReturn = aliveCode
+		if got := probe(t.Context(), "https://example.org/app"); got != 1 {
+			t.Fatalf("HTTP %d should be treated as alive (1), got %d", aliveCode, got)
+		}
+		if !strings.Contains(seenUA, "Mozilla/5.0") {
+			t.Fatalf("expected browser User-Agent, got %q", seenUA)
+		}
+	}
+	for _, brokenCode := range []int{404, 410, 500, 503} {
+		statusToReturn = brokenCode
+		if got := probe(t.Context(), "https://example.org/dead"); got != 3 {
+			t.Fatalf("HTTP %d should be treated as broken (3), got %d", brokenCode, got)
+		}
+	}
+}
+
+func TestPreAISnapshotAndBrokenIconCalibration(t *testing.T) {
+	store := featureStore(t)
+	svc := NewAdminService(store, cache.NewPortalCache())
+	ctx := t.Context()
+	now := store.TimeArg(time.Now().UTC())
+
+	store.DB.ExecContext(ctx, `INSERT INTO folders(id,tenant_id,name,is_private,created_at,updated_at) VALUES('f1','a','工具',0,?,?)`, now, now)
+	// Link with empty icon_url (uses auto proxy icon -> should count as autoIconCount, NOT brokenIconCount).
+	store.DB.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,created_at,updated_at) VALUES('l-auto','a','f1','GitHub','https://github.com',?,?)`, now, now)
+	// Link with invalid icon_url -> MUST count as brokenIconCount=1.
+	store.DB.ExecContext(ctx, `INSERT INTO bookmarks(id,tenant_id,folder_id,title,url,icon_url,created_at,updated_at) VALUES('l-bad','a','f1','Bad','https://example.org','javascript:alert(1)',?,?)`, now, now)
+
+	summary, err := svc.GetDashboardSummary(ctx, &models.TenantContext{TenantID: "a", UserID: "a", TenantName: "a"})
+	if err != nil {
+		t.Fatalf("GetDashboardSummary: %v", err)
+	}
+	if summary.AutoIconCount != 1 || summary.BrokenIconCount != 1 {
+		t.Fatalf("expected autoIconCount=1 brokenIconCount=1, got auto=%d broken=%d", summary.AutoIconCount, summary.BrokenIconCount)
+	}
+
+	snapDir := t.TempDir()
+	file, err := svc.SavePreAISnapshot(ctx, snapDir)
+	if err != nil || !strings.HasPrefix(file, "nesthub-backup-") {
+		t.Fatalf("SavePreAISnapshot failed: file=%q err=%v", file, err)
+	}
+}
+
 

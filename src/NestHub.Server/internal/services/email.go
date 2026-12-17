@@ -49,7 +49,7 @@ func (s *EmailService) getRawSetting(ctx context.Context) (*models.SmtpSetting, 
 	var cfg models.SmtpSetting
 	var useSslRaw, createdRaw, updatedRaw any
 	var password, fromEmail, fromName sql.NullString
-	err := s.store.DB.QueryRowContext(ctx,
+	err := s.store.Read().QueryRowContext(ctx,
 		`SELECT id, host, port, use_ssl, username, password, from_email, from_name, created_at, updated_at FROM smtp_settings LIMIT 1`,
 	).Scan(&cfg.ID, &cfg.Host, &cfg.Port, &useSslRaw, &cfg.Username, &password, &fromEmail, &fromName, &createdRaw, &updatedRaw)
 	if err == sql.ErrNoRows {

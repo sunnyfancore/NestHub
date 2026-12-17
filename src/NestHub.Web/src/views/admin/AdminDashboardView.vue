@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Activity,
   ArrowRight,
@@ -30,28 +31,35 @@ import type { DashboardSummary } from '@/types/models'
 interface KpiCard { label: string; value: string; hint: string; icon: Component; to: string; tone: 'accent' | 'slate'; numeric: boolean }
 interface QuickAction { title: string; description: string; to: string; icon: Component }
 
+const route = useRoute()
 const authStore = useAuthStore()
+const targetTenantId = computed(() => (route.meta?.targetTenantId as string) || undefined)
+const isPublicSpace = computed(() => Boolean(targetTenantId.value))
+let loadSeq = 0
+
 const loading = ref(false)
 const appInfo = ref<AppInfo | null>(null)
 const summary = ref<DashboardSummary | null>(null)
 const loadError = ref('')
 
 async function load() {
-  if (loading.value) return
+  const seq = ++loadSeq
+  const tenant = targetTenantId.value
   loading.value = true
   loadError.value = ''
 
   try {
     const [info, cockpit] = await Promise.all([
-      getAppInfo(),
-      getDashboardSummary().catch(() => null),
+      getAppInfo(tenant),
+      getDashboardSummary(tenant).catch(() => null),
     ])
+    if (seq !== loadSeq || tenant !== targetTenantId.value) return
     appInfo.value = info
     summary.value = cockpit
   } catch (error: any) {
-    loadError.value = error?.response?.data?.message || '获取后台概览失败。'
+    if (seq === loadSeq) loadError.value = error?.response?.data?.message || '获取后台概览失败。'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -70,7 +78,11 @@ const cacheHitRate = computed(() => {
 
 const abnormalLinks = computed(() => (summary.value?.brokenLinkCount ?? 0) + (summary.value?.intranetLinkCount ?? 0))
 
-onMounted(load)
+watch(targetTenantId, () => {
+  appInfo.value = null
+  summary.value = null
+  void load()
+}, { immediate: true })
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -89,21 +101,23 @@ const numberFormat = new Intl.NumberFormat('zh-CN')
 const PLACEHOLDER = '—'
 const formatCount = (value?: number | null) => (appInfo.value && typeof value === 'number' ? numberFormat.format(value) : PLACEHOLDER)
 
+const spaceRoute = (slug: string) => (isPublicSpace.value ? `/admin/public-${slug}` : `/admin/${slug}`)
+
 const kpis = computed<KpiCard[]>(() => [
-  { label: '当前租户', value: appInfo.value?.tenantName || PLACEHOLDER, hint: '站点设置', icon: Building2, to: '/admin/site', tone: 'slate', numeric: false },
-  { label: '分类数量', value: formatCount(appInfo.value?.categoryCount), hint: '管理分类', icon: FolderTree, to: '/admin/categories', tone: 'accent', numeric: true },
-  { label: '链接数量', value: formatCount(appInfo.value?.linkCount), hint: '管理链接', icon: Link2, to: '/admin/links', tone: 'accent', numeric: true },
+  { label: isPublicSpace.value ? '当前空间' : '当前租户', value: isPublicSpace.value ? '公共导航空间' : (appInfo.value?.tenantName || PLACEHOLDER), hint: '站点设置', icon: Building2, to: spaceRoute('site'), tone: 'slate', numeric: false },
+  { label: '分类数量', value: formatCount(appInfo.value?.categoryCount), hint: '管理分类', icon: FolderTree, to: spaceRoute('categories'), tone: 'accent', numeric: true },
+  { label: '链接数量', value: formatCount(appInfo.value?.linkCount), hint: '管理链接', icon: Link2, to: spaceRoute('links'), tone: 'accent', numeric: true },
   { label: '应用版本', value: appInfo.value?.appVersion || PLACEHOLDER, hint: appInfo.value?.runtimeVersion ? `运行时 ${appInfo.value.runtimeVersion}` : '版本信息', icon: Sparkles, to: authStore.isSuperAdmin ? '/admin/updates' : '/admin/backup', tone: 'slate', numeric: true },
 ])
 
-const quickActions: QuickAction[] = [
-  { title: '分类管理', description: '创建一级 / 二级分类，拖拽调整排序。', to: '/admin/categories', icon: FolderTree },
-  { title: '链接管理', description: '添加、编辑、巡检和 AI 批量整理书签。', to: '/admin/links', icon: Link2 },
-  { title: '书签导入', description: '从浏览器 HTML 书签文件批量导入。', to: '/admin/import', icon: Upload },
-  { title: '主题外观', description: '为 PC 与手机分别挑选前台主题。', to: '/admin/themes', icon: Palette },
+const quickActions = computed<QuickAction[]>(() => [
+  { title: isPublicSpace.value ? '公共分类' : '分类管理', description: '创建一级 / 二级分类，拖拽或 AI 自动整理。', to: spaceRoute('categories'), icon: FolderTree },
+  { title: isPublicSpace.value ? '公共链接' : '链接管理', description: '添加、编辑、巡检、AI 发现好站与深度整理。', to: spaceRoute('links'), icon: Link2 },
+  { title: isPublicSpace.value ? '公共书签导入' : '书签导入', description: '从浏览器 HTML 书签文件批量导入。', to: spaceRoute('import'), icon: Upload },
+  { title: isPublicSpace.value ? '公共主题外观' : '主题外观', description: '为 PC 与手机分别挑选前台主题。', to: spaceRoute('themes'), icon: Palette },
   { title: '书签分享', description: '生成临时分享链接，发给朋友查看。', to: '/admin/share', icon: Share2 },
   { title: '数据备份', description: '导出与恢复 JSON / HTML 备份及自动同步。', to: '/admin/backup', icon: HardDriveDownload },
-]
+])
 </script>
 
 <template>
@@ -112,29 +126,29 @@ const quickActions: QuickAction[] = [
     <section class="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
       <div class="min-w-0">
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <UiBadge variant="accent" dot>{{ tenantName }}</UiBadge>
+          <UiBadge variant="accent" dot>{{ isPublicSpace ? '公共导航空间' : tenantName }}</UiBadge>
           <UiBadge v-if="authStore.isSuperAdmin" variant="outline">超级管理员</UiBadge>
           <UiSpinner v-if="loading" label="正在同步" />
         </div>
         <h1 class="break-words text-2xl font-semibold tracking-[-0.02em] text-[var(--ui-text)] sm:text-[28px]">
-          {{ greeting }}，{{ displayName }}
+          {{ isPublicSpace ? '公共导航工作台' : `${greeting}，${displayName}` }}
         </h1>
         <p class="mt-1.5 max-w-xl text-sm leading-relaxed text-[var(--ui-text-muted)]">
-          在这里管理导航站的分类、链接、主题与系统设置。
+          {{ isPublicSpace ? '正在管理对所有访客公开展示的公共导航空间，左侧可随时切回「我的空间」。' : '在这里管理导航站的分类、链接、主题与系统设置。' }}
         </p>
       </div>
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-        <RouterLink to="/" custom v-slot="{ navigate }">
+        <RouterLink :to="isPublicSpace ? { path: '/', query: { view: 'public' } } : '/'" custom v-slot="{ navigate }">
           <UiButton variant="outline" size="md" class="h-10 sm:h-9" @click="navigate">
-            <ExternalLink class="size-4" aria-hidden="true" />前往前台
+            <ExternalLink class="size-4" aria-hidden="true" />{{ isPublicSpace ? '预览公共前台' : '前往前台' }}
           </UiButton>
         </RouterLink>
-        <RouterLink to="/admin/categories" custom v-slot="{ navigate }">
+        <RouterLink :to="spaceRoute('categories')" custom v-slot="{ navigate }">
           <UiButton variant="outline" size="md" class="h-10 sm:h-9" @click="navigate">
             <FolderTree class="size-4" aria-hidden="true" />分类管理
           </UiButton>
         </RouterLink>
-        <RouterLink to="/admin/links" custom v-slot="{ navigate }">
+        <RouterLink :to="spaceRoute('links')" custom v-slot="{ navigate }">
           <UiButton variant="primary" size="md" class="order-first col-span-2 h-10 sm:order-none sm:h-9" @click="navigate">
             <Link2 class="size-4" aria-hidden="true" />管理链接
           </UiButton>
@@ -191,10 +205,10 @@ const quickActions: QuickAction[] = [
           <h2 class="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ui-text)]">
             <Activity class="size-4 text-[var(--ui-accent)]" aria-hidden="true" />空间健康与安全
           </h2>
-          <RouterLink to="/admin/links" class="text-xs font-medium text-[var(--ui-accent)] hover:underline">去处理</RouterLink>
+          <RouterLink :to="spaceRoute('links')" class="text-xs font-medium text-[var(--ui-accent)] hover:underline">去处理</RouterLink>
         </div>
         <div class="grid grid-cols-2 gap-2.5">
-          <RouterLink to="/admin/links" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+          <RouterLink :to="spaceRoute('links')" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
             <div class="text-xs text-[var(--ui-text-subtle)]">异常 / 失效链接</div>
             <div class="mt-1 flex items-baseline gap-2">
               <span class="text-xl font-semibold tabular-nums" :class="(summary.brokenLinkCount ?? 0) > 0 ? 'text-[var(--ui-danger)]' : 'text-[var(--ui-text)]'">
@@ -203,19 +217,22 @@ const quickActions: QuickAction[] = [
               <span class="text-[11px] text-[var(--ui-text-muted)]">失效 {{ summary.brokenLinkCount ?? 0 }} · 超时 {{ summary.intranetLinkCount ?? 0 }}</span>
             </div>
           </RouterLink>
-          <RouterLink to="/admin/links" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+          <RouterLink :to="spaceRoute('links')" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
             <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><ImageOff class="size-3" aria-hidden="true" />待修复破图</div>
-            <div class="mt-1 text-xl font-semibold tabular-nums" :class="(summary.brokenIconCount ?? 0) > 0 ? 'text-[var(--ui-warning)]' : 'text-[var(--ui-text)]'">
-              {{ summary.brokenIconCount ?? 0 }}
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-xl font-semibold tabular-nums" :class="(summary.brokenIconCount ?? 0) > 0 ? 'text-[var(--ui-warning)]' : 'text-[var(--ui-text)]'">
+                {{ summary.brokenIconCount ?? 0 }}
+              </span>
+              <span v-if="summary.autoIconCount" class="text-[11px] text-[var(--ui-text-muted)]">自动图标 {{ summary.autoIconCount }}</span>
             </div>
           </RouterLink>
-          <RouterLink to="/admin/submissions" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+          <RouterLink :to="spaceRoute('submissions')" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
             <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><Inbox class="size-3" aria-hidden="true" />待审投稿</div>
             <div class="mt-1 text-xl font-semibold tabular-nums" :class="(summary.pendingSubmissionCount ?? 0) > 0 ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text)]'">
               {{ summary.pendingSubmissionCount ?? 0 }}
             </div>
           </RouterLink>
-          <RouterLink to="/admin/trash" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
+          <RouterLink :to="spaceRoute('trash')" class="rounded-xl border border-[var(--ui-border)] bg-[var(--ui-subtle)] px-3 py-2.5 transition-colors hover:border-[var(--ui-border-strong)]">
             <div class="inline-flex items-center gap-1 text-xs text-[var(--ui-text-subtle)]"><Trash2 class="size-3" aria-hidden="true" />回收站</div>
             <div class="mt-1 text-xl font-semibold tabular-nums text-[var(--ui-text)]">
               {{ summary.trashCount ?? 0 }}

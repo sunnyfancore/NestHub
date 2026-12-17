@@ -254,6 +254,35 @@ func (s *AdminService) RunBackup(ctx context.Context, root string, scheduled boo
 	return map[string]any{"fileName": name, "uploadedToWebdav": c.URL != "", "message": "备份完成。"}, nil
 }
 
+// SavePreAISnapshot writes a standard server-local JSON snapshot before AI reorganizations
+// so users can 1-click rollback from the Backup page if desired.
+func (s *AdminService) SavePreAISnapshot(ctx context.Context, root string) (string, error) {
+	if strings.TrimSpace(root) == "" {
+		return "", nil
+	}
+	if !s.backupMu.TryLock() {
+		return "", nil
+	}
+	defer s.backupMu.Unlock()
+	c, err := s.BackupConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	keep := c.Keep
+	if keep < 10 {
+		keep = 10
+	}
+	name := time.Now().UTC().Format(backupPattern)
+	data, err := s.archive(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err = saveArchive(filepath.Join(root, "backups", "auto"), name, data, keep); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 // ScheduleBackups checks on startup and every fifteen minutes until shutdown.
 func (s *AdminService) ScheduleBackups(ctx context.Context, root string) {
 	ticker := time.NewTicker(15 * time.Minute)

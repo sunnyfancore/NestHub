@@ -324,10 +324,11 @@ export async function previewAiOrganize(
 export async function applyAiOrganize(
   changes: import('@/types/models').AiOrganizeChangeInput[],
   targetTenantId?: string,
+  autoSnapshot = false,
 ): Promise<import('@/types/models').AiOrganizeApplyResult> {
   const { data } = await http.post<import('@/types/models').AiOrganizeApplyResult>(
     '/admin/ai/organize/apply',
-    { changes },
+    { changes, autoSnapshot },
     { params: tenantParams(targetTenantId), timeout: 60000 },
   )
   return data
@@ -348,10 +349,11 @@ export async function planAiCategories(
 export async function applyAiCategories(
   actions: import('@/types/models').AiCategoryAction[],
   targetTenantId?: string,
+  autoSnapshot = false,
 ): Promise<import('@/types/models').AiCategoryApplyResult> {
   const { data } = await http.post<import('@/types/models').AiCategoryApplyResult>(
     '/admin/ai/categories/apply',
-    { actions },
+    { actions, autoSnapshot },
     { params: tenantParams(targetTenantId), timeout: 60000 },
   )
   return data

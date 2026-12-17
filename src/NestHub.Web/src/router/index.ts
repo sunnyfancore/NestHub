@@ -141,6 +141,12 @@ const router = createRouter({
           component: () => import('@/views/admin/AdminUpdatesView.vue'),
         },
         {
+          path: 'public-dashboard',
+          name: 'admin-public-dashboard',
+          component: () => import('@/views/admin/AdminDashboardView.vue'),
+          meta: { targetTenantId: '00000000-0000-0000-0000-000000000001' },
+        },
+        {
           path: 'public-categories',
           name: 'admin-public-categories',
           component: () => import('@/views/admin/AdminCategoriesView.vue'),

@@ -115,6 +115,7 @@ type DashboardSummaryDTO struct {
 	BrokenLinkCount        int                 `json:"brokenLinkCount"`
 	IntranetLinkCount      int                 `json:"intranetLinkCount"`
 	BrokenIconCount        int                 `json:"brokenIconCount"`
+	AutoIconCount          int                 `json:"autoIconCount"`
 	TopLinks               []map[string]any    `json:"topLinks"`
 	Security               map[string]any      `json:"security"`
 	Backup                 map[string]any      `json:"backup,omitempty"`
@@ -566,11 +567,11 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 	if err := s.store.Read().QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM link_submissions WHERE tenant_id=? AND status='pending'),(SELECT COUNT(*) FROM folders WHERE tenant_id=? AND deleted_at IS NOT NULL)+(SELECT COUNT(*) FROM bookmarks WHERE tenant_id=? AND deleted_at IS NOT NULL)`, id, id, id).Scan(&d.PendingSubmissionCount, &d.TrashCount); err != nil {
 		return nil, err
 	}
-	// Missing icons are counted locally without triggering remote probes.
+	// Auto icons (no manual icon_url/font_icon) are tracked separately so dashboard BrokenIconCount only highlights real broken/invalid icon URLs.
 	err := s.store.Read().QueryRowContext(ctx, `SELECT COUNT(*),COUNT(CASE WHEN is_pinned=1 THEN 1 END),
  COUNT(CASE WHEN check_status=3 THEN 1 END),COUNT(CASE WHEN check_status=4 THEN 1 END),
  COUNT(CASE WHEN TRIM(COALESCE(icon_url,''))='' AND TRIM(COALESCE(font_icon,''))='' THEN 1 END)
- FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=?`, id).Scan(&d.LinkCount, &d.PinnedCount, &d.BrokenLinkCount, &d.IntranetLinkCount, &d.BrokenIconCount)
+ FROM bookmarks WHERE deleted_at IS NULL AND tenant_id=?`, id).Scan(&d.LinkCount, &d.PinnedCount, &d.BrokenLinkCount, &d.IntranetLinkCount, &d.AutoIconCount)
 	if err != nil {
 		return nil, err
 	}
@@ -601,10 +602,18 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 	if e = iconRows.Err(); e != nil {
 		return nil, e
 	}
+	var targetName string
+	if e = s.store.Read().QueryRowContext(ctx, `SELECT COALESCE(name,'') FROM tenants WHERE id=?`, id).Scan(&targetName); e == nil && strings.TrimSpace(targetName) != "" {
+		d.TenantName = targetName
+	}
 	var enabled bool
 	var passkeys, sessions int
+	securityTenantID := tc.UserID
+	if securityTenantID == "" {
+		securityTenantID = id
+	}
 	err = s.store.Read().QueryRowContext(ctx, `SELECT totp_enabled,(SELECT COUNT(*) FROM passkeys WHERE tenant_id=?),
- (SELECT COUNT(*) FROM user_sessions WHERE tenant_id=? AND revoked_at IS NULL AND expires_at>?) FROM tenants WHERE id=?`, id, id, s.store.TimeArg(time.Now()), id).Scan(&enabled, &passkeys, &sessions)
+ (SELECT COUNT(*) FROM user_sessions WHERE tenant_id=? AND revoked_at IS NULL AND expires_at>?) FROM tenants WHERE id=?`, securityTenantID, securityTenantID, s.store.TimeArg(time.Now()), securityTenantID).Scan(&enabled, &passkeys, &sessions)
 	if err != nil {
 		return nil, err
 	}
@@ -615,8 +624,17 @@ func (s *AdminService) GetDashboardSummary(ctx context.Context, tc *models.Tenan
 			return nil, e
 		}
 		d.Backup = map[string]any{"enabled": b.Enabled, "lastRunAt": b.LastRun, "lastStatus": b.Status, "lastError": b.Error}
-		st := s.store.DB.Stats()
-		d.Ops = map[string]any{"dbOpenConns": st.OpenConnections, "dbWaitCount": st.WaitCount, "dbWaitDurationMs": st.WaitDuration.Milliseconds(), "cacheHits": s.cache.Hits(), "cacheMisses": s.cache.Misses()}
+		wSt := s.store.DB.Stats()
+		openConns := wSt.OpenConnections
+		waitCount := wSt.WaitCount
+		waitMs := wSt.WaitDuration.Milliseconds()
+		if rDB := s.store.Read(); rDB != nil && rDB != s.store.DB {
+			rSt := rDB.Stats()
+			openConns += rSt.OpenConnections
+			waitCount += rSt.WaitCount
+			waitMs += rSt.WaitDuration.Milliseconds()
+		}
+		d.Ops = map[string]any{"dbOpenConns": openConns, "dbWaitCount": waitCount, "dbWaitDurationMs": waitMs, "cacheHits": s.cache.Hits(), "cacheMisses": s.cache.Misses()}
 	}
 	folders, err := loadTenantFolders(ctx, s.store, tc.TenantID)
 	if err != nil {

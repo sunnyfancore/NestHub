@@ -206,6 +206,7 @@ onBeforeUnmount(() => {
 })
 
 const PERSONAL_TO_PUBLIC: Record<string, string> = {
+  '/admin': '/admin/public-dashboard',
   '/admin/categories': '/admin/public-categories',
   '/admin/links': '/admin/public-links',
   '/admin/site': '/admin/public-site',
@@ -219,7 +220,7 @@ const PUBLIC_TO_PERSONAL: Record<string, string> = Object.fromEntries(
   Object.entries(PERSONAL_TO_PUBLIC).map(([personal, pub]) => [pub, personal]),
 )
 
-const overviewItem: NavItem = { label: '工作台概览', to: '/admin', icon: LayoutDashboard }
+const overviewItem: NavItem = { label: '工作台概览', to: '/admin', publicTo: '/admin/public-dashboard', icon: LayoutDashboard }
 
 const allSections: NavSection[] = [
   {
@@ -313,8 +314,12 @@ const sections = computed<ResolvedNavSection[]>(() =>
     })),
 )
 
+const resolvedOverviewTo = computed(() =>
+  isPublicSpace.value && overviewItem.publicTo ? overviewItem.publicTo : overviewItem.to,
+)
+
 const mobileBottomTabs = computed<NavItem[]>(() => [
-  { label: '概览', to: '/admin', icon: LayoutDashboard },
+  { label: '概览', to: resolvedOverviewTo.value, icon: LayoutDashboard },
   { label: '分类', to: isPublicSpace.value ? '/admin/public-categories' : '/admin/categories', icon: FolderTree },
   { label: '链接', to: isPublicSpace.value ? '/admin/public-links' : '/admin/links', icon: Link2 },
   { label: '站点', to: isPublicSpace.value ? '/admin/public-site' : '/admin/site', icon: SlidersHorizontal },
@@ -331,6 +336,9 @@ function isActive(to: string) {
 const current = computed(() => {
   if (normalizedPath.value === overviewItem.to) {
     return { section: '概览', title: overviewItem.label, isPublic: false }
+  }
+  if (overviewItem.publicTo && normalizedPath.value === overviewItem.publicTo) {
+    return { section: '公共空间', title: overviewItem.label, isPublic: true }
   }
   for (const section of allSections) {
     for (const child of section.children) {
@@ -504,21 +512,21 @@ const menuItemClass =
       <nav class="admin-sidebar-scroll flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 pb-3 pt-2.5">
         <!-- 置顶工作台概览 -->
         <RouterLink
-          :to="overviewItem.to"
-          :title="isCollapsed ? overviewItem.label : undefined"
+          :to="resolvedOverviewTo"
+          :title="isCollapsed ? (isPublicSpace ? `公共 · ${overviewItem.label}` : overviewItem.label) : undefined"
           :aria-label="isCollapsed ? overviewItem.label : undefined"
-          :aria-current="isActive(overviewItem.to) ? 'page' : undefined"
+          :aria-current="isActive(resolvedOverviewTo) ? 'page' : undefined"
           :class="cn(
             'group relative flex h-10 items-center gap-2.5 rounded-lg text-[13.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] lg:h-9 lg:text-[13px]',
             isCollapsed ? 'justify-center px-0' : 'px-2.5',
-            isActive(overviewItem.to)
+            isActive(resolvedOverviewTo)
               ? 'bg-[var(--ui-accent-soft)] font-semibold text-[var(--ui-accent)]'
               : 'text-[var(--ui-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]',
           )"
           @click="sidebarOpen = false"
         >
           <span
-            v-if="isActive(overviewItem.to)"
+            v-if="isActive(resolvedOverviewTo)"
             class="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-[var(--ui-accent)]"
             aria-hidden="true"
           />
@@ -526,12 +534,21 @@ const menuItemClass =
             :is="overviewItem.icon"
             :class="cn(
               'size-[16px] shrink-0 transition-colors',
-              isActive(overviewItem.to) ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-subtle)] group-hover:text-[var(--ui-text)]',
+              isActive(resolvedOverviewTo) ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-text-subtle)] group-hover:text-[var(--ui-text)]',
             )"
             :stroke-width="1.9"
             aria-hidden="true"
           />
-          <span v-if="!isCollapsed" class="truncate">{{ overviewItem.label }}</span>
+          <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">{{ overviewItem.label }}</span>
+          <span
+            v-if="!isCollapsed && isPublicSpace"
+            :class="cn(
+              'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none',
+              isActive(resolvedOverviewTo)
+                ? 'bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]'
+                : 'bg-[var(--ui-subtle)] text-[var(--ui-text-subtle)]',
+            )"
+          >公共</span>
         </RouterLink>
 
         <section v-for="section in sections" :key="section.title" :aria-label="section.title">

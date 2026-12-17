@@ -139,7 +139,22 @@ func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) htt
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/organize/apply", withInput(func(r *http.Request, in services.AIOrganizeApplyInput) (any, error) {
 			ctx, tid := aiCtx(r)
-			return s.adminSvc.OrganizeApply(ctx, tid, in)
+			snap := ""
+			if in.AutoSnapshot {
+				snap, _ = s.adminSvc.SavePreAISnapshot(ctx, s.cfg.Updates.DataPath)
+			}
+			res, err := s.adminSvc.OrganizeApply(ctx, tid, in)
+			if err != nil {
+				return nil, err
+			}
+			out := make(map[string]any, len(res)+1)
+			for k, v := range res {
+				out[k] = v
+			}
+			if snap != "" {
+				out["snapshotFile"] = snap
+			}
+			return out, nil
 		}))
 		r.With(organizeLimit.Middleware).Post("/api/admin/ai/categories/plan", withInput(func(r *http.Request, in services.AICategoryPlanOptions) (any, error) {
 			ctx, tid := aiCtx(r)
@@ -147,7 +162,22 @@ func (s *Server) featureRoutes(r chi.Router, login, reset func(http.Handler) htt
 		}))
 		r.With(limit.Middleware).Post("/api/admin/ai/categories/apply", withInput(func(r *http.Request, in services.AICategoryApplyInput) (any, error) {
 			ctx, tid := aiCtx(r)
-			return s.adminSvc.CategoriesApply(ctx, tid, in)
+			snap := ""
+			if in.AutoSnapshot {
+				snap, _ = s.adminSvc.SavePreAISnapshot(ctx, s.cfg.Updates.DataPath)
+			}
+			res, err := s.adminSvc.CategoriesApply(ctx, tid, in)
+			if err != nil {
+				return nil, err
+			}
+			out := make(map[string]any, len(res)+1)
+			for k, v := range res {
+				out[k] = v
+			}
+			if snap != "" {
+				out["snapshotFile"] = snap
+			}
+			return out, nil
 		}))
 		r.With(organizeLimit.Middleware).Post("/api/admin/ai/tags/plan", withInput(func(r *http.Request, in services.AITagPlanInput) (any, error) {
 			ctx, tid := aiCtx(r)
